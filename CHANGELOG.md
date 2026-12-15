@@ -2,9 +2,19 @@
 
 One entry per session, newest first. Each says what was wrong, what was built and
 the number that proved it. The milestones and their state are in
-[`README.md`](./README.md#1-milestones); the measurements and the audits behind
+[`docs/status.md`](./docs/status.md); the measurements and the audits behind
 these entries are in [`MEASURE.md`](./MEASURE.md); the decisions that outlive a
 session are in [`project_vision.md`](./project_vision.md).
+
+> **About addresses and identities.** The hosts, accounts and addresses named in
+> this file are **placeholders** (`192.0.2.10`–`192.0.2.12` are TEST-NET-1,
+> RFC 5737; `game.example.com` is an example domain). The real values are
+> configuration and never enter the repository. References of the form
+> `README §N` are historical: those sections moved on 2026-12-15 to
+> [`docs/status.md`](./docs/status.md) (§1 milestones, §6 verifications, §8 known
+> limits), [`docs/configuration.md`](./docs/configuration.md) (§3 environment,
+> §4 scale parameters) and [`docs/operations.md`](./docs/operations.md)
+> (§2 running it, §7 hosts).
 
 ## In brief
 

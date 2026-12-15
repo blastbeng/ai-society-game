@@ -5,6 +5,13 @@ order the sessions closed. The project is described in [`README.md`](./README.md
 and what each session changed is in [`CHANGELOG.md`](./CHANGELOG.md); this file
 holds the evidence and nothing else.
 
+> **About addresses and identities.** Every host, account and address in this
+> file is a **placeholder** (`192.0.2.10`–`192.0.2.12` are TEST-NET-1, RFC 5737;
+> `game.example.com` is an example domain), and `README §N` is historical: those
+> sections live in [`docs/status.md`](./docs/status.md),
+> [`docs/configuration.md`](./docs/configuration.md) and
+> [`docs/operations.md`](./docs/operations.md).
+
 ## Audits, session by session
 
 ### Session 137 — the boot path that kept the world down (2026-12-09)

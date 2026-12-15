@@ -1,0 +1,1152 @@
+# Status — where the project stands
+
+The public [`README.md`](../README.md) describes the project; this file is its
+state, and it is the one place where "what works today" is written down. It is
+also where the sessions record what they verified: the numbers behind every
+claim are in [`MEASURE.md`](../MEASURE.md), the changes themselves in
+[`CHANGELOG.md`](../CHANGELOG.md), and every parameter named here in
+[`configuration.md`](./configuration.md).
+
+Read it as a snapshot with a date, not as a promise: the milestone table is
+updated when a gate is closed, the known limits when a defect is found, and the
+session log is append-only.
+
+---
+
+## Milestones
+
+| Milestone | State | Notes |
+| --- | --- | --- |
+| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in MEASURE.md (session 4), with the art debts of §8 declared. No humans, no cultural records. Session 82 deepened the hydrology: the sea's floor is the deposit the sea lays (`SEA_BED_LIFT_M` / `SEA_BED_RUN_M`), so every coast has shallows a body can wade (first step wadeable 91.7 % → 100 %) and the water's tint is a gradient instead of a wall. Session 96: **the rain is visible and the ground is wet under it** — a precipitation the header names is drawn at a documented visible floor, the streaks lean on the wind's own air vector, a splash marks where a drop lands, `Weather.wetness` darkens the ground it falls on, and the whole layer is placed from the seed instead of `Math.random` (CHANGELOG.md, `precip.ts`). |
+| **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (CHANGELOG.md). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, MEASURE.md) |
+| **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
+| S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
+| S4 — the collective | **in progress (session 27: a decision taken together; session 100: exchange)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. From session 97 a decision **travels**: a body acting on a shared decision tells whoever stands within `CARRY_REACH_TILES` of it and has no plan of its own, one hand per step, up to `CARRY_HOPS`; the joiner inherits the action, the place, the need and the expiry, and the chronicle records the carrier. Measured: 36 / 80 carried orders in 20 days, 130 / 259 bodies told, 10 carriers, 2 hops. From session 98 a decision **outlives itself**: a body that has taken part in the same agreement (need + verb + place) `NORM.REPEATS` times holds a **practice** — it walks back to that place when the need fails again, without anybody convening — remembered for `NORM.FORGET_DAYS` and only within `NORM.REACH_TILES`, and spread by the carried order a body sees happen. Measured: 9 / 16 practices born in 30 days (5 / 15 of them by falling in), 17 / 18 of the band holding one, 10 212 / 13 060 body-minutes walked to a practised place. From session 99 a practice is an **expectation**: two people who already know each other and keep the same place for the same need in the same hour grow a little trust, and a companion that shares the practice, fails the same need, stands within reach and does not come is *felt* as a let-down (a little trust withdrawn, a little resentment laid down, chronicled once a day) — nothing is taken from the body that stayed away. Measured on the reference host (Node 22): 60 / 23 co-keepings and 47 / 17 let-downs in 30 days, at a mean of 5.7 / 8.1 tiles, and the demography unchanged in kind (400 days, seed 1234: no extinction, 17 alive at day 200, one hypothermia death). From session 100 there is **exchange**: a body that picks a meal divides it at the patch when another stands within `SHARE_REACH_TILES` with its store under `SHARE_RECEIVER_BELOW`, the eater's bond records the kcal it received and the trust being fed is, and the giver eats less — conserved to the calorie, nothing carried, nothing created. Measured (30 days, gateway off, Node 24 — the reference host was offline): seed 1234 → **166 shares, 18 327 kcal (35.9 per body-day, 1.7 % of intake), 16 of 17 living bodies owing a meal**; seed 7 → 3 shares; no survival gain measured on these seeds, and the unit's value is the debt and the record. From session 102 a debt has **two sides**: the matter a body hands to somebody it already owes cancels its own debt before it becomes the eater's (`exchange`), so a meal can pay a meal back; a body this one owes takes a share at `SHARE_CREDITOR_BELOW` (its own hunger) instead of waiting to be failing — never ahead of a hungrier body, and above the failing threshold paid **at most what is owed**. Measured (30 days, gateway off, Node 24): seed 1234 → **192 shares and 76 meals that paid a debt (7 009 kcal) against 168 and 29 (2 785 kcal)** with the claim removed, the debt standing **11 935 → 5 487 kcal** and the energy spread 0.056 → 0.048; seed 7 stays quiet (3 shares either way). **No survival gain is claimed**: on that seed the trajectory ends with 15 alive after 30 days instead of 17, and the two extra dead are 48-year-olds lost to cold, not to hunger (energy 0.31–0.39) — feeding changes whom a body trusts, and trust changes whom it huddles with. 400 days, no extinction on either seed: seed 1234 15 alive at day 200 and 1 birth (17 and 2 without the claim), seed 7 18 alive, 0 deaths and 3 pregnant. From session 111 there is **leadership**: a decision with no language was a majority, and a majority is nobody. The carried order already hands a decision to the hands that see it, so a body that **falls in** with another's placed order adds to that body's **standing** (`lead.ts`, `LEADER.MIN_FOLLOWS` 3, `LEADER.FORGET_DAYS` 30) — earned by being followed, forgotten in silence, never a rank or a title. When a group convenes and **no model answered**, its highest-standing member's own *placed* answer is carried for everyone instead of the majority's, and the chronicle says who was followed (`ledBy`, `ledFollows`); a model's answer still wins. From session 112 standing is a **headcount of people, not a tally of events**: the record holds one entry per distinct person, a person who follows ten times is one follower, a dead follower is dropped at the next pass, and a carrier is credited only when the follower actually **adopted** the order's action and place on its own step — being handed an order is not following it. Measured (20 days, gateway off, Node 24): seed 1234 → **4 of 8 divided groups followed one of their own** (`ledOfDivided` 0.5), 2 distinct leaders followed, mean 4.5 distinct followers, 11 of 18 adults crossing `MIN_FOLLOWS`; seed 42 → 4 of 18; seed 7 → 6 of 18. The day-20 distribution on seed 1234 is `[11, 8, 6, 5, 5, 5, 5, 5, 5, 4, 4, 2, 2, 2, 1, 1, 0, 0]` — the band is still densely connected, but the threshold now excludes a large minority and the relative order still picks the group's most-followed member. **Honest limit:** in a small band most adults earn *some* standing (16 of 18 had at least one follower); what discriminates a leader is the order and the threshold, never a title. From session 113 food can be **carried for a debt**: a body that owes somebody and is not itself going under keeps part of a picked meal **in its hands** (`Body.handKcal`, a store beside the stomach, conserved and in the digest) and hands it over wherever the two actually meet — the account is settled away from the patch the food grew on, which before this unit it could never be. What is kept is at most what is still owed, at most `HAND_KEEP_FRACTION` of the handful and never more than `HAND_KCAL_MAX`; a debt is not a claim on a hungry body, so a carrier that falls under `SHARE_RECEIVER_BELOW`, or that owes nobody any more, eats what it carries before the step's metabolism is paid; the dead carry nothing. A payment is a share (`SHARE_MAX_KCAL` per step, never past the debt or the creditor's room) and moves through `exchange`, so what settles the account is exactly the matter that reached the mouth. Measured (30 days, gateway off, Node 24, **carrying on vs off**): seed 1234 → **162 meals carried and handed back (15 669 kcal), 17 carriers, the fullest hands 415 kcal, the debt still standing 636 kcal against 5 574 without carrying** (12 of 18 bodies still owing a meal against 16); seed 7 → 4 carried (338 kcal), 3 carriers, debt **0 against 47** (0 debtors against 1). Demography unchanged in kind (18 living and no deaths on either run; mean energy 0.946 on / 0.950 off on seed 1234, 0.965 / 0.978 on seed 7). **No survival gain is claimed**: on these seeds the band is well fed, and the unit's value is that an account can now be paid. From session 114 **a mind can ask for a meal to be given**: the will's closed vocabulary has `share`, it names the *place* of the person to be fed (refused as `no-place` without one), and the body walks there and hands over part of its own store — at most `SHARE_MAX_KCAL` per order, only above its own `SHARE_RECEIVER_BELOW` floor, only to a body that is failing, through `exchange` so the account moves as the matter does; the order is spent at the handover, a group is never asked for it (`not-a-group-act`), and with no mind answering the path never fires. Measured (20 days, gateway off, Node 24, a harness asking one body an hour to carry a meal to the emptiest body in sight): seed 1234 → **17 of 480 hours with somebody failing in sight of a body with something to spare, 5 meals (1 475 kcal), debt 107 → 46 kcal, mean energy 0.775 → 0.811**; seed 42 → 0 gifts (nobody ever failing in sight); seed 7 → 1 meal (259 kcal), debt 5 → 2, mean energy 0.971 → 0.931 (the giver eats less). From session 115 **a mind names the person to feed, not the place they stand**: the observation reads every visible person's condition (`energy`, `water`, `warmth`, `health`, `injury`, `failing`, from the same body the world steps; `null` for somebody only heard), a `share` may name one of them (`of`, refused as `unknown-person` if the observation never carried the id), and the body walks to **that** person — re-reading their position each step — and hands the meal to them and nobody else: a named person already fed receives nothing, one who is gone ends the errand instead of becoming a gift at the old place, and the three limits stay the body's. Measuring it found and closed a second defect: an agreement written on the same turn replaced a member's own live order (`applyCollective`), so the group now keeps a member that already holds an order of its own, as `carry.ts` already did. Measured (20 days, gateway off, Node 24, a harness asking one body an hour): **12 offers, 5 meals handed to the person the mind named (2 000 kcal), 0 wrong mouths** — seed 1234 4 meals to the named person, seed 99 1, seeds 42 and 7 none offered (nothing failing in sight). **No survival gain is claimed** (seed 1234's minimum energy is slightly lower with the mechanism, seed 99's 0.071 higher); what is proven is the aim. From session 116 **a carried meal is taken to the one it is owed**: the hands filled for a debt (session 113) were emptied only where a forage or a meeting happened to bring the two together, so a debt owed to somebody across the band waited in the hands until chance. A body that owes, is not itself failing and has nothing more urgent on it now turns its walk toward the creditor (`HAND_SEEK_TILES`, 24 tiles — beyond that the meal waits as before, so nobody abandons the ground they live on for a creditor who has gone far), re-reading the creditor's position each step; within `REACH_TILES` it stops and the post-step hand pass pays through `exchange`, exactly as before — no new store, no new transfer, nothing given that the ledger did not already allow, and no order needed from a mind. On screen the walk has a badge, a sheet label and a chronicle verb in both languages. Measured (30 days, gateway off, Node 24, **seeking on vs off on the same seeds**): seed 1234 → **17 bodies walked a meal to a creditor**, the standing debt **636 → 353 kcal**, the fullest hands **415 → 373 kcal**; seed 7 → 2 walking, debt 0 → 22 kcal on 6 carried meals against 4 (a quiet band, and three meals are not a signal). A carrier whose creditor's store is full is not walked to at all (the hand-over pass would refuse every step and the body would stand beside it re-deciding), which the test pins. **No survival gain is claimed**: the walk costs the band — seed 1234 ends with 17 living and one hypothermia death against 18 and none, and the carrier's own minimum energy is 0.836 against 0.850. The unit's value is that an account no longer waits for a coincidence. From session 117 **a mind can ask for a meal to be picked for the person it named**: a `share` with `"pick": true` does not open the giver's own store — the body walks to a patch, keeps part of the handful in its hands (`Body.handFor`, the name on the hands; runtime state, in the snapshot and the digest) and carries it to that person, who is walked to first (within `HAND_SEEK_TILES`) and handed the meal before any creditor's account; the name is dropped the moment the person is dead, recovered or the hands are empty, so it can never hold a meal hostage, and one pair of hands carries one person's meal. Measuring it found and closed two defects: the post-step pass cleared the name on the very first step (the hands are still empty while the body gathers, so the handful was kept for nobody — 3 of 3 errands delivered nothing) and a reflex dividing the handful at the patch left nothing for the person the mind had named. Measured (60 days, gateway off, Node 24, a harness asking one body an hour, pick vs the session-115 store gift on the same seeds): seed 1234 → **35 offers, 2 meals picked (173 kcal), both to the named person, 0 to a wrong mouth**, the errands closing `fed-gathered 2`, `target-recovered 4`, `expired 3`, `still-walking 1`; the store control on the same seed → 7 gifts (2 413 kcal), 7 named mouths, 0 wrong. Seeds 42, 7 and 99 offer little (4 failing-in-sight hours each) and pick nothing: the pick is slower by nature (a `FORAGE_MINUTES` gather plus the walk), so the person often eats on their own first, which is the rule. **No survival gain is claimed**: the picked run on seed 1234 ends with 17 living and one hypothermia death against 18 and none for the store run, and the mechanism's value is that a gift no longer has to cost the giver its reserve. Still open: obligation (a let-down is a feeling, not yet a duty), property, and companion choice by what is owed — each at least one mechanism, none of them written |
+| S5 — individuals that learn | **in progress (sessions 49 and 91: the mechanism, and the chain as its curator)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Since session 91 the batch itself is chosen by **the chain, asked outside the tick** (`curationObservation` → zod → `BatchCuration` in the policy record, read once by the next step and journalled), with the world's own outcome-derived label (`labelBatch`: advantage × novelty × low-read × recency → credit) as the batch when the chain is off, late or refused. Still open: per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
+| S6 — widening world | **in progress (session 119: a place can split, so the world holds more than one)** | the primitive under it — a **place**, the ground a group keeps its life on, a record with a lifetime (taken at a minute, left at a minute) and the people whose `campId` names it — has existed since the place mechanism; what session 119 adds is that a place whose ground is failing only *some* of its mouths **splits** instead of moving whole: the hungry holders, the body that walked the errand and the children of those who go take the new ground, the fed keep the old one open, and the world now holds two places at once (`comersTo`, `openCamps`, `currentCamp`, `SPLIT_MIN_HOLDERS` 4). Every open place is regarded on its own clock (`stepCamp` → `regardCamp` per record), and a reload gives every body back the ground its own `campId` names instead of walking half the world onto the last open camp. Measured on the real runtime: a hunger strain over 18 holders → **10 moved / 8 stayed / 2 places open**, and the split survives the save. The milestone gate itself (3 settlements, 2 nations, 1 war with a cause, a schism) is **not met**: there are still places, not settlements — founding, specialization, exchange, conflict and diplomacy remain to be built on top of the plural-place primitive |
+| S7 — deep time | not started | 1 000-year runs |
+| S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
+| S9 — persistence, scale, MCP | **in progress (sessions 108–110: the journal split, its two paginated readers)** | the decision journal lives in its own append-only table; a boot reads a documented window (`WORLD.JOURNAL_TAIL_ENTRIES`, 128) and folds the rest into the digest in pages, so memory is a function of the window and never of the world's age; the chronicle (`CHRONICLE_PAGE_ROWS`, session 109) and the will (`WILL_PAGE_ROWS`, session 110) are read page by page with a keyset cursor, the record's own length and an exact `hasMore`, so no payload cut is mistaken for the end of a record. From session 118 there is the **MCP client** (`packages/mcp`): the streamable-HTTP transport (JSON or `text/event-stream`, `Mcp-Session-Id`, `initialize` + `notifications/initialized`), a timeout, a read-only retry budget, a circuit breaker with half-open re-entry, a fact cache, a local allowlist checked before the wire, and failures **as values** so every caller keeps its deterministic fallback; the server reaches it outside the tick (the backup's warnings leave through `AdminAlerts`), `/api/status` publishes its health, Admin → Diagnostics shows it, and with `MCP_ENABLED=0` nothing is constructed. From session 134 the **journal's durable shape is compressed** — `decision_journal.entry` stores an entry's JSON gzipped when smaller and reads it back to the byte, the digest fold hashing the decoded text so a replay is unchanged; it is lossless and forward-only. **Session 136 closes the forward-only boundary**: `Store.reclaimJournal` rewrites the plaintext history a window of `WORLD.JOURNAL_RECLAIM_ROWS` (512) rows per save, cut at `WORLD.JOURNAL_RECLAIM_MS` (120 ms) between chunks of 32, behind a cursor that is a row of `settings`; measured on the deployed journal's shape in a container, the record goes from **378.9 MB to 7.8 MB** (−97.9 %, `entry` column 371.4 → 6.9 MB, −98.1 %) in **421 passes / 124 s of CPU**, mean 294 ms and worst 579 ms per save, with **the digest unchanged** and `integrity_check ok`, because the fold hashes the decoded text. Still open: a streaming/columnar restore (its single `JSON.parse` is declared in §8), cohorts, validated external feeds (the client exists, no feed is consumed yet). Deployed at `367fffc` on 2026-12-09 via the owner-authorized one-off host build (README §2, session 135) — the default remains CI → GHCR → deploy |
+| S10 — the player in the world | **in progress (session 43: the hand acts where the world is pointed at)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" Session 43: **the hand acts where the world is pointed at** — the three means left the World drawer and became a **context menu** on the map (right button, held finger, menu key) that names what is under the pointer (a person, a place, a record to take back), shows an act it cannot take with the server's own reason, opens its form docked clear of the ground it will change, and never covers the thing it is about. Every label rewritten in both languages. Session 79: **the ground is made of something** — nine physical substances derived from the planet's own fields, stated by the act that takes them and laid as the earth it took, carried on the tiles, painted from the substance where an act laid it, named under the hand before the act, and read by the walk as the bearing of the surface (`material.ts`, `MATERIAL`, `Tile.material`/`Tile.earth`, `MATERIALS`). Closed by the session-80 face rework and audited in session 138: a moved terrace's vertical face is drawn from the substance it exposes and its brim from the cover over it — `faceOf(MATERIALS)` and `art.body(tile.material)` for the body, `coverOf(biome, earth)` for the brim, in both the play band (`world.ts`) and the overview map (`farmap.ts`); the old `WALL_GROUPS`/`wallGroupFor` are gone.  Session 149: **the hand can ask the band for work, and still cannot invent anything** — a `WorkOrder` record (an idea matched by `ruleSignature`, a place, an author, `ORDER.LIFE_DAYS` 10) in the snapshot and in the digest, heard by a body only within `ORDER.SEEK_TILES` (32), only with nothing failing and nothing of its own in force, and only for the shape of idea its own hands already carry; raised through the same `startRaising`→`planStructure`→`completeBuild` an invented rule uses, one pair of hands at a time, the ground able to lapse the ask instead of charging the band's rule with the hand's mistake; the world closes it once in the chronicle (`raised`/`expired`), the hand pays `ORDER.STANDING_MAX` 3 requests and `ORDER.COOLDOWN_MINUTES` 30 between asks, and the isometric map draws each standing ask at its own elevation level (gold ring and pin, mint once taken) with a take-back in the same menu. Still open on S10: catastrophes that spread, and the rest of §"The player in the world". |
+
+The sandbox rule is already enforced in CI: see the audits in MEASURE.md.
+
+**Next units, requested by the owner on 2026-11-16** (each is one session and each
+keeps Rule Zero — mechanisms, never content):
+
+1. **More natural disasters**, both random and placed by a hand: storms,
+   hurricanes, meteorites, and whatever else the physical model can carry (a
+   parametric event with an extent, a life, a measured effect on the state, a
+   chronicle record, an audit and a take-back) — SimCity's breadth, without a
+   single written name for a catastrophe in the engine. **Shipped**: the **air**
+   (2026-11-17, session 57: a storm is a perturbation whose centre travels, and
+   the world raises its own from the seed and the sky's own instability) and the
+   **fall from the sky** (session 58: an impact is a `GroundShift` + `Fire`s +
+   the bodies' own wounds, one energy and the cube-root law, raised by the world
+   and callable by a hand), and the **earthquake** (2026-11-17, session 62: a
+   fault, not a bowl — a line of ground that moves, one side down and the other
+   up by the same amount, with a throw, a length, the grain of the relief for a
+   strike and the world breaking the most broken place it can reach).
+   and the **eruption** (2026-11-17, session 65: matter that *arrives* as well as
+   leaves — a cone whose radius follows the cube root of the volume, a summit
+   hollow cut out of its own top, an apron down the fall line, and a record that
+   states what came up and what went back down; the world opens its own vents
+   where its own ground is volcanic rock, one every 23 to 80 days on the seeds
+   that have such ground). **The three geometries the ground can move in are now
+   complete**: a bowl, a line, a vent.
+2. **Ground sculpting as a tool** — **and now a mode of its own**: the owner
+   asked (2026-11-17) for a real **terrain editor**, because the single form is
+   not enough and the ring it draws on the map is not a preview anybody can read:
+   brush shapes (disc, line, rectangle), water moved and removed, lakes, rivers
+   and mountains — all of them as *moved ground*, never as painted water.
+   **Started and shipped in its first half**
+   (2026-11-17, session 56, CHANGELOG.md): the ground is now **painted by dragging**, with
+   dig and raise, a brush width, the depth, the distance the matter is laid, and
+   the moved volume, the resulting heights, the level and the area shown before
+   the act, on a desk and on a phone (held finger, then drag). **Still to come in
+   this line, as the owner asked**: the five verbs (**dig**, **raise**, **level**,
+   **fill**, **smooth**) shipped in session 61, and **the material** the ground is
+   made of — what the hand takes and what it lays, so a causeway and a basin are
+   not the same earth — **shipped in session 79** (`material.ts`): the act states
+   the earth it took, the ground it lays wears it, the map paints the substance,
+   and the walk feels the bearing. The *face* of a moved terrace was the last
+   piece and **shipped in session 80** (a wall is drawn from the earth it is
+   made of; `WALL_GROUPS` and `wallGroupFor` are gone). The line is complete.
+   What is open about the ground is not its paint but its *shape under water*:
+   the sea now has the shelf its own deposit lays (session 82), and a lake's is
+   declared in §8.
+
+**Next units, requested by the owner (2026-12-07) — a real world: people who grow,
+things that are built, animals that live.** Each session keeps Rule Zero —
+capability, never content. The canonical programme — the five units in order, the
+files each one touches, the proof each one owes and the anti-patterns that would
+falsify it — is
+[`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](./project_vision.md#the-real-world-programme-canonical-2026-12-07);
+the audit behind it is the same file's §"Session 120", and the two roadmaps it
+consolidates keep their original wording for provenance.
+**Status (2026-12-07, session 123):** units 1 and 2 are closed — unit 1's verdict
+is **equilibrium** and unit 2's fauna **exists, grazes, is eaten, is a danger and
+is drawn** (items 1 and 2 below carry both); units 3–5 are open and the
+**construction capability** is the next session's work. The fauna did not close on
+the first commit: CI found four defects that reading had not, and they are fixed
+in this session — a herd lookup handed over **unbound** (every sense threw), a
+home test that had assumed "workable" meant plants, a sense rank that weighed game
+in a unit of its own (a hare outranked a meadow five to one; now
+`BODY.SCAN_KCAL_PER_TILE` 1750, one currency for both foods — and, re-measured, it
+had **not** moved the conception date), and a body layer that could be **stepped by a slice
+longer than its own** — `stepBodies` now cuts anything over
+`BODY.MAX_STEP_MINUTES` (2) into slices of that length, so the same seed is the
+same life however a caller chops the clock (pinned by
+`packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
+knob of the caller").
+**Status (2026-12-09, session 142 — verified on the fallback build host, see §7):** **the
+feed carries what a screen draws, and a mind's records are fetched when its sheet is
+opened.** The standing rule of session 141 (the game must stay lightweight) had left one
+cost declared: the per-second `tick` payload still carried each body's full `techniques`
+list — about 250 records per mind in the live world, 4 241 in all — for a panel that is
+open on one body at most. Measured with `scripts/measure-bodysheet.ts` (gateway off, the
+band stepped as the server steps it): at 100 days (18 bodies, 181 records) the records are
+**169.2 kB of a 212.8 kB view — 79.5 % of the feed**; at 200 days (17 bodies, 233 records)
+**221.6 kB against 30.2 kB of live view (88.0 %)**, built at **0.55 ms/call** on top of the
+live view's **0.54 ms** — and the cost grows with the age of the world. **D60**: `bodyView`
+now carries `techniqueCount` and never the list; `bodySheetView` (same derived function,
+same state) adds it, served by **`GET /api/world/body/:id/sheet`** with zod params and
+`404 NO_BODY`; the web reads the sheet when a body is selected and again when its count
+moves (`BodySheetLive`), so the panel is still live while a section of hundreds of records
+costs nothing until somebody opens it. `/api/world/state` is lighter for the same reason
+(the first screen is still answered in full in one request). No behaviour changed and no
+test's meaning did: one test was adapted because the panel now receives its records as a
+prop (`panel-names.test.ts`), which is also what makes the whole sheet renderable and
+readable in a test. A duplicated `.sort` in `practices` (run twice over the same array)
+was removed while there. **Verified on the fallback build host** (CI billing-refused — run
+`48388102127`, this session's own push: every job `failure` in 2–3 s with 0 steps,
+`build`/`images` skipped): typecheck `EXIT=0` across the seven projects, whole suite **143 files / 1 521 tests /
+0 failed**, run twice (266.31 s, then **271.35 s on the final tree this session commits**).
+See `MEASURE.md` §"Session 142".
+**Status (2026-12-09, session 140 — verified on the fallback build host, see §7):** **the
+band was one of a handful of templates, and unit 5's clause is still not met.** The
+1 000-day eight-arm matrix could not be trusted until the draw was fixed: `makeBody`
+drew every property with `hash4(seed ^ 0xb0d1e5, index, n, 7)`, whose inputs collapse
+when seed, ordinal and channel are all small — **seeds 2 and 3 gave the same eighteen
+draws up to a permutation**, 20 of the 780 pairs among seeds 0..39 were exact multiset
+duplicates, and 43 of 80 small seeds put 12 of 18 bodies on one side of a coin. `mix3`
+(`noise.ts`, D57) folds the ordinal and the channel in separate avalanche rounds:
+**0** duplicates among seeds 0..3999, p(female) 0.496, sd of women per band 2.13 against
+the binomial's 2.12. While measuring, a second defect: a newborn started at the constants
+`HEIGHT_AT_BIRTH_M`/`MASS_AT_BIRTH_KG` while the growth law at age 0 is 0.3 × the adult
+height, so it **jumped onto its own curve on its first three-minute step** — it is now
+born on the law's own point and its mass follows from it (D58). **The matrix, re-run**
+(8 arms × 1 000 simulated days, gateway off): the mind raises heaps on **two seeds of
+three** (57 and 15 standing against **0** in every quiet arm, adoption 8 worth / 49
+costly) and the band is not worse for it (seed 1234: 21 living / 6 born / 1 dead against
+19 / 5 / 4), but **the population does not rise above its quiet control on any seed**
+(21.33 against 20.67) and **on seed 7 the raising condition never fires in 1 000 days**
+(`lee` 4 kcal) — it is seed-fragile, declared in §8 (*closed in session 146: the lee is now
+proposed from the measured wind burden, and seed 7 raises its first heap on day 50 — D65*).
+**Unit 5 stays open.** Ten test files
+were adapted (every one a draw-dependent precondition read through the world's own
+predicate); the climate test now compares person by person, where the means had hidden 17
+of 18 bodies colder. **Verified on the fallback build host** (CI billing-refused, run
+`48280676212`, 5 s): typecheck `EXIT=0` across seven projects, the ten affected files
+**147 tests / 0 failed / 207.89 s** on the exact committed tree, the full suite when the
+fixes landed **143 files / 1 519 tests**, and re-run whole on the committed tree
+(**264.22 s, EXIT=0**). Idle run: tick **250 199.999 → 250 839.550**,
+chronicle **26 429 → 26 541** with nobody logged in. See `MEASURE.md` §"Session 140".
+**Status (2026-12-08, session 129 — verified on the fallback build host, see §6):**
+**the last constant inside the birth interval is gone, so unit 5's clause is at last
+reachable.** Session 122 had named the brake as arithmetic — 280 days of gestation plus
+730 of lactational amenorrhoea — but the 730 was a **constant in `params.ts`**
+(`WEAN_DAYS` read as *the length* of the amenorrhoea), so no abundance of food, no heap
+and no better-fed mother could shorten it. The amenorrhoea is now a **state of the
+body** (`amenorrhoeaOver`, read by `fertileNow`): not nursing, or past the weaning, or
+**`AMENORRHOEA_MIN_DAYS` (365) of nursing gone by *and* `reserveFraction ≥
+AMENORRHOEA_RESERVE` (0.55)**. Both numbers are measured human figures (the median
+return of ovulation in a well-nourished nursing mother; suckling suppresses ovulation
+only while the mother is in energy balance), and **no fertility constant was moved**
+(D7) — the only thing that shortens the interval is food reaching a mother's own store,
+so a starving band now breeds **slower** than under the old law. The birth the rule needs
+is **derived** from the weaning date (`nursedSince`), so no field and no snapshot
+migration were added (D33); tandem nursing is allowed and there is no second store of
+milk (D34). The demography harness splits `amenorrhoea` / `cycleBack` and takes
+`--old-cycle`, which puts the old law back on the same tree — the control that makes the
+claim falsifiable. **Measured** (gateway off, 1 000 days, seed 1234, both arms side by
+side): identical to day 600, then **8 births / 24 living / 2 dead** with the body's cycle
+against **5 / 22 / 1** with the calendar's, from the same 18 bodies and the same ground,
+at the same CPU cost. The extra life cost one, and it is named: **an infant of 1.15 y
+with its energy store at 0** (starvation, then cold), taken in the very window in which
+three of the five nursing mothers conceived again — the mechanism is allowed and not
+priced, and the run does not attribute the death to a named mother, so it is declared
+as a hypothesis with a date and handed to the next measurement. **Unit 5's clause is not
+closed**: one seed, one control, and whether the curve rises *with the ground* across
+seeds is the next measurement.
+**Status (2026-12-08, session 130 — verified on the game host, in a throwaway
+container, see §6):** **a pregnancy that overlaps a lactation now has a price.**
+Session 129's declared defect — a nursing mother who conceived again still gave
+her older child a full day's milk, so the overlap was paid by the body alone — is
+closed. `milkYield(body, tick)` reads the pregnancy record and returns a fraction
+that falls linearly from 1 at conception to `LACTATION_PREGNANCY_FLOOR` (0.2) at
+term: the day's milk a mother can give her older child drops **520 → 312 → 104
+kcal** across the gestation, because progesterone and oestrogen suppress the
+prolactin that makes milk. `nurse()` applies the same fraction to the kcal and the
+water it hands the older child, so less matter moves and the child draws on its own
+store sooner. It is a state of the body, never a stored field and never a fertility
+constant (D7 untouched: `CONCEPTION_*`, `FERTILE_*` are unchanged). The demography
+harness prints `overlap` / `milkMin` and takes `--old-milk` (floor 1 = flat yield),
+the control that makes the claim falsifiable on the same tree. **Measured** (game
+host container): the yield curve 1.0000 → 0.6000 → 0.2000 at conception / mid /
+term, and one step of the same pair shows the child's recorded debt from its mother
+shrinking as the pregnancy runs. **Not run this session**: the 1 000-day controlled
+demography (the fallback build host is offline and the game host is capacity-bound),
+declared as the next measurement — **unit 5 stays open**.
+**Status (2026-12-08, session 128 — verified on the fallback build host, see
+§6):** a `create` rule is now adopted on the **energy it returns**, not on the
+fact that the ground accepted the heap. Yesterday's declared debt — "adoption
+still judges 'the heap stood', not 'the lee was worth the hours'" — is closed.
+A heap that is finished **opens a trial on itself** (`RaisingTrial` on the
+builder, `STRUCTURE.LEE_TRIAL_DAYS` 3 → `LEE_TRIAL_MINUTES` 4 320), and the two
+sides of that trial are both energy in kcal: the metabolic fuel the errand's
+hours cost above resting (`labourKcalOf` = `BMR × (ACTIVITY.work − idle)`, the
+same book the physiology uses), against the **dry heat loss the bodies standing
+in its lee did not suffer**. The second is booked by the physiology itself
+(`Structure.savedKcal`), as the counterfactual of the one formula that already
+computes the loss — `windNoLee` is `wind` with the heap taken out of `shelter` —
+so a wood or a hillside that already broke more of the wind than the heap credits
+the heap with nothing, and no second formula exists to drift. At the end of the
+window the ontology gets the verdict (`noteRaising`): `savedKcal ≥ costKcal ×
+STRUCTURE.LEE_WORTH_RATIO` (1) is *worth the hours*, anything less is a **loss**,
+and the chronicle records the two energies with the heap's place
+(`worth-the-hours` / `not-worth-the-hours`), while the raising event now carries
+`costKcal` and `trialUntil` so the two can be read. Because a verdict is a
+`structure` event like a raising, the server's ground-cut application skips it
+(`data.state`) and `measure-ideas` no longer counts it as a heap; the demography
+harness prints `leeKcalReturned`, `raiseWorth`, `raiseCostly` and
+`raiseAdoption`, which is the column this session exists to produce.
+**How it was verified:** not in CI — GitHub Actions refused every job on
+2026-12-08 with a billing notice — but on the **fallback build host** (owner's
+decision of that date; address in memory): `1af5cb8` passes `typecheck` across all
+seven projects and the whole suite (**140 files, 1 475 tests, 0 failed, 274.77 s**);
+the `npm run build` step was launched and the host stopped answering on port 22
+while it ran, so the bundles are declared unconfirmed. The first run of the code
+(`48029044909`) had been red on shard 1 for two assertions of the new tests, both
+fixed in `d7ae398` (the measurement hour froze its subject; a body retrying a
+refused heap realises the rule again). See `MEASURE.md` §"Session 128".
+**Status (2026-12-08, session 127):** **unit 5 is open, and the instrument that
+measures it now lets the world answer.** The demography harness drove only the
+ticker's `maybeConvene`, never the deliberation turn, so every previous run was a
+band **with no mind at all**: no hypothesis, no heap, no name, and every capacity
+number a unit-5 measurement would print was zero *by construction*. The harness now
+asks the world's own `Deliberator.turn` (the server's cadence, the clock gating only
+real time), with `--quiet` as the same world with the questions switched off, and
+prints `heaps`, the `lee` bodies stand in, heaps built, herds taken and game kcal;
+the workflow takes a `mind` input so both arms are one dispatch. Two defects the
+measurement then exposed, both fixed: a lee cost **one read of every heap the world
+had ever raised per body per step** (filed by the ground each can shelter now,
+`STRUCTURE.INDEX_CELL_TILES` 8: 1 000 heaps **1 033 → 32 ms** for 20 000 reads,
+0 mismatches, and the ask run's CPU **5 448 → 3 684 s**), and a body worked its
+heap's errand **through thirst, hunger and cold** (the hands now come down on the
+four thresholds the reflex layers already use, the minutes kept on the errand).
+Gateway off, 1 000 days, three seeds: the quiet arm is **identical in every column
+but CPU** before and after that fix — the control — while the ask arm on seed 1234
+goes from **18 → 10 alive, 11 dead, 5 448 s** to **18 → 23 alive, 0 dead, 914 s**,
+still standing 164 heaps. **Unit 5's own clause is not met**: a curve that rises
+because the world changed is not yet demonstrated — the brake is still the pool of
+fertile women (session 122) and a heap cuts the wind, not the hunger. See
+`project_vision.md` §"Session 127" for D26–D28 and the verdicts.
+**Status (2026-12-08, session 126):** **unit 4 is closed, both halves.** The band
+now *invents* the heap it raises: a body whose cold is its failing need, standing
+in the open with wind above `ONTOLOGY.SHELTER_RAISE_WIND_MPS`, works out a
+`create` rule for a heap of earth from its own measured outcomes (the
+deterministic proposer, which is production with the gateway off) and the same
+effect is offered to the mind's invention prompt (the LLM, when it answers). What
+the rule asks for is what the body then raises — the ledger, the 480-minute
+errand, the lee `structureShelterAt` derives — and the trial is measured on the
+outcome (`noteRaising` → `settleAdoption`), so the idea spreads to the band and
+to the Codex with its author, place and date. Two measurements made the session:
+`Deliberator.maybeInvent` now asks the body **with a problem** and not the next
+one in the cursor (of 2 878 asks in 120 days the cursor alone reached a cold body
+16 times; by problem 410), and — the bigger one — the elevation field stopped
+walking every act of the world to answer one tile (`groundAt`, `groundMovesAt`,
+`groundSignature` are filed by the acts' own boxes and by the list, session 126),
+which took the harness from **77 s to 33 s at 30 days with 52 heaps** and made
+the **120-day run finish at all: >900 s (abandoned) → 138 s with 104 heaps**. See
+`project_vision.md` §"Session 126" for D23–D25 and the verdicts.
+**Status (2026-12-08, session 125):** unit 3 (construction) is closed and the
+**first half of unit 4** is closed — a heap now **digs the hole it was raised
+from** (a `GroundShift` *cut*, matter conserved on the lattice) and is **drawn**
+as a true 2D isometric sprite (footprint, height in metres, per-object shade from
+the one ephemeris, y-sorted). The **second half of unit 4 — a band that *invents*
+a `create` rule from a failing need — is the next session's work**; unit 5 (the
+policy) stays open after it. See `project_vision.md` §"Session 125" for D21/D22 and
+the verdicts.
+The owner watched the deployed world and named three things: the band **grows
+little**, it **builds nothing**, and there are **no animals at all — only flora**;
+the band, in his words, is "just walking around looking for food, interacting,
+talking, nothing else". Those are not three tuning misses but three *capability
+gaps* — the last sentence is their symptom — and the difference between a planet
+with a band standing on it and the real world the constitution asks for
+(`project_vision.md`, §"Flora and Fauna", S0's *minimal flora/fauna*, the
+Definition of done). Read against the code:
+
+- **Fauna does not exist.** The tile carries `tree/rock/shrub/tuft/flower/reed/
+  pebble` and `groundFood` is plant productivity (`packages/world/src/biomes.ts`);
+  `INTENT_ACTIONS` has no verb that touches an animal (`will.ts`); `BodyWorld`
+  senses no animal (`localSense`); the renderer paints none; and the only wolf in
+  the repository is a line of a memory test (`packages/memory/test`). A biosphere
+  with no consumer is half a biosphere: nothing grazes the grass the band eats,
+  nothing is prey, nothing is a danger, and the food chain has one link.
+- **Reproduction exists and is uncapped** but conservative (a fertility window, a
+  conception hazard that needs a fertile man in reach, lactational amenorrhoea,
+  health/reserve gates), and births roughly offset deaths → a flat band at ~17.
+  That is either a legitimate carrying-capacity equilibrium or a bug, and the
+  difference is a **measurement**, not an opinion.
+- **Construction does not exist at all.** There is no `Structure` record and no
+  `build`/`make`/`work` verb; `shelter` seeks *natural* cover and `wall` is a
+  terrain palette. The interpreter refuses `create`/`bind` **until they have a
+  consumer**, and the consumer — the build verb — was never written, so even an
+  invented rule has no way to make anything.
+
+The order below is binding until a session writes down why it should change:
+**measure first, then the biosphere, then building, then invention, then growth as
+evidence.**
+
+1. **Demography diagnosis (first) — done, session 122: the verdict is
+   equilibrium.** `scripts/measure-demography.ts` now reports deaths by cause *and
+   band*, the stores as stress, the exact `conceived` count and the pool a birth
+   can come from (`adultWomen`/`fertileWomen`), and the run is a dispatch-only CI
+   workflow (three seeds × 1 000 days, gateway off, Node 22). The numbers: **no
+   extinction, 10 conceptions and 10 births, 3 deaths all hypothermia, no
+   starvation and no thirst**, the band 18 → 20 / 22 / 19 by day 900 (a 1 000-day run). What keeps it small is
+   arithmetic, not a defect: **2–5 adult women at t=0**, and each birth takes a
+   woman out of the pool for 280 days of gestation + 730 days of lactational
+   amenorrhoea ≈ 2.8 years, so after the first births the pool is 0 at every
+   sample and `withMan ≈ 0` is a 1.5-day window sampled once per 100 days over an
+   empty pool — the one sample with an open pool had `withMan` 1 and produced 4
+   conceptions in the next 100 days. **No fertility constant was touched**; the
+   composition finding is recorded for the owner rather than acted on
+   (`MEASURE.md` §"Session 122").
+2. **Fauna: the biosphere has consumers — done, session 123.** A population that is
+   **simulated, never a sprite layer**. Species are a *physical* classification
+   with a climate and productivity envelope — the same rule as `TreeSpecies`:
+   biology, not culture — over 11 species in two guilds and 7 body plans, gated per
+   territory cell by that cell's own temperature, moisture and ground cover
+   (`packages/world/src/fauna.ts`, `FAUNA` in `params.ts`). Herds exist only where
+   the climate and the ground can feed them and never on water, ice or a bare
+   summit; they **graze** the flora a body also eats (so a meadow a herd is on is
+   thinner *for the body*, one formula, `grazeLoss`), they are **food and danger**
+   (a take of small game, fear from a predator, a bite, a charge from a disturbed
+   grazer) and they are **perceived**: they enter `LocalSense`, the sense rank and
+   the single `workable` predicate, so the reflex, the will and the group all see
+   them. Deterministic from the seed and the minute like flora and weather — the
+   world is infinite, so a herd is *derived* where the camera or the band reaches it
+   and only what the band **took** is state (`FaunaMark`, regrown in 90 days) — and
+   drawn in the 2D isometric world at true scale from `BODY_PX_PER_M`, 8 directions,
+   three views, a four-frame walk and the animal's own plan-view shadow; no runtime
+   3D, no population cap (`DRAWN_MAX` bounds sprites, not animals), LOD on detail
+   only. The "done" clauses hold in `packages/world/test/fauna.test.ts` (15 cases)
+   and `apps/server/test/sim.test.ts` (the marks across a save and a reload, same
+   digest, a pre-`herds` snapshot reading as `[]`); the audit fixed six defects on
+   the way and CI found four more afterwards (§"Session 123" in
+   `project_vision.md`, and the status note above). Declared limits: no fauna
+   policy yet (danger is reflex-only, nobody chooses to hunt), fire does not kill
+   animals, the sensed herd is up to `REFRESH_MINUTES` stale, and `camp.ts` still
+   counts only plant productivity as "fed".
+3. **The construction capability — done, sessions 124 (matter and lee) and 125
+   (the hole and the sprite).** Give `create`/`bind` their first consumer: a
+   generic `work`/`make` verb, a `Structure` state record (an invented `kindId`,
+   never a code enum), matter taken from the tiles + body-minutes as cost, and one
+   **measurable physical effect hook** at its footprint (e.g. exposure/insulation
+   that cuts heat loss). Placement is validated on the isometric world (footprint,
+   slope, elevation, water, matter conservation). Done = a body with a validated
+   rule erects a structure that **measurably** changes what it feels (fewer cold
+   deaths / energy lost), with no hand-written object.
+4. **Make it visible and let the world invent it — done, sessions 125 (sprite)
+   and 126 (invention).** Render the structure as a true
+   2D isometric sprite (footprint, elevation, depth-sort, per-object shadow; no
+   runtime 3D), and let the ontology invent the first construction on its own from
+   a failing need (cold → "a thing that cuts the wind"): hypothesis → trial →
+   measured adoption → transmission.
+   **How it closed.** The mind is offered one effect of two kinds — a modifier on
+   forage, or a **heap** (`{op:'create', record:'structure', matterKg, spanTiles}`,
+   its cost the labour the world already charges) — and the deterministic proposer
+   reaches the same heap from the body's own history when no model answers: a cold
+   failing need, open ground (`ground.shelter < BODY.SHELTER_MIN`) and wind above
+   `ONTOLOGY.SHELTER_RAISE_WIND_MPS`. The record names no object and carries no
+   kind or label of the world's: the test asserts both are empty and that the
+   effect is exactly the `create` the world then watches happen. Measured with the
+   gateway off, seed 1234 (`scripts/measure-ideas.ts`): **2 create rules conceived,
+   52 heaps standing at day 30, 17 holders**, and at day 120 **2 conceived, 104
+   heaps, 14 holders** — the band raises one and the rest learn it. The trials are
+   the world's: a heap that clears `BODY.SHELTER_MIN` is a win, a site the
+   physics refuses is a loss, and a rule that loses too often is dropped.
+5. **Then, and only then, growth becomes evidence.** Carrying capacity rises
+   through invented shelter/storage and through a biosphere that can be eaten, and
+   the population curve — not a constant — is the proof. Re-measure demography
+   after every step: growth must arrive because the *world* raised its capacity,
+   the honest way.
+
+---
+
+## Session verifications (the running log, newest first)
+
+The measurements of every unit (the `scripts/measure-*.ts` runs, the idle runs,
+the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
+[`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
+closed.
+
+**Session 151 made the endpoint every gate reads tell the truth, and stopped a rename from
+rewinding the world's clock (2026-12-15) — verified on the fallback build host (second tier of §7):
+baseline at `7b7cdc4` typecheck clean across the seven projects and **144 files / 1 559 tests / 0
+failed / 264.25 s**, the committed tree typecheck clean and **144 files / 1 561 tests / 0 failed /
+262.80 s**; CI still billing-refused (`49385151322`, every job `failure` in 2 s with 0 steps).**
+`/api/status` answered from `store.getInitialWorld()` — the row written by the last **save** — so
+its clock stood still between two saves and then jumped. Measured on the deployed world before the
+change, fourteen probes one second apart: **`348 441.299 954 9355` five times, then
+`348 443.349 954 935` nine times** (a **+2.05 min** jump = the save cadence × the documented
+0.2 min/s); an eight-second probe had read healthy because it lands on a save each time. The
+endpoint now answers from `rt.row` — `tick`, `speed`, `paused`, `name`, and the weather of that same
+minute, so the deploy gate's own line becomes a real reading. **The same family in the rename
+route**: it replaced the living runtime row with the last saved one, so renaming a world rewound its
+calendar by up to one cadence (and restored the `speed`/`paused` of that older moment); it now moves
+only the name. No behaviour of the simulation changed, no state, no digest, no pixel: **D68**;
+`api.test.ts` pins both (**17 tests**, from 15). **No deploy** — images come from CI or the owner's
+word (D66), so the site still serves `b1a77e4655f2` and session 149's ask-marker screenshot stays
+owed.
+
+**Session 148 judged a heap on the rate its lee pays, over the life a heap really has, instead of
+three days against a whole day of labour (2026-12-11) — verified on the game host (third tier of
+§7): typecheck `EXIT=0` on the seven projects, the whole `packages/world` suite `55 files / 722
+tests / 0 failed / 3 470.50 s`, and the four server files this change reaches `54 tests / 0
+failed`; CI still billing-refused (`48624970372` on `72762ff`: every job `failure` in 4 s with 0
+steps).**
+D65 taught the world to *propose* a windbreak from a measured burden and left the **verdict** on
+the wrong yardstick: `settleRaisingTrial` compared the warmth a heap booked inside its three-day
+window against the **whole** fuel its hours cost, i.e. it asked a capital good to repay itself in
+three days. **Measured first** (`scripts/measure-lee.ts`, new this session, seed 1234, 150 days,
+gateway off): **38 trials closed, 5 worth the hours; read again at the end, 19 of those same 38
+(52.8 %) had returned more warmth than their hours cost** (median **30 kcal** booked at the
+verdict, **650** by the end, against a heap's labour of **703**). Two defects were separated and
+only one was the culprit: the **attribution** — a body in a lee is paid for by the heap with the
+largest shelter, never a sum — was measured and **kept** (39 heaps, 1–4 reaching a body, winner's
+share **0.52–0.74**, 17–18 of 18 bodies in a lee at every sample; each heap is the winner
+somewhere); the **window against the life** was the defect and is fixed. `leePaysForItsHours`
+(`structure.ts`) is now the one expression: the warmth booked **per day the heap stood** against
+its labour spread over `STRUCTURE.LIFE_DAYS` (**120**, a season — a **declared assumption**, since
+nothing erodes a mound yet, and a parameter precisely so that erosion can replace it), with
+`STRUCTURE.MIN_WINDOW_DAYS` (**1**) under the divisor so a displaced trial is never made generous
+by measuring five minutes. The trial event now carries `windowDays` and `lifeDays`. **Measured
+after** (same seed and run): **38 trials, 33 worth / 5 not** — the loss branch still fires — and,
+scored against the truth the run itself can tell (each heap's own rate over its whole standing
+life; 40 heaps, 35 worth, mean standing life 20 days): the 3-day **total** reading was right
+**27.0 %** of the time (**27 false negatives**), the 3-day **rate** reading **91.9 %** (1 false
+positive, 2 false negatives); 7 days 94.3 %, 14 days 100 % of 27 — the window was kept at three
+days because a season is what the world can wait. **400-day demography on the fixed tree** (seed
+1234, gateway off): **18 → 19 alive, 1 birth, 0 deaths, 70 heaps**, the rule adopted early (**61
+heaps in the first 100 days, 44 worth**) and no longer raised once the camp's ground is picked
+0.38–0.41. Decision **D66**; unit 5's clause (a population curve) stays open. The **save path**
+was audited in the same session and **kept, priced**: 79 ms per `JSON.stringify` of the 11.5 MB
+hot state on a cadence bounded by `WRITE_BUDGET_MB_PER_DAY` is **≈ 0.013 % of a core** and changes
+no observable behaviour. **No deploy** (CI billing-refused): what is proven is what the tree does.
+
+**Session 146 closed the seed-fragility of the windbreak: the lee is proposed from the heat the
+air has actually taken, against the heap's own labour (2026-12-10) — verified on the game host
+(third tier of §7): typecheck `EXIT=0` on the seven projects, whole suite `139 files / 1 440
+tests / 0 failed / 4 792.25 s`; CI still billing-refused.**
+Session 140 declared the debt in §8 with the numbers: the raising condition fired only in the
+minute a body was *cold at that instant*, so **seed 7 raised nothing in 1 000 days** (`lee`
+4 kcal). Measured again on this session's tree, the two quantities were never the same thing:
+over 40 simulated days on seed 1234 the band is **cold-failing in 1.05 % of its body-minutes**
+while the moving air takes a mean **279 kcal/day from each body** — a naked body defends its
+core and pays for the wind in *fuel* long before its core crosses `COLD_SEEK_BELOW_C`. **What
+changed:** `Body.windKcal` is that burden, measured as an exponential mean over
+`BODY.WIND_MEASURE_MINUTES` (**720**, half a day) with a rational smoother, so it is
+deterministic and needs no clock; `metabolize` computes the dry loss **once** (`dryAt(windEff)`)
+and reads it three times — the air as it is, the air of its own lee, still air — so the
+measurement and the counterfactual cannot drift; `windPaysForALee` compares the burden over
+`STRUCTURE.LEE_TRIAL_DAYS` (3) against `heapLabourKcal(massKg)`, i.e. the labour the largest heap
+really costs *this* body, so the question and the trial that judges it share one yardstick;
+`proposeFromHistory` asks that question instead of the cold minute and `deliberate.ts`'s ask pool
+(`windPaysForALee`) admits a body that pays for the wind even while it is at ease, without
+displacing a hunger, a thirst or a wound. The rule's `when` is unchanged: what changed is **who
+works the idea out**. **Measured after** (gateway off, 120 days, `scripts/measure-heaps.ts` now
+printing the burden and the first-heap day): seed 1234 — first heap **day 10**, **34 heaps by
+day 110**, median **1.51 m**, **0 under 0.30 m**, **18 alive, no deaths**; **seed 7** — first
+heap **day 50**, **15 standing by day 110**, median **1.38 m**, **17 alive**, one hyperthermia
+death (a lee is built for the cold and is worth nothing in a heat wave). The measure is on the
+inhabitant sheet (`BodyView.windKcal` → `windCost`, en/it). Decision **D65**; unit 5's clause
+itself — a population curve — stays open, and the 1 000-day matrix is to be re-run on this tree.
+Idle run read from the deployed world meanwhile (nobody logged in): tick **271 811.65 →
+273 259.45**, events **29 834 → 30 043**, digest moving on every sample. **No deploy** (CI
+billing-refused, and the deployed image is still `bf5d90924a40`): what is proven is what the tree
+does, and the deploy plus the live §"Beautiful graphics" shots stay owed by the next green CI run.
+
+**Session 145 gave the healed heap its picture and gated the pushed tree as a whole (2026-12-10) — verified on the game host (third tier of §7), CI billing-refused (`48438745995`: every job `failure` in 4 s with 0 steps, `build` and `images` skipped).**
+Sessions 143–144 pushed the fix and could not deploy it, so the deployed world still runs `bf5d90924a40` — the pancakes of D61 — and the art gate they declared had no site to be taken on. Two things were closed instead. **The gate:** session 144 verified 4 files, and neither the whole `packages/world` suite nor the web suite (which holds the heap sprite's own `structureart.test.ts`) had run on the final tree; on `git archive HEAD` of `37c585d` (hard-linked `node_modules`, `--cpus=2 --memory=2500m`, never the stack) `npm run typecheck` is **`EXIT=0` on the seven projects** and `npx vitest run packages/world apps/web apps/server/test/invent.test.ts` is **98 files / 1 126 tests / 0 failed / 4 911.86 s**, nothing adapted. **The picture:** new `scripts/heap-sheet.mts` + `heap-sheet.page.mjs` measure with `@ais/world` and paint with the shipped `heapFrame` + `paintHeap` in a real browser — **400 kg → 0.52 m on a 1.50 m base (18.8 px at 1×), 9 600 kg → 1.51 m on 4.32 m (54.4 px)**, i.e. the largest heap a rule can raise is a head shorter than an adult, against the slot's 0.01–0.15 m pancake — written to `docs/verification/heap-shape-145.png`. **No deploy**: what is proven is what the shipped painter draws, not what the site serves (D64), so the deploy of `37c585d` and the live §"Beautiful graphics" screenshots stay owed by the next green CI run. Idle run read from the deployed world meanwhile: tick **261 450.65 → 261 467.05**, events **28 230 → 28 235**, digest moving, `paused: false`.
+
+**Session 144 made a record's trail a cache instead of a log (2026-12-10) — verified on the
+game host (third tier of §7), CI billing-refused and the fallback host unreachable.**
+The hot state's biggest single member was not the world, it was the **measurement log every
+record carried**: `Concept.evidence[]` was appended once per settled window behind a literal
+`24`, and nothing reads past the sixth entry (`techniqueViews` showed `slice(-6)`; adoption is
+decided by its counters and open windows). Read from the live save (read-only, `world.db`,
+tick 259 403): **11 506.3 kB of state, 4 326 records, 85 703 entries (19.8 per record) — the
+trail was 6 171.9 kB, 53.6 % of the whole state**, stringified on every save, uploaded in every
+snapshot and hashed into every digest. `ONTOLOGY.EVIDENCE_KEEP` (**6**) is now the one number
+two writers read (`trimEvidence` in the settlement, `techniqueViews` in the view), and
+`normalizeBody` runs the same heal at load — deterministic, keeping the newest — so a snapshot
+written with 24 comes back at 6 with no migration. **At 6 the same world is 6 987.7 kB:
+−39.3 %**, and the sheet shows what it showed. Gate: typecheck `EXIT=0` on the seven projects,
+`ontology` + `purity` + `apps/server/test/sim` + `structure` **4 files / 93 tests / 0 failed /
+310.63 s**. Not a cap on the world: the record keeps its rule, concept, adoption counters and
+trial windows; D63 declares the trade-off.
+
+**Session 143 made a heap a heap and one idea one copy (2026-12-10) — verified on the game
+host (third tier of §7), CI billing-refused (`48434730962` for this commit: every job failure
+in 4 s with 0 steps) and the fallback host unreachable this session.**
+Two shape defects, both measured on the **deployed** world (tick **259 685**, 17 living
+bodies), not on a hypothesis. **The heap was a pancake:** its height came from the footprint
+the invented rule *claimed* (`spanTiles`, 1–3 tiles) instead of from its own mass, so the same
+earth spread into a disc metres wide — **124 heaps, median 0.10 m, 121 under 0.30 m** — and
+`shelterOf`, which weighs the lee by height, broke almost no wind, so the cold rule kept
+firing. **One idea was held many times:** **4 319 records against 715 distinct shapes, 1 119
+copies (25.9 %), worst 15 in one mind, `techniques` 9.69 MB of the 11.19 MB state** — the
+invention door appended a duplicate and transmission compared the **teacher's** signature
+instead of the copy's. **What changed:** `heapBaseM` — a heap is a cone of its own volume at
+the angle of repose, always inside the claimed ground — and `shelterOf`, the cell range and the
+sprite all read that base; `planStructure`/`normalizeStructure` re-derive the height on every
+read, so the shipped heaps heal on the next boot (**median 0.71 m, 0 under 0.30 m**,
+median base 2.03 m); `holdsSignature` is the single door for "this mind holds this shape"
+(invention delivery refuses and journals `reason: 'known-idea'`; the history draw falls through
+to the general draw; transmission compares the copy's own signature and shares one `sayWord`);
+`collapseTechniques` reads a legacy snapshot back as one copy per shape (working copy, then
+adopted, then first). **Measured after the fix** — fresh 400-day band, gateway off, seed 1234,
+new `scripts/measure-heaps.ts`: from day 15 to day 395 **every one of the 79 samples has zero
+heaps under 0.30 m**, **50 heaps standing for 12 living bodies at median 1.51 m**, and **12 of
+the founding 18 alive at day 395** — the band is not worse for it. Two alternatives were written, measured and rejected: a
+lee guard (4 alive at day 180 against 12) and raising at the camp (one heap in 170 days, the
+whole band of 18 dead of hypothermia). **Verified** (game host, `node:22` container,
+`--cpus=3`): typecheck **`EXIT=0` on the seven projects**, **9 files / 151 tests / 0 failed**
+(structure 31, ontology 30, invent 14, transmit 10, lexicon 11, structureart 14, purity 8,
+body 26, follow 7). **No deploy**: GHCR `:latest` cannot be rebuilt while CI is refused and the
+fallback host refused its key, so the screenshots of the healed heaps are owed by the next
+deploy. Decisions D61/D62 in `project_vision.md`; tables in `MEASURE.md` §"Session 143".
+
+**Session 141 measured the deployed world's CPU and made the picture free when nobody is
+looking (2026-12-09) — verified on the fallback build host; CI still billing-refused.** The
+server was costing **32.2 % of one core** (`/proc/<pid>/stat`, 9.65 CPU-s / 30 s; `docker
+stats` 22 %; RSS 388 MB; hot state **11.5 MB**; 17 bodies). A V8 profile of the **live**
+process (20.6 s / 14 961 samples) put **35.9 %** of the wall in JS, and inside it
+**`broadcast` 10.2 % inclusive**, **`bodyView` 14 % self** (the band's per-second sheet),
+**the naming scan 5.3 %**, **`ruleSignature` 8.2 % self** and **GC 2.9 %** — while the tick
+itself (`stepSlice`) was **4.1 %**. The band is **4 241 technique records against 35
+distinct signatures** and **2 697 lexemes**, so every view rebuilt a signature per record
+and rescanned each mind's lexicon once per record, **even with no socket open**, then
+JSON-ified it to zero screens. Three changes, none of the simulation: `broadcast` returns
+before encoding when `sockets.size === 0` and the tick site skips `bodiesView` (the first
+open screen gets `/api/world/state`, then the feed); `ruleSignature` memoises per record in
+a `WeakMap`; a new `wordIndex` resolves a mind's words in one pass (`techniqueViews`,
+`maybeNameConcept`). On the live state **body view 19.616 → 8.392 ms/call (2.34×)**, **naming
+scan 7.740 → 1.940 ms (3.99×)**. **Verified** (fallback host, `git archive 2017598`):
+`npm run typecheck` **`EXIT=0` on all seven projects**, whole suite **143 files / 1 519
+tests / 0 failed / 262.32 s**, no test adapted. **No deploy** (GHCR `:latest` cannot be
+rebuilt while CI is refused), so the "after" CPU is the sum of the hot spots the profile
+named that are now zero or memoised. **The optimisation is now deployed** (owner-authorized,
+same session, D59 in `project_vision.md`): with CI still billing-refused the owner asked to
+compile on the **fallback build host `192.0.2.12`** and deploy to `192.0.2.10`. The
+committed tree was built with CI's own commands (native amd64, no QEMU), the two images pushed
+to GHCR (`sha-bf5d909…` + `:latest`, revision label = HEAD), and `scripts/deploy.sh` ran
+unchanged — both containers now run `bf5d90924a40`, `/api/health {"ok":true}`, the served
+bundle is `assets/index-CN6aOu7c.js`, the world was **not reset** (tick 251 755→251 811). Live
+CPU with no browser open is now **18.93 % of one core** (`/proc`, 568 ticks / 30 s), down from
+**32.2 %**, RSS **248 MB** (was 388 MB). Not a CI run; the default stays CI→GHCR→deploy. The
+standing rule is now written down: **the game must stay lightweight and well optimised**
+(`project_vision.md` §"Session 141", and §8 below).
+
+**Session 136 was verified on the game host, in a throwaway container (2026-12-09) —
+the last resort of §7, not CI.** The run on the pushed commit `26031d1`
+(`48211758235`) was **refused again**: `typecheck` and all four test shards went
+`completed / failure` in **2 s with no step executed**, and `build`/`images` were
+skipped — the same billing refusal as `48200772269` and the runs before it, not a red
+test; the fallback build host is still unreachable (`No route to host`). The gate then
+ran on `192.0.2.10` in a `node:22-bookworm-slim` container (`--cpus=2 --memory=2g`,
+`/storage/build/ais136`, never the stack, whose uptime was 81 minutes and whose world
+was not touched):
+`npm run typecheck` **exit 0 on all seven projects**; `apps/server` **41/42 files,
+308/315 tests, 0 failures** — the one file a vitest worker `onTaskUpdate` RPC timeout
+dropped under the 2-thread cap (`digest.test.ts`) re-run with `journal-compression` +
+`journal-reclaim` + `persistence`, **4 files / 31 tests / 0 errors** — and the new
+`journal-reclaim.test.ts` alone **7/7 in 2 147 ms**. The **server bundle was built from
+the patched tree** (`esbuild`, **3 005 129 B**, `reclaimJournal` present; the earlier
+doubt was `ls` inside the container reporting UTC). The measurement
+(`scripts/measure-journal-reclaim.ts`, live database on a tmpfs, `VACUUM INTO` copies on
+the SSD) walked the deployed journal's shape to **378.9 MB → 7.8 MB (−97.9 %)** in **421
+passes / 124 s of CPU**, digest unchanged, `integrity_check ok`. **Idle run, read from
+the deployed world with no action of this session:** over 70 s it advanced
+**245 998.80 → 246 004.95** ticks on its own, its digest moved
+`7d484af894ec4d91` → `36053919363b75ea`, while its chronicle stood at **25 831 events**
+(25 725 at the session-135 deploy) and the journal at **17 105 rows** (15 099 when
+session 134 measured the record) — the world kept writing while nobody touched it.
+Nothing was deployed: the numbers are the deployed journal's shape, not the deployed
+file.
+
+**Session 133 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI.** The owner repeated the same report a session later (*"gli
+animali sembrano brutti, intendo graficamente"*), which is the diagnosis: a rework asked for
+twice was not finished. This session gave the trunk a **chest width** (`Morphology.width`,
+0.30–0.66 of a shoulder height — head-on, every animal had been a pipe), rebuilt the
+foreshortened **end views** (`END`: `axis` 0.14, `rise` 0.34, `headGrow` 1.22, `nearLeg`/
+`farLeg`, `HEAD_BIAS` 0.35), fixed the **painting order** that left the ink stroke of one mass
+lying across another (neck before trunk, cheek before skull, ears and horns before the head,
+chest over all four legs), made the trunk share **one** lit ramp and each mass lit along its
+own minor axis, and gave the **lion and the boar their tails** back (`bushy` is fat, not
+existence). A test caught a real bug: the far pair of legs was drawn 0.6–1.5 px **below the
+ground**. End views measure **0.83–1.16** of the profile height and front width/height
+**0.41–0.93** (was 0.15 — a totem). CI is still billing-blocked (the runs on the two previous
+sessions' commits, `48159462250` and `48137510087`, were refused with *"recent account payments
+have failed or your spending limit needs to be increased"*), so the gate ran on
+`192.0.2.10` in a `node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
+`/storage/build/ais-check-133`, never the stack). On the final tree: `npm run typecheck` **exit
+0 on all seven projects**, `faunaart.test.ts` **17 passed / 0 failed**, and the **whole web
+suite — 42 files, 400 tests, 83 s, exit 0**. The whole-repo suite was started three times and
+never finished on one 3-CPU container (CI shards it into four); the third run was stopped at 32
+minutes with **197 test files green and no failure**, which is a partial run and is **not
+claimed**. `faunaart` is imported by `world.ts` and by its own test only (`grep`), so the web
+suite is the complete gate for this diff. Five sheets painted by the **real modules** are in
+`docs/verification/fauna-sheet-133.png`, `-front-`, `-closeup-`, `-meadow-1x-`, `-meadow-2x-`.
+**No deploy**: no image of this commit exists on GHCR until CI runs. See `MEASURE.md`
+§"Session 133". Declared limits of the drawing: no fur texture (coats are smooth ramps, and
+`dapple` is the only pattern), and the camel's profile is the weakest silhouette of the eleven.
+**Session 132 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI.** The owner's second report from the live game (*"gli
+animali sembrano brutti"*): the fauna painter was rewritten as pure geometry painted
+twice — one fused ink silhouette, end views foreshortened instead of llama-tall, the
+texture frame measured from the drawing — and a 14-test contract was added
+(`apps/web/test/faunaart.test.ts`). CI is still billing-blocked (the run on the docs commit
+`637c2ec`, `48159462250`, was refused in 3 s with *"recent account payments have failed or
+your spending limit needs to be increased"* — `typecheck` and the four shards `failure`,
+`build` and `images` `skipped`), so the gate ran on `192.0.2.10` in a
+`node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
+`/storage/build/ais-check-130`, never the stack). On the final tree: `tsc -p apps/web`
+**exit 0**, `faunaart.test.ts` **14 passed / 0 failed**, and the **whole web suite — 43
+files, 398 tests, 46 s, exit 0**. End views measure **0.77–0.98** of the profile height
+(was ~1.5); four sheets painted by the **real modules** are in
+`docs/verification/fauna-before-after-132.png`, `-views-`, `-closeup-`, `-herd-`. **No
+deploy**: no image of this commit exists on GHCR until CI runs. See `MEASURE.md`
+§"Session 132".
+**Session 131 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI and not the fallback build host.** The owner reported the
+half-moons on the map; they are the inhabitants' heaps and the sprite drew a dome instead of
+a pile. CI is still billing-blocked (the run on the delivering commit `7d8f524`, `48137263760`,
+was refused in 2 s with *"recent account payments have failed or your spending limit needs
+to be increased"*; so were `48124345141`, `48118329107`, `48085979421`), so the gate ran on
+`192.0.2.10` in a `node:22-bookworm-slim` container
+(`--cpus=2 --memory=2g`, `/storage/build/ais-check-131`, never the stack). On `c681f63`:
+`npm ci`, `typecheck` **green on all seven projects**, `structureart.test.ts` **12 passed / 0
+failed, 4.51 s**. On `060af16` (the frame fix the screenshots forced): `typecheck` **green**,
+the same file **14 passed / 0 failed, 4.67 s**; the first run of that fix was **red** —
+`error TS2304: Cannot find name 'baseHalfH'` and 6 of 14 tests failing — and that is recorded
+because the gate caught a real bug. The **whole suite was started and stopped after 32 min**
+without finishing on two cores: not claimed. The art evidence is two screenshots painted by
+the **real modules** in Chromium (`docs/verification/heap-before-after-131.png`,
+`heap-range-131.png`). **No deploy**: no image of this commit exists on GHCR until CI runs.
+See `MEASURE.md` §"Session 131".
+**Session 130 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI and not the fallback build host.** CI is still
+billing-blocked (it refused every job in 4–8 s on 2026-12-08: `48085979421`,
+`48085849599`, `48085215837`, `48081640045`), and the fallback build host
+`ops@192.0.2.12` refused the key this session (`Permission denied (publickey)`),
+so the gate ran as the documented last resort: `node:22-bookworm-slim`, `--cpus=2
+--memory=2g`, over `/storage/build/ais-check-130`, never the running stack. On the
+tree of `c1f370a`: `npm ci` **270 packages**, `npm run typecheck` **green across all
+seven projects**, and the reproduction file filtered to the four tests this session
+is about (`npx vitest run packages/world/test/reproduction.test.ts -t "overlap|passes
+energy and water"`) → **3 passed / 19 skipped, 43.7 s, exit 0**: the two new tests of
+`describe("a pregnancy and a lactation overlap at a price")` and the pre-existing
+conservation test that pins the milk transfer. The harness itself is not in any
+`tsc` project, so it was exercised end-to-end (`npx tsx scripts/measure-demography.ts
+--days 4 --seeds 1234 --sample 1 --quiet`, exit 0): the rows carry the new `overlap`
+/ `milkMin` columns and the totals `milkLaw: "body"` and `lactationPregnancyFloor:
+0.2`; a `tsx` probe printed the yield curve **1.0000 → 0.6000 → 0.2000** at
+conception / mid / term. The **whole suite and the bundles were not run** here (the
+host is ~10–20× a CI runner and shares four cores with the live world). The
+**1 000-day controlled demography was not run** — declared as the next measurement,
+with the reason, in §8. See `MEASURE.md` §"Session 130".
+**Session 129 was verified on the fallback build host (2026-12-08) — not in CI,
+which is blocked for this repository.** CI refused every job of the run on the pushed
+commit `c645dfd` (`48081640045`, 14:27 UTC) in 1–2 s, before a runner started, with the
+same billing notice as the runs before it (`48042981003`, `48039108690`), and the two
+documentation commits that close this session were refused the same way in 4 s and 8 s
+(`48085215837`, `48085849599`). On the exact
+tree of `7c3c3d7`: `npm run
+typecheck` **green across all seven projects**, and
+`packages/world/test/reproduction.test.ts` **run whole — 20 tests, 2 877 s, exit 0** — in
+the same invocation as `packages/world/test/purity.test.ts` (**8 tests**, 314 ms):
+`Test Files 2 passed (2) / Tests 28 passed (28)`. That file carries the three new tests
+of `describe("a nursing body's cycle returns from her own store, not from a date")`, the
+pre-existing test this session edited (`-t "in the days after a birth"`), and the three
+band simulations the new fertility rule had to leave standing — 400-day renewal, the
+day-by-day conception loop, and two identical 120-day runs that must agree.
+`packages/world/test/reserve.test.ts` also **6 tests passed**. The **whole suite was not
+run here**: the host is ~10–20× a CI runner and the 117 files did not fit in a session
+(12 files in 40 min, `body.test.ts` alone 707 s, `reproduction.test.ts` alone 48 min). The
+unit is **the end of the constant inside the birth interval** — the amenorrhoea is now a
+predicate on the mother's own store, with `--old-cycle` as a control on the same tree —
+and the measurement is 1 000 simulated days on seed 1234 in two arms: **8 births / 24
+living** against **5 births / 22 living**, at the same CPU cost, with the price declared
+(an infant of
+1.15 y that starved in the window where three nursing mothers conceived again). See
+`MEASURE.md` §"Session 129". No image was built and nothing was deployed: the game host
+keeps running the revision session 119 deployed.
+**Session 128 was verified on the fallback build host (2026-12-08) — not in CI,
+which is blocked for this repository.** CI refused every job of run `48032005619`
+(`d7ae398`) and of the documentation commit after it, in under five seconds each,
+before a runner started, with a billing notice; the fallback host was used instead,
+per the owner's decision of 2026-12-08 (README §"Continuous integration", the
+machine's address is in memory, not here). Commit `1af5cb8` (tree identical in code
+to `d7ae398`): `npm ci` **271 packages**, `npm run typecheck` **green across all
+seven projects**, `npx vitest run --reporter=dot` → **140 files / 1 475 tests
+passed, 0 failed, 274.77 s**. The `npm run build` step was launched on the same
+tree; the host stopped answering on port 22 while it ran and could not be asked for
+its exit code, so **the bundles are unconfirmed** and are declared so. The two
+`linux/amd64` images were not built: nothing is deployed from this session, and the
+registry is the only source of a deployed image.
+**Why CI could not run.** Every job of run `48032005619` (commit `d7ae398`) was
+refused in under two seconds with *"The job was not started because recent account
+payments have failed or your spending limit needs to be increased"*; a re-run at
+09:41, the run on the documentation commit and a `measure-demography` dispatch were
+refused the same way, while a **public** repository of the same account kept running
+its workflows — so the block is an account/plan state, not the workflow. Nothing is
+built or tested on the worker or on any project machine; the gate moved to the
+**fallback build host** named in memory, and the result above is that reading. What
+the one CI run that really executed (`48029044909`, `838a564`, 09:24) reported is
+still worth keeping: `typecheck` green, shards 2, 3 and 4 green, shard 1 red on
+exactly two assertions of the new tests, both fixed in `d7ae398`. The demography
+dispatch that would print `raiseWorth` / `raiseCostly` / `savedKcal` is **still
+pending** — it needs Actions — and nothing was deployed from this session.
+**The last time the tree was verified** (2026-12-08, session 127 — in CI and
+nowhere else): run **47990797628** on `main` (`f024410`) is **green end to end in
+10 min 41 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **opening of unit 5**: the
+demography harness now asks the world's own deliberation turn with `--quiet` as the
+control, and the two defects that measurement exposed are fixed — the lee filed by
+the ground it shelters (`ShelterIndex`), and the labour that now stops on a failing
+need (`labourFails`, the minutes kept on the errand). The demography itself ran as
+three dispatch-only CI runs on the same commit (`47984492493`, `47990806277`,
+`47990817463`), 1 000 simulated days × 3 seeds, gateway off; the numbers, the four
+audits and the verdicts are in `MEASURE.md` §"Session 127" and
+`project_vision.md` §"Session 127" (D26–D28). No deploy was made from this session:
+no visual state changed, and the world on the game host keeps running the revision
+session 119 deployed.
+**The run before it** (2026-12-08, session 126 — in CI and
+nowhere else): run **47968021005** on `main` (`cd707ed`) is **green end to end in
+7 min 24 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **second half of unit 4**:
+the band now **invents** the heap it raises (a cold failing need, open ground,
+moving air → a `create` rule whose effect is the mass a pair of hands lifts in a
+day; the same effect offered to the model's invention prompt), `maybeInvent` asks
+the body **with a problem** instead of the next one in a cursor, and — because the
+measurement could not be believed until the cost was — the elevation field stopped
+walking every act of the world to answer one tile and folding its whole history
+into a signature on every tile read (`actIndexOf` + the list-keyed signature memo;
+20 000 tile reads were 1 697 ms at 200 acts and are 143 ms, the 30-day harness went
+77 s → 33 s and the 120-day run from >900 s, abandoned, to 138 s). The numbers,
+the audits and the verdicts are in `MEASURE.md` §"Session 126" and
+`project_vision.md` §"Session 126" (D23–D25). No deploy was made from this
+session: the world on the game host keeps running the revision session 119
+deployed, and the bundle CI has built since (sessions 120–126) is left to a
+deliberate deploy by the owner rather than to an automatic restart of a living
+world.
+**And before that** (2026-12-08, session 125 — in CI and
+nowhere else): run **47953812190** on `main` (`f0e701e`) is **green end to end in
+9 min 0 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **first half of unit 4**:
+a heap now **digs the hole it was raised from** — its per-tile ledger
+(`kg/(ρ·A)`) becomes a `GroundShift` *cut* (a take with no give, matter conserved
+on the lattice), `structure.cutShiftOf` turns the ledger into it, `sim.ts` appends
+it the tick the heap is finished (idempotent) and brings a legacy snapshot up to
+the record by reading it — and it is **drawn** as a true 2D isometric sprite
+(`apps/web/src/render/structureart.ts` + `WorldEngine.setStructures`): height
+`heightM × BODY_PX_PER_M`, base the heap's own (its mass and bulk, `heapBaseM`),
+colour the
+substance that gave most of its mass, anchored on the south vertex, y-sorted on
+its southern tile, shaded from the one ephemeris and faded when it would hide the
+followed body. New/updated cases: `packages/world/test/ground.test.ts` §"a cut is
+a take with no give" (**6**), `packages/world/test/structure.test.ts` §"the hole a
+heap left is the take" (**3**), `apps/web/test/structureart.test.ts` (new, **4
+groups / 7 cases**), `apps/server/test/sim.test.ts` (the cut across a save/reload
+and an idempotent-reload digest). The `world.ts` sprite and its shadow are added
+to the 2D renderer only; no `HUMAN_HEIGHT_PX` / `BODY_PX_PER_M` / zoom constant
+changed. Audits this session: cap **676** and sandbox **480** on the recorded
+source-only command, both **unchanged** (the new code adds none); 2D isometric and
+scale as in `MEASURE.md`. No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 124 — in CI and
+nowhere else): run **47945497890** on `main` (`2a7ffa3`) is green end to end in
+**6 min 51 s** — `typecheck`, the suite across four shards **139 test files /
+1 442 tests, 0 failed** (377 + 341 + 341 + 383; 35 / 35 / 35 / 34 files), `build`,
+and `images (linux/amd64)` with both images. The unit is the **construction
+capability**: `create` gets its first consumer, a body raises matter off a
+per-tile ledger, the heap's height is a cone capped by the repose and its lee is
+`height / FULL_SHELTER_M` read through `LocalSense.shelter`, so `metabolize` cuts
+the wind without knowing a structure exists. Pinned by
+`packages/world/test/structure.test.ts` (**8 groups, 14 cases**: the interpreter
+accepts and refuses, the ledger per material, the cone, the lee as a maximum,
+the four ground refusals, the **> 0.1 °C** core the lee keeps over 60 minutes,
+one `'structure'` event end to end, `normalizeStructure` re-derivation) and by
+`apps/server/test/sim.test.ts` (the heap across a save and a reload with the same
+digest; a legacy snapshot reads as `[]`; the `t=0` key list names `structures`).
+The red run before it, **47944202918**, failed shard 3 on exactly that last test
+— the empty-ontology case pins the key list, so a new state key is red until it is
+named with the reason it is physical state and not knowledge — and the fix is
+`2a7ffa3`. Audits this session: cap **676**, sandbox **480** (unchanged), 2D
+isometric and scale (no renderer and no sprite touched; the heap is not drawn
+yet, declared in §8). No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 123 — in CI and
+nowhere else): run **47919779585** on `main` (`94819df`) is green end to end in
+**11 min 23 s** — `typecheck`, the suite across four shards **138 test files /
+1 427 tests, 0 failed** (372 + 329 + 382 + 344; 35 / 35 / 35 / 33 files),
+`build`, and `images (linux/amd64)` with both images. The unit is the **slice cut
+of `stepBodies`** (the body layer's own `BODY.MAX_STEP_MINUTES`, now inside the
+function and not only in `stepBand`) plus the four defects CI found in the fauna
+unit before it: run **47904988188** was red on all four shards (the herd-land
+lookup handed over unbound), **47906699702** on `home.test.ts`, **47907934584**
+and **47917670946** on the growth and conception cases of
+`reproduction.test.ts`. Pinned by the three cases of
+`packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
+knob of the caller" (20 days at 10-minute and at 2-minute slices give the same
+body digest: 22.6 s; 2 days at 60 and at 2 likewise: 3.1 s; `world.now` lands on
+the minute asked for), with `fauna.test.ts` (15) and the demography and
+reproduction cases still green. The audits (cap **645**, sandbox **480**, 2D
+isometric, scale, purity, determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-123--audits-2026-12-07). **Declared cost**:
+the slowest shard is now 9 min 33 s (`test (shard 4/4)`), because the frozen
+demography cases run the band at the tick's two-minute slices; re-balancing the
+shards by weight rather than by file order is a named next step, not a hidden
+one. No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 117 — in CI and
+nowhere else): run **47747597698** on `main` (`f8ee708`) is green end to end in
+**8 min 30 s** — `typecheck`, the suite across four shards **133 test files /
+1 372 tests, 0 failed** (368 + 328 + 327 + 349; 34 / 34 / 34 / 31 files), `build`,
+and `images (linux/amd64)` with both images for `sha-f8ee708…` and `:latest`
+moved onto them. The unit is **a meal picked for the person a mind named**
+(`packages/world/src/will.ts`: `Intention.pick` and `parseIntention`'s
+`no-person`; `body.ts`: `Body.handFor` — state, digest and view —, the gather in
+`pursueIntent`, `gatheringFor`, the rewritten `keepFor`, `payFromHand`, the seek
+in `decide` and the arrival branch in `stepBodies`), with the `keptFor` marker
+telling a picked meal from a debt settled. Pinned by
+`packages/world/test/share-kept.test.ts` (15) with `repay.test.ts` (8) and
+`share.test.ts` (15) still green; the numbers and the audits (cap, sandbox with
+the production idle run, 2D isometric, scale, art, determinism, purity) are in
+[`MEASURE.md`](./MEASURE.md#session-117--audits-2026-12-07).
+`./scripts/deploy.sh` carried it: both pulled manifests read `f8ee708c1b05` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+`running revision f8ee708c1b05` ticking at **218 394.4** with **19 981** events
+(digest `05005af9c1498fc2`) — the world's chronicle kept growing from tick
+**216 336.2** / 19 572 events when session 116 was read, with nobody asking it to.
+The commit that records this sentence is **documentation-only** and needs neither
+a rebuild nor a restart.
+
+**The run before it** (2026-12-07, session 116 — in CI and
+nowhere else): run **47727891503** on `main` (`b19f569`) is green end to end in
+**6 min 24 s** — `typecheck`, the suite across four shards **132 test files /
+1 357 tests, 0 failed** (349 + 321 + 321 + 366; 33 / 33 / 33 / 33 files), `build`,
+and `images (linux/amd64)` with both images for `sha-b19f569…` and `:latest`
+moved onto them. The unit is **a carried meal taken to the one it is owed**
+(`packages/world/src/body.ts`: the `'repay'` verb, the seek in `decide` with its
+`HAND_SEEK_TILES` radius and its room check, the walk in `stepBodies` that
+re-reads the creditor each step and leaves the payment to the hand pass of
+session 113; `packages/world/src/params.ts`: `HAND_SEEK_TILES` 24), with the
+badge, the sheet label and the chronicle verb in both languages. Pinned by
+`packages/world/test/repay.test.ts` (8) with `share.test.ts` (15) still green; the
+numbers and the audits (cap, sandbox with the production idle run, 2D isometric,
+scale, art, determinism, purity) are in
+[`MEASURE.md`](./MEASURE.md#session-116--audits-2026-12-07).
+`./scripts/deploy.sh` carried it: both pulled manifests read `b19f56948638` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+`running revision b19f56948638` ticking at **216 336.2** with **19 572** events
+(digest `8bae432627b59529`) — the world's chronicle kept growing from tick
+**215 694.8** / 19 439 events when session 115 was read, with nobody asking it to.
+The commit that records this sentence is **documentation-only** and needs neither
+a rebuild nor a restart.
+
+**The run before it** (2026-12-06, session 114 — in CI and
+nowhere else): run **47716061033** on `main` (`d201f6f`) is green end to end in
+**9 min 2 s** — `typecheck`, the suite across four shards **131 test files /
+1 343 tests, 0 failed** (326 + 346 + 355 + 316; 33 / 33 / 32 / 33 files), `build`,
+and `images (linux/amd64)` with both images for `sha-d201f6f…` and `:latest` moved
+onto them. The unit is the will's own verb to order a gift (`share` in
+`packages/world/src/will.ts` with `COLLECTIVE_ACTIONS` beside it, the step in
+`packages/world/src/body.ts` with `hasSomethingToGive` / `giveFromStore`, the
+group refusal in `apps/server/src/deliberate.ts`): a mind names the place of the
+person to be fed, the body walks there and hands over part of its own store
+through the same `exchange()` and the same limits the reflex at a patch uses, and
+a group is refused the verb. Pinned by `apps/server/test/will-share.test.ts` (8)
+with `will.test.ts`, `collective.test.ts` and `camp.test.ts` still green (31); the
+numbers and the audits (cap, sandbox, 2D isometric, scale, determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-114--audits-2026-12-06), together with the
+three-year demography run that closed the carrying-capacity debt of §8.
+`./scripts/deploy.sh` carried it: both pulled manifests read `d201f6f89ffd` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+`running revision d201f6f89ffd` ticking at **215 071.6** with **19 343** events
+(digest `0d76c442d6a9db0d`) — the world's chronicle kept growing from tick
+**214 124.3** / 19 141 events when session 113 deployed, with nobody asking it
+to. The commit that records this sentence is **documentation-only** and needs
+neither a rebuild nor a restart.
+
+**The run before it** (2026-12-06, session 111 — in CI and
+nowhere else): run **47654920064** on `main` (`6bdf2a8`) is green end to end in
+**7 min 55 s** — `typecheck`, the suite across four shards **129 test files /
+1 317 tests, 0 failed** (343 + 324 + 310 + 340; 33 / 33 / 33 / 30 files), `build`,
+and `images (linux/amd64)` with both images for `sha-6bdf2a8…` and `:latest` moved
+onto them. The unit is the S4 `leadership` mechanism (`packages/world/src/lead.ts`,
+`LEADER`, one `Body.standing`, the `convene()` override, one chronicle line),
+pinned by `packages/world/test/lead.test.ts` (14) and `apps/server/test/lead.test.ts`
+(3 through the real deliberator); the numbers and the audits (cap, sandbox, idle,
+determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-111--audits-2026-12-06). `./scripts/deploy.sh`
+carried it: both pulled manifests read `6bdf2a86e26c` and `amd64`, the stack
+restarted, `/api/health` answered `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+the host reported `running revision 6bdf2a86e26c` ticking at **208 089.7** with
+**18 167** events (digest `7a032cb31848e35b`) — the world's chronicle kept growing
+from tick **190 211** / 15 246 events when session 110 deployed, with nobody
+asking it to. The commit that records this sentence is **documentation-only** and
+needs neither a rebuild nor a restart.
+
+**The run before it** (2026-12-05, session 109 — in CI and
+nowhere else): the run of this commit on `main` is recorded in
+[`MEASURE.md`](./MEASURE.md#session-109--audits-2026-12-05) together with the
+harness that proves the unit (`scripts/chronicle-check.mjs`: an idle world of 134
+rows written by itself in 1.8 simulated days with nobody acting, a page of 100 of
+that record, a cursor walk that reaches every row, "Load older" delivering a
+genuinely older page, a filter answered by the whole record, no console or page
+errors) and the two shots it took. The two new test files (`apps/server/test/
+chronicle.test.ts`, `apps/web/test/chroniclepages.test.ts`) and every existing
+reader of `/api/chronicle` are green, the purity test is green, and
+`npm run typecheck` is green on all six workspaces. Run
+**47550580226** on `main` (`9e695df`) is green end to end in **5 min 50 s** —
+`typecheck`, the suite across four shards **125 test files / 1 293 tests, 0 failed**
+(329 + 327 + 300 + 337; 32 / 32 / 32 / 29 files), `build`, and `images
+(linux/amd64)` with both images for `sha-9e695df…` and `:latest` moved onto them.
+`./scripts/deploy.sh` carried it: both pulled manifests read `9e695df1525f` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"db":"ok","worlds":1}` and the host reported `running revision
+9e695df1525f`, ticking with **15 943** events. The commit that records this sentence
+is **documentation-only** and needs neither a rebuild nor a restart.
+
+**The run before it** (2026-12-05, session 108 — in CI and nowhere else): run
+**47513635129** on `main` (`85960eb`), green end to end in
+**7 min 38 s** — `typecheck`, the suite across four shards **123 test files /
+1 283 tests, 0 failed** (31 / 30 / 31 / 31 files; 346 + 324 + 296 + 317 tests, the
+rewritten `persistence.test.ts` and `digest.test.ts` among them), `build`, and
+`images (linux/amd64)` with both images for `sha-85960eb…` and `:latest` moved
+onto them. `./scripts/deploy.sh` carried it: both pulled manifests read
+`85960eb4150b` and `amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"db":"ok","worlds":1}` and the host reported `running revision
+85960eb4150b`. The documentation entry that followed — `e6831f9`, green in its own
+run **47515229077** (4 min 45 s) — was deployed as well and rebooted the same deep
+journal (journal **12 996**, `anon` 208 134 144 B, `peak` 553 545 728 B,
+`RestartCount` 0): the host now runs `e6831f98878e`. The commit that records this
+sentence is **documentation-only** and needs neither a rebuild nor a restart.
+
+**The defect this run closes — a boot that read the whole journal.** The deployed
+`game-server` was in an OOM restart loop (259 restarts, `oom=true`, exit 137, a
+process that listened and died ~45 s later) because every boot materialised the
+12 967-entry, 276 MB `decision_journal` and hashed it as one string: `memory.peak`
+**1 317 662 720 B** of a 1 342 177 280 B cgroup, `anon` **931 966 976 B**. After
+the fix, at 427 s of uptime on the same world: `memory.current` 359 235 584 B,
+`memory.peak` **607 608 832 B** (45 % of the ceiling), `anon` **243 310 592 B**
+(−74 %), `RestartCount` **0**, `oom=false`, and `/api/status` reporting
+`writes.journalEntries` **12 988** — the whole record, not the 128-entry window
+the process holds — at tick 190 211.05 with digest `0139412c353fb9f5`.
+**Idle run** (nobody acting, browser closed, gateway irrelevant): tick
+**190 135.25 → 190 211.05** (+75.8 simulated minutes in ~7 min wall), the
+chronicle **15 234 → 15 246 events** (+12), the journal 12 979 → 12 988, the
+digest `884d0ef1a55c6d95 → 0139412c353fb9f5` — the world produced its own events
+with no player action. **No art gate this session**:
+not a pixel of the drawn world changed (no renderer, atlas, camera or tile was
+touched), so no before/after screenshots are claimed; the 2D isometric and scale
+audits are recorded in [`MEASURE.md`](./MEASURE.md) with that declaration.
+
+**The run before it** (2026-12-03, session 107 — in CI and
+nowhere else): run **47144584662** on `main` (`838e990`), green end to end in
+**6 min 53 s** — `typecheck`, the suite on four shards **123 test files, 0
+failed** (31 / 31 / 30 / 31; the new `ecotone.test.ts` and the extended
+`farmap.test.ts` among them), `build`, and `images (linux/amd64)` with both
+images `sha-838e990…` and `:latest` moved onto them; the built web image proxies
+`/api` to `game-server:8080` and `/api/health` answered
+`{"ok":true,"path":"/api/health"}`. The art gate was taken at the boundary the
+tests pin — seed `hashSeed('society')`, camera tile `-3833,-721`, local 13:26
+(sun 49.3°), `?preview=1`, headless Chromium (SwiftShader, no GPU host
+reachable): `docs/verification/s107-ecotone-before-1x-1600.png` →
+`s107-ecotone-after-1x-1600.png`, plus `…-after-2x-1200.png`,
+`…-night-1x-1600.png` and `…-mobile-390.png`; pixels before → after mean
+|Δluma| **1.583**, 9.29 % of the ground above 5, max 92.2. An **idle run** on the
+world the host was running then (session 106's image `bda266b`), nobody acting
+and the browser closed, moved tick
+**172 950.85 → 172 975.30** (+24.45 simulated minutes in 123 s wall) and grew
+the chronicle **11 769 → 11 774 events** (digest
+`23c0d4fc92b22ccd → ef262b785d9b9780`). Numbers in
+[`MEASURE.md`](./MEASURE.md). The gate is read on the dev screen of the same seed
+— the deployed instance answers a headless browser with the login screen — and no
+GPU host was reachable, so the harness ran here in headless Chromium with
+SwiftShader, as declared in every previous session. **Determinism:** the chunk
+digest the determinism tests build covers the fields the world *is* (height,
+level, biome, water, species, cover, paint, tone, terrace edges, shore mask) and
+not the derived drawing fields, so the digest of a seed did not move and the
+snapshot hash cannot move: the picture changed, the world did not.
+
+This documentation commit **`e2511cd`** is green in its own run **47150781631**
+(typecheck, four shards, both images) and is the commit the game host now runs:
+`deploy.sh` checked the label before *and* after the restart
+(`running revision e2511cd0c29b`), `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, the restored world alive at tick
+**173 449.40** with **11 817 events**, `backup.lastError: null`,
+`snapshots: 3`. The deployed bundle `assets/index-DD0NICbD.js` carries the
+mechanism end to end — the halo pass that fills the field
+(`_.ecotone=aP(_.biome,l)`), the overview mix
+(`t.ecotone&&!t.water&&!t.earth`), and the play band's blend with the
+`zIndex = depth + 1` the tests do not reach. Idle on the running image, nobody
+acting, 160 s wall: tick **173 520.80 → 173 551.30** (+30.5 simulated minutes),
+chronicle **11 828 → 11 829 events**, and the decision journal had reached
+**11 910** from the 11 866 it stood at before the deploy.
+
+**The verification before it** (2026-12-03, session 106 — in CI and
+nowhere else): run **47108997021** on `main` (`bda266b`), green end to end in
+**6 min 53 s** — `typecheck`, the suite on four shards **122 test files, 0
+failed** (31 / 31 / 31 / 29; the new `people.test.ts` among them), `build`, and
+`images (linux/amd64)` with both images `sha-bda266b…` and `:latest` moved onto
+it. Then `./scripts/deploy.sh` checked the revision label before *and* after the
+restart (`running revision bda266b7960e`); `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` **11 416 events**, digest
+`ab627ac9735bc1f6`, `backup.lastError: null`, `snapshots: 5`. The deployed
+bundle carries the new logic — `assets/index-rlKCAwH5.js` holds the anchor sort
+(`count-h.count||h.x-f.x||h.y-f.y`) and `peopleAnchors` over
+`[...this.bodies.values()]`. In the browser harness the engine was given two
+groups (7 at `500,500`, 4 at `100,100`): Home put the camera at **(502, 500)**,
+the secondary control at **(101, 100)**, and with nobody alive Home returned to
+the **spawn (4032, 1152)**; the camera bar at 390×844 shows the cycle control
+only when there is more than one group
+(`docs/verification/s106-camera-bar-two-groups.png`, a crop of the bar alone).
+An **idle run** on the deployed world, nobody acting and the browser closed,
+moved tick **171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall)
+and grew the chronicle **11 440 → 11 443 events** (digest
+`7ef34c5a7c09e9f9 → bc742ac5ad43ec01`). Numbers in [`MEASURE.md`](./MEASURE.md).
+The documentation commit that follows is green in its own run **47112012986**
+(typecheck, four shards, both images) and changes no runtime file, so the image
+the game host runs is still `bda266b`: no rebuild, no restart, declared.
+
+**The verification before it** (2026-12-03, session 105 — in CI and
+nowhere else): two runs, because the unit had a follow-up. `b42bfd6` — the
+camera default and the ground-debt verdict — is run **47084150573**, green in
+**7 min 0 s**; `0eec4a3` — the breakpoint made a single constant — is run
+**47086501574**, green in **6 min 54 s**: `typecheck`, the suite on four shards
+**121 test files, 0 failed** (31 / 31 / 31 / 28; slowest shard 4/4 at 4 min
+49 s, the reproduction suite), `build`, and `images (linux/amd64)` with both
+images tagged `sha-0eec4a3…` and `:latest` moved onto it. Then
+`./scripts/deploy.sh` pulled them, checked the revision label before *and*
+after the restart (`running revision 0eec4a383b94`); `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` **11 066 events**, digest
+`5f4d1f7d4fec0b72`, `backup.lastError: null`, `snapshots: 5`. The deployed
+bundle carries the change and its refactor: `assets/index-CKjSy_Hw.js` holds
+`Bc=620, gR=.75; function c_(t){return Number.isFinite(t)&&t<=Bc?gR:eT}` — the
+one breakpoint, the phone's 0.75× and `defaultZoomFor` — and **exactly two**
+occurrences of `620` in the whole bundle. An **idle run** on that world with
+nobody acting and the browser closed moved tick **169 462.80 → 169 530.45**
+(+67.65 simulated minutes in 5 min 41 s wall) and grew the chronicle **11 084 →
+11 095 events** (digest `8e6c78ceb83d0ae9 → 512ba2ef66257943`). Numbers in
+[`MEASURE.md`](./MEASURE.md). The documentation commit that follows changes no
+runtime file, so the image the game host runs is still `0eec4a3`: a
+documentation change needs neither a rebuild nor a restart, declared. That
+documentation commit is green in its own run **47090747280** (typecheck, four
+shards, both images — nothing changed in the runtime).
+
+**The verification before it** (2026-12-03, session 104 — in CI and
+nowhere else): run **47005953753** on `main` (`c8d6e8c`), green end to end in
+**6 min 17 s**: `typecheck`, the suite on four shards **1 266 tests, 0 failed**
+(324 / 320 / 291 / 331), `build`, and `images (linux/amd64)` with both images
+tagged `sha-c8d6e8c…` and `:latest` moved onto it. Then `./scripts/deploy.sh`
+pulled them, checked the revision label before *and* after the restart
+(`running revision c8d6e8c87f8a`), and the restored world came back alive:
+`/api/health` `{"ok":true,"db":"ok"}`, `/api/status` ticking **162 704.8 →
+162 717.1** in 60 s with `events 9 930 → 9 934`, `backup.history 3`,
+`lastError: null`, and the deployed bundle carrying the new ground shading
+(`8.33` of `GROUND_SLOPE_SOFTNESS` found in `assets/index-Bm9-uXAw.js`).
+
+**The baseline was red when this session opened**, and the first job was to
+restore it: `0c46922` and `3ebd89b` both failed CI, the second one on a hillshade
+monotonicity test that was telling the truth — the light carried the shadows'
+half-turn — and this session's first push (`5554256`) failed its own new test by
+one comparison (`tanh` saturates to exactly 1, so the steepest slope reaches the
+share bit for bit). The commit above is the green one.
+
+**The screenshots of this session were taken with the repository's own harness**
+(`scripts/capture.mjs` driving the system Chromium on the development machine
+against a `vite` dev server pointed at the live world), not with an MCP browser:
+no GPU host was used for this unit, because the change is a shading constant and
+the art gate is a still, not a frame-rate run.
+
+**The last time the tree was verified** (2026-12-02, session 103 — in CI and
+nowhere else): run **46964818839** on `main` (`3465b94`), green end to end in
+**7 min 30 s**: `typecheck` 40 s, the suite on four shards **1 243 tests, 0
+failed** (310 / 322 / 320 / 291), `build` 28 s and `images (linux/amd64)` 1 m
+41 s, both images `sha-3465b94…` with `:latest` moved onto it. Then
+`./scripts/deploy.sh` pulled them and restarted the stack with the revision
+label checked before *and* after; the live check is the backup itself —
+`history` **exactly three pairs**, one of them pruned permanently as the next
+snapshot arrived, `/api/status` `lastError: null`, and `rclone about` **`Used
+301.8 MiB`, `Trashed 0 B`, `Free 14.533 GiB`** where the account held 5.751 GiB
+and a 5.290 GiB trash the same morning. The first push of this session
+(`d7d224b`) was **red on shard 3** — three rotation tests, because the fake
+remote read `deletefile --drive-use-trash=false <path>` as a delete of the flag
+— and the fix is the commit above. Numbers in [`MEASURE.md`](./MEASURE.md).
+
+The verification before it (2026-12-02, session 102): run **46948497580** on `main` (`688d566`), green end to end in
+**8 min 27 s**: `typecheck` 56 s, the suite on four shards **1 236 tests, 0
+failed** (2 m 29 s / 1 m 41 s / 1 m 54 s / 5 m 39 s), `build` 39 s and `images
+(linux/amd64)` 1 m 54 s — both images built, pushed as `sha-688d566…`, `:latest`
+moved onto that commit only after both existed, pulled back, booted and checked
+for `amd64` and for the revision label. Then `./scripts/deploy.sh` pulled them on
+the game host, checked `org.opencontainers.image.revision` before *and* after the
+restart, and `/api/health` answered `ok` while `/api/status` read tick
+**158 781.45**, **9 125 events**, digest `121eaf694c56c0cb`. An **idle run** on
+that deployed world — nobody acting, the browser closed — moved it 18.4 simulated
+minutes in 80 real seconds and grew the chronicle **9 125 → 9 126** (digest
+`0130d940e306d5fd`). The workflows are in [`MEASURE.md`](./MEASURE.md).
+
+The commit that carries the tests (`d76a4b4`, and the two documentation commits
+after it) is green in its own run **46951841703** — **1 239 tests** on the four shards, the three new ones in
+`apps/web/test/bondsheet.test.ts` among them — and it changes no runtime code, so
+the image the game host runs is still `688d566`: a documentation-and-test change
+needs neither a rebuild nor a restart, declared.
+
+**Note on the two runs before it.** GitHub delivered the push events for the two
+earlier commits of this session minutes late, and each delayed run — older
+commit — cancelled the dispatch that was verifying the newer one by the
+workflow's own concurrency rule. The publishing run of `688d566` was therefore
+started by hand (`gh workflow run ci.yml --ref main`): same workflow, same
+commit, same tags; what identifies the image is still
+`org.opencontainers.image.revision`, which `deploy.sh` checks on both sides of
+the restart.
+
+---
+
+## Known limits and declared debt
+
+- **The repository is public since 2026-12-15, and that changed three things.** (1) *The CI
+  runs again.* From session 142 the account's Actions minutes were not honoured and every push
+  produced a workflow refused in 3–5 s with zero steps, so a series of sessions verified on the
+  fallback host and declared it. A **public** repository's standard runners are free: the first
+  run on this tree — **`49532017633`, commit `a56a731`** — is `typecheck` green, **all four test
+  shards green**, `build` green. (2) *The `images` job failed, and it was the repository, not the
+  code*: `denied: permission_denied: read_package` on `ghcr.io/blastbeng/ai-society-game-server`,
+  because that package belonged to the repository this session deleted and recreated to purge its
+  history. The two packages were deleted, and the next run — **`49534565052`, commit `22362c9`** —
+  is **green in all seven jobs** with `:latest` published as
+  `sha-22362c91ce16c058bcb9976c46cf086d04c5d0fa`. **The baseline the project had been declaring
+  missing is a green CI run again.** (3) *The history is new*: every commit SHA changed, so the
+  revision stamped in the deployed images (`b1a77e4655f2`) no longer names a commit — the next
+  deploy pulls what CI has just published, and `scripts/deploy.sh`'s revision check matches it.

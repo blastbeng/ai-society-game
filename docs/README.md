@@ -8,7 +8,7 @@ is meant to be read by someone who just cloned the repository.
 
 | Document | What it is |
 | --- | --- |
-| [`README.md`](../README.md) | the front door: what the project is, how to run it, every parameter, known limits |
+| [`README.md`](../README.md) | the front door: what the project is, how to run it, where everything else lives |
 | [`project_vision.md`](../project_vision.md) | the constitution: binding decisions, dated decision log, open questions |
 | [`CHANGELOG.md`](../CHANGELOG.md) | one dated entry per session: what was wrong, what changed, how it was proven |
 | [`MEASURE.md`](../MEASURE.md) | the numbers: measurements, and the cap / sandbox / secrecy / 2D-isometric / scale audits of each session |
@@ -17,6 +17,9 @@ is meant to be read by someone who just cloned the repository.
 
 | Document | What it is |
 | --- | --- |
+| [`status.md`](./status.md) | where the project stands: the milestones and their gates, what each session verified, the known limits |
+| [`configuration.md`](./configuration.md) | every environment variable and every scale parameter, with defaults and meaning |
+| [`operations.md`](./operations.md) | how a deployment is put together: containers, volumes, unit, registry, backup and restore order |
 | [`ops/game-host.md`](./ops/game-host.md) | how the reference deployment is put together: containers, volumes, systemd unit, registry, backup and restore order, the scripts of `scripts/host/` |
 | [`art/style-bible.md`](./art/style-bible.md) | palette, scale chart, lighting and outline rules, the UI kit, forbidden shortcuts — the referee for anything visual |
 | [`art/scale-chart.png`](./art/scale-chart.png) | the scale chart the style bible refers to |
