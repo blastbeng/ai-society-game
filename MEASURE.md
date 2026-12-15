@@ -8480,9 +8480,11 @@ first probe suggested**, which is the measure of how misleading the reading was.
   (14 MB) held **462 + 26 + 13** occurrences of the two personal addresses, **544 / 112 / 78** of the
   three LAN addresses, the deployment domain and the two hostnames. Rewrite:
   `git filter-repo --replace-text … --mailmap … --message-callback …` over all refs,
-  **57.93 s** parsed + **71.97 s** repack. After: a fresh `git log --all -p | grep -oE
-  "owner|member|192\.168\.1\.[0-9]+|example|gamehost|armhost" | sort | uniq -c` →
-  **no line**; `git log --all --format='%an <%ae>|%cn <%ce>' | sort -u` → four identities, all
+  **57.93 s** parsed + **71.97 s** repack. After: a fresh `git log --all -p` piped through the same six patterns the purge
+  used — the two personal addresses, the three LAN addresses, the deployment domain, the two
+  hostnames — `| sort | uniq -c` →
+  **no line** (the patterns themselves are not reproduced here: quoting a private value is how it
+  leaks); `git log --all --format='%an <%ae>|%cn <%ce>' | sort -u` → four identities, all
   `@example.com`. The repository was then **deleted and recreated** so that GitHub holds no
   unreachable object at all: `GET /repos/…/commits/a04fbfc…` (the pre-purge HEAD) → **422 No commit
   found**. The GHCR packages survived the deletion (their names are user-scoped), which the next
