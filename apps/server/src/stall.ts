@@ -98,6 +98,41 @@ export interface StallView {
 /** What the watch decided to say, or null when there is nothing to say. */
 export type StallEpisode = 'stalled' | 'recovered';
 
+/** One world as a sweep sees it: its name, whether it is paused, and its watch. */
+export interface StallWorld {
+  id: string;
+  paused: boolean;
+  watch: StallWatch;
+}
+
+/** The lines a sweep may write — the server's logger, narrowed to what it needs. */
+export interface StallLog {
+  warn: (line: string) => void;
+  info: (line: string) => void;
+}
+
+/**
+ * One pass over the worlds: what to say about each, said once per episode.
+ *
+ * It is a plain function of what it is given — the worlds, a logger and the real
+ * time — so the whole rule is testable without a server, a timer or a wait: a
+ * sweep is one look at the clock, and an hour of a stalled world is a number. The
+ * server's interval calls it, and nothing else in the process reads a stall
+ * clock. `paused` is honoured here and not only in `check`, so a sweep can never
+ * announce a world somebody stopped on purpose.
+ */
+export function sweepStalls(worlds: Iterable<StallWorld>, log: StallLog, nowMs: number = Date.now()): void {
+  for (const world of worlds) {
+    const episode = world.watch.check(nowMs, { paused: world.paused });
+    if (episode === 'stalled') {
+      const held = world.watch.view(nowMs, { paused: world.paused }).unmovedSeconds;
+      log.warn(`[world] ${world.id} is not advancing: tick ${world.watch.lastTick} held for ${Math.round(held)} s (threshold ${world.watch.thresholdSeconds} s)`);
+    } else if (episode === 'recovered') {
+      log.info(`[world] ${world.id} is advancing again: tick ${world.watch.lastTick}`);
+    }
+  }
+}
+
 /**
  * The age of the last advance of one world, and the episode it is in.
  *
@@ -147,6 +182,11 @@ export class StallWatch {
   /** The tick the watch last saw. It is what the line about a stall can quote. */
   get lastTick(): number {
     return this.tick;
+  }
+
+  /** The threshold in force, so a line about a stall can quote what it broke. */
+  get thresholdSeconds(): number {
+    return this.opts.seconds;
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STALL, StallWatch, stallOptions } from '../src/stall';
+import { STALL, StallWatch, stallOptions, sweepStalls, type StallWorld } from '../src/stall';
 
 /**
  * A world that answers but does not move (session 154, issue #20).
@@ -89,5 +89,65 @@ describe('the stall watch', () => {
     // How often it looks is bounded by the threshold: a five-second rule is not
     // checked once every five seconds' worth of silence after it fired.
     expect(stallOptions({ WORLD_STALL_SECONDS: '5' }, CADENCE).checkMs).toBeLessThanOrEqual(5_000);
+  });
+});
+
+/** A logger that keeps the lines, so a sweep's whole output can be read. */
+function lines(): { log: { warn: (l: string) => void; info: (l: string) => void }; said: string[] } {
+  const said: string[] = [];
+  return { log: { warn: (l) => said.push(`warn ${l}`), info: (l) => said.push(`info ${l}`) }, said };
+}
+
+describe('the sweep the server runs on its own timer', () => {
+  it('says a stall once with the tick and the age, and says nothing while it lasts', () => {
+    const watch = new StallWatch(opts, 0);
+    watch.note(321, 0);
+    const world: StallWorld = { id: 'society', paused: false, watch };
+    const { log, said } = lines();
+    sweepStalls([world], log, 30_000);
+    expect(said).toEqual([]);
+    sweepStalls([world], log, 60_000);
+    expect(said).toEqual(['warn [world] society is not advancing: tick 321 held for 60 s (threshold 60 s)']);
+    sweepStalls([world], log, 300_000);
+    expect(said).toHaveLength(1);
+  });
+
+  it('says nothing about a paused world, and one line when it moves again', () => {
+    const watch = new StallWatch(opts, 0);
+    watch.note(9, 0);
+    const { log, said } = lines();
+    // Two hours of a paused world: not one line, and no age carried over.
+    sweepStalls([{ id: 'society', paused: true, watch }], log, 7_200_000);
+    expect(said).toEqual([]);
+    // A world that was never stalled and is moving: nothing to say either.
+    watch.note(10, 7_200_000);
+    sweepStalls([{ id: 'society', paused: false, watch }], log, 7_201_000);
+    expect(said).toEqual([]);
+    // Stalled, then moving again: exactly two lines, in that order.
+    sweepStalls([{ id: 'society', paused: false, watch }], log, 7_400_000);
+    watch.note(11, 7_401_000);
+    sweepStalls([{ id: 'society', paused: false, watch }], log, 7_402_000);
+    expect(said).toEqual([
+      'warn [world] society is not advancing: tick 10 held for 200 s (threshold 60 s)',
+      'info [world] society is advancing again: tick 11',
+    ]);
+  });
+
+  it('speaks about the world that is stuck, and not about the one that is moving', () => {
+    const stuck = new StallWatch(opts, 0);
+    const moving = new StallWatch(opts, 0);
+    stuck.note(5, 0);
+    moving.note(900, 0);
+    const { log, said } = lines();
+    sweepStalls([
+      { id: 'society', paused: false, watch: stuck },
+      { id: 'quiet', paused: false, watch: moving },
+    ], log, 0);
+    moving.note(901, 60_000);
+    sweepStalls([
+      { id: 'society', paused: false, watch: stuck },
+      { id: 'quiet', paused: false, watch: moving },
+    ], log, 60_000);
+    expect(said).toEqual(['warn [world] society is not advancing: tick 5 held for 60 s (threshold 60 s)']);
   });
 });
