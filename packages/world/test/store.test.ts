@@ -111,6 +111,10 @@ describe('a meal the body cannot use is kept, not thrown away', () => {
     // A reserve at its own capacity is what every measured band stands at from
     // about the twentieth day: this is the case the world was destroying matter in.
     const { world, body } = forager(1, 0);
+    // A surplus only exists when the stomach is nearly full too: a body that has
+    // room for the whole handful eats it and keeps nothing, which is the other
+    // half of the order. This is the full body of a good day.
+    body.energyKcal = glycogenCapacity(body) * 0.995;
     const fatBefore = body.fatKcal;
     stepBodies(world, [body], 0, 0.05);
     expect(body.storeKcal).toBeGreaterThan(0);
@@ -126,16 +130,22 @@ describe('a meal the body cannot use is kept, not thrown away', () => {
     // conversion cost and keeps nothing: the order is stomach, reserve, bundle,
     // and it is what keeps every fertility constant where it was (D7).
     const { world, body } = forager(0.3, 0);
+    body.energyKcal = glycogenCapacity(body) * 0.995;
     stepBodies(world, [body], 0, 0.05);
     expect(body.storeKcal).toBe(0);
+    // The surplus really existed and it went into the reserve, not nowhere.
+    expect(body.fatKcal).toBeGreaterThan(fatCapacity(body) * 0.3);
   });
 
   it('reaches the same state twice from the same seed and the same body', () => {
     const a = forager(1, 0);
     const b = forager(1, 0);
+    a.body.energyKcal = glycogenCapacity(a.body) * 0.995;
+    b.body.energyKcal = glycogenCapacity(b.body) * 0.995;
     stepBodies(a.world, [a.body], 0, 0.05);
     stepBodies(b.world, [b.body], 0, 0.05);
     // Same seed, same minute, same inputs: the same bundle to the calorie.
+    expect(a.body.storeKcal).toBeGreaterThan(0);
     expect(a.body.storeKcal).toBe(b.body.storeKcal);
     expect(a.body.fatKcal).toBe(b.body.fatKcal);
     expect(a.body.energyKcal).toBe(b.body.energyKcal);
@@ -151,12 +161,17 @@ describe('a kept meal stands between a body and a hungry walk', () => {
     body.energyKcal = glycogenCapacity(body) * 0.2;
     expect(energyFraction(body)).toBeLessThan(appetiteBelow(body));
     const keptBefore = body.storeKcal;
+    const spoiledBefore = body.storeSpoiledKcal;
     const energyBefore = body.energyKcal;
     stepBodies(world, [body], 0, 0.05);
     expect(body.storeKcal).toBeLessThan(keptBefore);
     expect(body.energyKcal).toBeGreaterThan(energyBefore);
-    // One meal at most, never the whole bundle at once.
-    expect(keptBefore - body.storeKcal).toBeLessThanOrEqual(STORE.MEAL_KCAL + 1e-6);
+    // One meal at most, never the whole bundle at once. The air is charged for the
+    // same step, so what the mouth took is what left the bundle *net of what the
+    // air booked*: the meal and the spoilage are two different causes of the same
+    // drop, and only one of them is eating.
+    const spoiledNow = body.storeSpoiledKcal - spoiledBefore;
+    expect(keptBefore - body.storeKcal - spoiledNow).toBeLessThanOrEqual(STORE.MEAL_KCAL + 1e-6);
   });
 
   it('leaves the bundle alone while the body is not hungry', () => {
