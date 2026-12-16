@@ -411,8 +411,14 @@ chronicle records a `share` with `surplus: 1` — the first exchange in the worl
 screen a sheet row (*Kept … kcal · lost to the air*, en/it) and a chronicle verb; in the harness the
 columns `store` / `storeKcal` / `storeMax` / `storeSpoiled` / `surplusShares` per window and the control arm
 **`--no-store`** (the same tree and seed with `STORE.MAX_KCAL = 0`, i.e. the surplus destroyed exactly as
-before the unit), dispatched by `measure-demography.yml` with `store=keep|off`. Evidence, the runs that prove
-it and the audits: [`MEASURE.md`](../MEASURE.md) §"Session 156".
+before the unit), dispatched by `measure-demography.yml` with `store=keep|control`. **Measured on the same
+tree, 200 days, three seeds, gateway off**: with the bundle kept the band's mean glycogen never falls below
+**0.72** and **54 of 54 bodies are alive** at day 180; with it destroyed (the control) seed 1234 **loses one
+body** and its mean reaches **0.345** — the same seed, the same band, one number changed. The bundle saturates
+at 5 877–5 986 of the 6 000 a body can carry, and the air takes back **2.8–7.8 million kcal** over 180 days
+against the 70–96 thousand held at the end; the surplus gift fires on two seeds (26 and 41 gifts) and on the
+third its condition never holds. CI run `49844049788`: eight jobs green, `store.test.ts` **13 tests**.
+Evidence, the runs that prove it and the audits: [`MEASURE.md`](../MEASURE.md) §"Session 156".
 
 **Session 155 put the deploy phase back to work, and made CI boot the image a host pulls (2026-12-15) —
 baseline first: CI run `49580965118` on `278dcb4`, success in 8 m 39 s, all eight jobs; then the deploy

@@ -32,6 +32,13 @@ constitution and it outranks this file.
   --history` reads the tree and every patch of every commit, and CI runs it on
   every push. Run it before you commit anything that touches configuration,
   documentation, tests or screenshots.
+- **Your git identity is part of the public record.** A commit object carries an
+  author and a committer address, and on a public repository that is as readable
+  as the diff — deleting it in a later commit does not remove it. Commit as the
+  placeholder identity this history uses: `git config user.name blastbeng` and
+  `git config user.email owner@example.com` in this clone. `./scripts/secrecy-scan.sh
+  --history` does not read commit metadata, so this one is on you (the session
+  of 2026-12-16 had to rewrite a day of history for it).
 - **No magic constants.** Every threshold is a documented parameter with a
   default in `.env.example` and a row in the README table.
 - **No cap on the simulated state.** Limits may apply to rendering, streaming,

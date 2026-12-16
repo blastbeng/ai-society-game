@@ -11526,7 +11526,8 @@ before it, the only reasons matter moved were hunger, debt and an order.
 **4 — `MAX_KCAL: 0` is a control arm, never a mode of the game.** The claim that keeping changes the world has
 to be measured against the world without it on the *same* tree and the *same* seed, so the harness gained
 `--no-store`, which sets `STORE.MAX_KCAL = 0` — the surplus destroyed exactly as it was before the unit — and
-the workflow gained `store=keep|off`. This is the fifth time the project has measured a mechanism against
+the workflow gained `store=keep|control` (not `off`: a `workflow_dispatch` choice with that name is parsed as a
+YAML boolean, which is how the first dispatch of the arm was refused). This is the fifth time the project has measured a mechanism against
 itself (the cycle law, the milk law, the paying arm, the handing arm, the carrying arm) and the rule is the
 same: **a control of the instrument, declared in the run's own summary, never a switch in the game** — nothing
 in the shipped path can reach `0`, and a run that uses it prints `storeLaw: "off"`.
@@ -11544,6 +11545,20 @@ documented yield metric and a confidence interval ("not demonstrated" allowed an
 clause without which that clause cannot mean anything (there is nothing to specialize *in* if nothing is kept),
 and it is the next unit, not a session's afterthought. #11 stays open for it.
 
-*Verified.* Baseline and post-change CI runs, the new `store.test.ts`, and the two arms of `measure-demography`
-(`store=keep` against `store=off`, seeds 1234, 7 and 20260101) are recorded with their numbers in `MEASURE.md`
-§"Session 156"; the audits of the session (cap, sandbox, secrecy, 2D-isometric, scale) are in the same block.
+*Verified.* Baseline and post-change CI runs, the new `store.test.ts` (13 tests), and the two arms of
+`measure-demography` (`store=keep` against `store=control`, seeds 1234, 7 and 20260101) are recorded with their
+numbers in `MEASURE.md` §"Session 156"; the audits of the session (cap, sandbox, secrecy, 2D-isometric, scale)
+are in the same block. What the arms say is the reason the unit stands: with the bundle the band's mean
+glycogen never falls below **0.72** on any seed and **54 of 54 bodies** are alive at day 180; without it, on
+seed 1234, **one body dies** and the mean reaches **0.345**. No survival *claim* is made beyond those runs —
+the mechanism is what was built, and the numbers are what it did.
+
+*A second, separate incident of the same session.* The secrecy gate is run on the commit and not only on the
+tree, and it found that the last **13** commits (12 already pushed) carried a **personal address** in their
+author and committer fields, against the placeholder the other 440 commits of the history carry. The cause was
+the local git identity, not a file, which is exactly why the rule has to be written where a stranger reads it:
+the history was rewritten for the author field only (every tree identical), force-pushed once, the one
+dependabot branch that still carried the old commits deleted, and the identity set to the placeholder —
+recorded in `CONTRIBUTING.md` so the next session does not have to rediscover it. This is a dated decision
+too: **the author of every commit in this repository is `blastbeng <owner@example.com>`, the placeholder
+identity, and a personal address in a commit object is a leak exactly as a password in a file is.**

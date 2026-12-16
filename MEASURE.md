@@ -8844,7 +8844,7 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `bodyView`), `packages/world/src/params.ts` (`STORE`), `packages/world/src/index.ts` (the export),
   `packages/world/test/store.test.ts` (new), `apps/web/src/render/world.ts`, `apps/web/src/ui/BodySheet.tsx`,
   `apps/web/src/i18n.ts`, `apps/web/src/ui/chronicle.ts`, `scripts/measure-demography.ts` (five columns and
-  `--no-store`), `.github/workflows/measure-demography.yml` (`store=keep|off`), `docs/configuration.md`.
+  `--no-store`), `.github/workflows/measure-demography.yml` (`store=keep|control`), `docs/configuration.md`.
 - **The defect, measured before anything was changed.** On the demography harness the band's fat reserve stands
   at its capacity from about the twentieth day: `meanReserve` **1.000** at day 175 and day 180 on **all three**
   seeds (1234, 7, 20260101), 17–18 alive. With the reserve full, the meal a body picked that neither the stomach
@@ -8875,3 +8875,52 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` and the style bible are untouched by this session.
 - **Purity.** `packages/world/test/purity.test.ts` unchanged and green in CI — the new module has no clock, no
   `Math.random`, no network, no cultural noun.
+- **The measurement, two arms on the same tree.** `measure-demography.yml`, 200 simulated days, `mind=quiet`,
+  `cycle=body`, `sample=20`, gateway off, seeds 1234 / 7 / 20260101. Run `49840755025` is the arm with the
+  bundle kept (`store=keep`); run `49841091985` is the control (`store=control`, i.e. `--no-store`, the same
+  tree, the same seeds, `STORE.MAX_KCAL = 0` — the surplus destroyed exactly as before the unit). The control
+  is named `control` and not `off` because a `workflow_dispatch` choice named `off` is parsed as a boolean.
+
+  | seed | arm | alive at d180 | lowest band `meanEnergy` | `storeKcal` held at d180 | lost to the air (cumulative) | surplus gifts |
+  |---|---|---|---|---|---|---|
+  | 1234 | keep | **18 / 18** | **0.724** (d0) | 95 662 | 4 240 206 | 26 |
+  | 1234 | control | **17 / 18** | **0.345** (d140) | 0 | 0 | 0 |
+  | 20260101 | keep | 18 / 18 | 0.742 (d80) | 70 237 | 2 825 780 | 41 |
+  | 20260101 | control | 18 / 18 | 0.739 (d20) | 0 | 0 | 0 |
+  | 7 | keep | 18 / 18 | 0.768 (d0) | 88 979 | 7 783 132 | 0 |
+  | 7 | control | 18 / 18 | 0.768 (d0) | 0 | 0 | 0 |
+
+  What the two arms say, and what they do not. **The defect and its repair are both visible**: with the bundle
+  the band's mean glycogen never falls below **0.72** on any seed, and 54 bodies are alive at day 180 across the
+  three seeds; without it, on seed 1234, **one body dies** and the band's mean reaches **0.345** — the same
+  seed, the same band, the same 200 days, one number changed. The bundle saturates (`storeMax` 5 877–5 986
+  against the 6 000 a body can carry), so what is kept is what a body can carry and the rest stays on the
+  ground: on day 180 the 18 bodies hold 3 900–5 300 kcal each. Spoilage is not decoration — **2.8–7.8 million
+  kcal** left the bundles over 180 days against 70–96 thousand held at the end, i.e. the air took back in a day
+  a good part of what the ground gave. The surplus gift fires on two seeds and not on the third (26 and 41
+  gifts; seed 7 kept everyone above `BODY.SHARE_RECEIVER_BELOW` through 200 days, so there was nobody failing
+  to give to) — a mechanism that fires when its condition holds, not a script.
+- **Determinism, reload and the drawn world.** `store.test.ts` proves the same seed and the same minute reach
+  the same bundle to the calorie, and that a body written before the field existed comes back with nothing kept
+  (`normalizeBody`), while a body that really carried 1 500 kcal still carries 1 500 after
+  `JSON.parse(JSON.stringify(body))`. No tile, sprite, camera or asset changed, so the drawn world of a seed is
+  the one it was.
+- **CI.** Run `49844049788` on this tree: `typecheck` **success**, `secrecy` **success** (full history), the four
+  test shards **success** (`packages/world/test/store.test.ts` **13 tests**, 0 failed), `build` and
+  `images (linux/amd64)` **success**. The two `store.test.ts` assertions that were red in the first run of this
+  unit were the test's fault, not the mechanism's, and they are stated here because a green run that hid them
+  would be worth nothing: a body with half its glycogen room eats the whole handful, so the three surplus tests
+  now leave the stomach at 99.5 % (the full body of a good day) and the fat-first case asserts that the surplus
+  really went into the reserve; and the bundle is charged by the air in the same step, so what the mouth took is
+  now measured **net of what the air booked**, because the two are different causes of the same drop.
+- **Secrecy incident found by this session's gate, and fixed.** The gate is run on the *commit*, not only on the
+  tree, and it caught what no diff had shown: the last **13** commits — 12 of them already pushed on
+  2026-12-15 — carried a **personal address in their author and committer fields**, while the other 440 commits
+  of the history carry the repository's placeholder. The cause was the local `user.email`, not a file. The
+  history was rewritten with `git filter-repo --mailmap` (author identity only; **every tree identical**), the
+  branch force-pushed once, the one dependabot branch that still carried the old commits deleted (its PR closed
+  and will be reopened against the new base), and the local identity set to the placeholder. Verified with
+  `git log --format='%ae' --all | sort -u` over the fetched refs: **no address but the placeholder and the
+  bot's**, on any branch. The lesson is in `CONTRIBUTING.md`: the identity is a documented rule, not a habit.
+  The pre-rewrite SHAs quoted in earlier sessions' notes no longer resolve — which is why this file and
+  `docs/status.md` cite **run ids**, which a rewrite cannot invalidate.
