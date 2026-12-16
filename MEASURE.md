@@ -8833,3 +8833,45 @@ on: CI green → GHCR → the unit pulls → the world runs → the world moves.
 keeps running `656b141` — the same JavaScript, a newer revision label — and no restart is performed for
 it (a documentation change needs neither a rebuild nor a restart). The screenshots owed for session 149's
 ask marker and `BuildForm` stay owed; this session changed no pixel.
+
+## Session 156 — a surplus is kept, and the air is what it costs (2026-12-16, issue #11)
+
+- **Unit of work.** Issue #11, clause 1 and 3: a body that gathers more than it eats must be able to keep it
+  (a store beyond `handKcal`, with spoilage, in the snapshot and in the digest) and at least one exchange must
+  happen **because of** a surplus, chronicled with both ids. Files: `packages/world/src/store.ts` (new, the one
+  spoilage law), `packages/world/src/body.ts` (`Body.storeKcal` / `storeSpoiledKcal`, `layAside`, `eatFromStore`,
+  `giveFromSurplus`, the spoilage charge and the store meal in `stepSlice`, the death and `normalizeBody` paths,
+  `bodyView`), `packages/world/src/params.ts` (`STORE`), `packages/world/src/index.ts` (the export),
+  `packages/world/test/store.test.ts` (new), `apps/web/src/render/world.ts`, `apps/web/src/ui/BodySheet.tsx`,
+  `apps/web/src/i18n.ts`, `apps/web/src/ui/chronicle.ts`, `scripts/measure-demography.ts` (five columns and
+  `--no-store`), `.github/workflows/measure-demography.yml` (`store=keep|off`), `docs/configuration.md`.
+- **The defect, measured before anything was changed.** On the demography harness the band's fat reserve stands
+  at its capacity from about the twentieth day: `meanReserve` **1.000** at day 175 and day 180 on **all three**
+  seeds (1234, 7, 20260101), 17–18 alive. With the reserve full, the meal a body picked that neither the stomach
+  nor the reserve could take was **destroyed** by `storeMeal` and by the end of a forage, so the world produced
+  a surplus every day and kept none of it, and matter could move between two bodies only out of a handful, a
+  hand-carry or a debt. That is the mechanism issue #11 names as missing, and it is why `surplusShares` could
+  not be anything but zero before this unit.
+- **What was built, in one sentence each.** `layAside` keeps what the reserve cannot take, up to
+  `STORE.MAX_KCAL` (6000); `spoilFractionPerDay` / `spoilKcal` charge the air a Q10 loss (0.25/day at 18 °C,
+  doubling every 10 °C, compounded per step) booked in `storeSpoiledKcal`; `eatFromStore` eats one meal
+  (`STORE.MEAL_KCAL` 600) under the body's own `appetiteBelow` before the step's metabolism is paid;
+  `giveFromSurplus` hands one meal, above `STORE.GIVE_ABOVE` (0.5) of what the carrier can carry and while it is
+  not failing, to the emptiest failing stomach within `BODY.SHARE_REACH_TILES`, through `exchange`, and the
+  chronicle records `share` with `surplus: 1`.
+- **Cap audit.** The only bound added is `STORE.MAX_KCAL`, a **body's carried cache** (what one pair of hands can
+  keep beside it), documented with its meaning and its control arm; what exceeds it is the handful left on the
+  ground where it was picked. No `.slice(`, no `limit`, no `MAX_ENTITIES`, no truncation anywhere in the diff —
+  the state, the snapshot and the digest carry one number per body and the band's store grows with the band.
+- **Sandbox audit.** `grep -niE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game
+  over|campaign|chapter|ending"` over the diff: **no occurrence**. The unit adds a store and a loss, assigns the
+  player nothing, ends no world state and grades nobody; the sheet row and the chronicle verb report matter.
+- **Secrecy audit.** `scripts/secrecy-scan.sh` over the tree (tracked and untracked text): **clean**. No address,
+  host, credential or hash in the diff; the new parameters are numbers, and the docs name no machine.
+- **2D-isometric audit.** Not exercised: no renderer, tile, sprite, camera or asset changed. The one screen
+  change is a row of text in the inhabitant sheet and a verb in the chronicle, both drawn by the existing
+  pipeline at the existing elevation and scale.
+- **Scale and art gates.** Not exercised for the same reason, and declared: no pixel of the world moved, so
+  `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` and the style bible are untouched by this session.
+- **Purity.** `packages/world/test/purity.test.ts` unchanged and green in CI — the new module has no clock, no
+  `Math.random`, no network, no cultural noun.

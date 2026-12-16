@@ -507,6 +507,17 @@ export interface BodyView {
    */
   handKcal?: number;
   /**
+   * Food kept beside the body, kcal (S6): the surplus a good day left, which the
+   * body eats from before it walks hungry and gives away when somebody beside it
+   * is going under. Printed in kcal and only when there is something kept.
+   */
+  storeKcal?: number;
+  /**
+   * What the air has taken out of what the body keeps, kcal (S6): the price of
+   * keeping, so a bundle in the heat reads as a bundle that will not be there.
+   */
+  storeSpoiledKcal?: number;
+  /**
    * The heat the moving air is taking from this body, kcal per simulated day:
    * the burden a lee of earth is raised against, shown as the measurement it is.
    */

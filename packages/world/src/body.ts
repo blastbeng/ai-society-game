@@ -1,4 +1,4 @@
-import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, STRUCTURE, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, STORE, STRUCTURE, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
@@ -13,6 +13,7 @@ import { groundFood } from './biomes';
 import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
+import { spoilKcal } from './store';
 import {
   FAUNA_SPECIES, catchableWithin, chargerWithin, faunaIndex, gameAt, grazeLoss, herdLand, herdsNear,
   predatorWithin, takeOf, threatAt, takenAt,
@@ -222,6 +223,34 @@ export interface Body {
    * never on a body that is going under.
    */
   handKcal: number;
+  /**
+   * Food kept beside the body, kcal — what a good day left over and the body did
+   * not have to eat (S6, issue #11).
+   *
+   * Until this unit the meal that did not fit the stomach and could not be laid
+   * down as fat was **destroyed**: a band whose reserve stood at capacity from
+   * about the twentieth day threw every surplus of the world away. This is that
+   * surplus, kept: a bundle beside the body, up to `STORE.MAX_KCAL`, conserved
+   * like every other store (in the snapshot and in the digest), eaten before a
+   * body has to walk hungry, and given away when it is more than the body needs
+   * and somebody beside it is going under.
+   *
+   * It is **matter, not money**: it holds whatever the ground gave, because the
+   * world has no goods — only what was picked. And it is not free to keep: the
+   * air rots it (`storeSpoiledKcal`), by the same weather the sky and the soil
+   * run on.
+   */
+  storeKcal: number;
+  /**
+   * What the air has taken out of `storeKcal` so far, kcal — the cost of keeping
+   * instead of eating (S6).
+   *
+   * It is a **measurement** and not a balance: a running total of the loss a
+   * measurement reads to prove that keeping costs something, kept on the body
+   * exactly as `windKcal` keeps what the moving air took. It never enters a
+   * decision and never feeds anybody.
+   */
+  storeSpoiledKcal: number;
   /** Body water, litres. */
   waterL: number;
   /** Core temperature, °C. */
@@ -543,6 +572,19 @@ export interface BodyView {
    * reserve, not a fraction of one, so the sheet prints it in kcal.
    */
   handKcal: number;
+  /**
+   * Food kept beside the body, kcal (S6): the surplus a good day left, which the
+   * body eats from before it walks hungry and gives away when somebody beside it
+   * is going under. A store beside the stomach and the reserve, not a fraction of
+   * one, so the sheet prints it in kcal.
+   */
+  storeKcal: number;
+  /**
+   * What the air has taken out of the store so far, kcal (S6). It is the price of
+   * keeping, printed so a player can see that a bundle in the heat is a bundle
+   * that will not be there, and so a measurement can prove the cost.
+   */
+  storeSpoiledKcal: number;
   /**
    * What the moving air is taking from this body, kcal per simulated day, as
    * measured over `BODY.WIND_MEASURE_MINUTES` (`Body.windKcal`).
@@ -4192,8 +4234,37 @@ function eatFromHand(body: Body, bodies: Body[]): void {
 }
 
 /**
+ * What a meal does that the stomach cannot hold (S6, issue #11).
+ *
+ * A handful larger than the room in the stomach used to go two ways: as much of
+ * it as the reserve had room for became fat at `BODY.FAT_FROM_SURPLUS`, and the
+ * rest **evaporated** — it was not eaten and nobody kept it. On the measured
+ * runs of 2026-12-16 the reserve stands at its capacity from about the twentieth
+ * day on every seed, so the part that evaporated was every surplus the world
+ * produced.
+ *
+ * Now the matter that would not become fat is the body's own to keep: it goes
+ * into the bundle beside it (`Body.storeKcal`), up to `STORE.MAX_KCAL`. The
+ * arithmetic is still matter: turning food into fat keeps `BODY.FAT_FROM_SURPLUS`
+ * of it and the difference is heat, so the fat laid down charges the surplus for
+ * `asFat / BODY.FAT_FROM_SURPLUS` and the remainder is what can be kept. What is
+ * beyond what a body can carry is not kept — it is the handful left on the
+ * ground where it was picked, which is the world's limit on a *body* and never
+ * on the world: a hundred bodies keep a hundred bundles.
+ */
+function layAside(body: Body, surplus: number): void {
+  if (!(surplus > 0)) return;
+  const spare = Math.max(0, fatCapacity(body) - body.fatKcal);
+  const asFat = Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
+  body.fatKcal += asFat;
+  const left = surplus - asFat / BODY.FAT_FROM_SURPLUS;
+  const room = Math.max(0, STORE.MAX_KCAL - Math.max(0, body.storeKcal));
+  if (left > 0 && room > 0) body.storeKcal += Math.min(room, left);
+}
+
+/**
  * Put a meal into the body's own stores: glycogen first, what does not fit laid
- * down as fat at `BODY.FAT_FROM_SURPLUS` (S4, session 113).
+ * aside as fat and then kept (S4, session 113; S6).
  *
  * The one place a carried meal becomes the carrier's own, shared by the hands
  * eaten before starvation and by the crumb left after a payment that was larger
@@ -4203,11 +4274,99 @@ function storeMeal(body: Body, kcal: number): void {
   const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
   const eaten = Math.min(kcal, room);
   body.energyKcal += eaten;
-  const surplus = kcal - eaten;
-  if (surplus > 0) {
-    const spare = Math.max(0, fatCapacity(body) - body.fatKcal);
-    body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
+  layAside(body, kcal - eaten);
+}
+
+/**
+ * A body eats out of what it has kept beside itself (S6, issue #11).
+ *
+ * This is what the store is *for*: a body under its own appetite
+ * (`appetiteBelow`) takes a meal out of the bundle before the step's metabolism
+ * is paid, so the food a good week left stands between the body and a bad one
+ * instead of the body having to walk to a patch it may not reach. It takes one
+ * meal (`STORE.MEAL_KCAL`) and never more than the stomach has room for: a body
+ * that has kept a great deal is not a body that eats it all at once, and what it
+ * takes leaves the bundle to the calorie.
+ *
+ * Returns the kcal eaten, which is what a measurement counts as fed from keeping.
+ */
+function eatFromStore(body: Body): number {
+  const kept = Math.max(0, body.storeKcal);
+  if (kept < STORE.MIN_KCAL) return 0;
+  // The store is not eaten by a body that does not need it: appetite is the same
+  // number the gathering plan is drawn from, so keeping can never become a way of
+  // eating without working.
+  if (energyFraction(body) >= appetiteBelow(body)) return 0;
+  const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
+  const mouthful = Math.min(kept, room, STORE.MEAL_KCAL);
+  if (mouthful < STORE.MIN_KCAL) return 0;
+  body.storeKcal = kept - mouthful;
+  body.energyKcal += mouthful;
+  return mouthful;
+}
+
+/**
+ * What a body has kept beyond its own need, handed to somebody going under (S6).
+ *
+ * Until this unit matter moved between two bodies for one of two reasons: a
+ * handful divided at the patch it grew on, or a debt carried in the hands. This
+ * is the third, and it is the first the world has that is caused by a *surplus*:
+ * a body with more kept than it lives on (`STORE.GIVE_ABOVE` of `STORE.MAX_KCAL`)
+ * opens its bundle to the emptiest body in reach that is failing
+ * (`BODY.SHARE_RECEIVER_BELOW`). A meal moves — `STORE.MEAL_KCAL` at most, never
+ * more than the eater's stomach holds — and `exchange` is what moves it, so the
+ * kcal leave one bundle, arrive in one stomach and change the account between the
+ * two on both bonds. Nothing is created and nothing is lost.
+ *
+ * The rule is the body's, not a mind's: nobody ordered it, and the giver is not
+ * failing itself and keeps everything up to its own share. A `share` event marks
+ * it as `surplus`, so the chronicle can tell a gift out of what was kept from a
+ * payment of what was owed.
+ */
+function giveFromSurplus(giver: Body, tick: number, band: Body[]): BodyEvent | null {
+  const kept = Math.max(0, giver.storeKcal);
+  const floor = STORE.MAX_KCAL * STORE.GIVE_ABOVE;
+  const spare = kept - floor;
+  if (spare < STORE.MIN_KCAL) return null;
+  let eater: Body | null = null;
+  let room = 0;
+  let worst = Infinity;
+  for (const other of band) {
+    if (other === giver || other.cause || other.carriedBy) continue;
+    if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
+    const need = energyFraction(other);
+    if (need >= BODY.SHARE_RECEIVER_BELOW) continue;
+    const space = Math.max(0, glycogenCapacity(other) - other.energyKcal);
+    if (space < STORE.MIN_KCAL) continue;
+    // The emptiest stomach in reach takes it, ties broken by the band's order.
+    if (need < worst) {
+      worst = need;
+      eater = other;
+      room = space;
+    }
   }
+  if (!eater) return null;
+  const given = Math.min(spare, STORE.MEAL_KCAL, BODY.SHARE_MAX_KCAL, room);
+  if (given < STORE.MIN_KCAL) return null;
+  giver.storeKcal = kept - given;
+  eater.energyKcal += given;
+  const settled = exchange(giver, eater, given, tick);
+  if (!settled.occasion) return null;
+  return {
+    kind: 'share',
+    bodyId: giver.id,
+    severity: 0.16,
+    data: {
+      otherId: eater.id,
+      kcal: Math.round(given),
+      ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
+      // Where the meal came from: out of what was kept, not out of a patch, the
+      // hands or a store a mind decided to open.
+      surplus: 1,
+      x: round(giver.x, 1),
+      y: round(giver.y, 1),
+    },
+  };
 }
 
 /** Finish an action that the body has been performing. */
@@ -4274,21 +4433,17 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
       mine -= kept;
     }
     // A meal fills the store the body carries through the day; what does not fit
-    // is not thrown away, it is laid down as fat, at the cost of turning it into
-    // a reserve. This is the only way a reserve ever grows, and a reserve that
-    // can only fall is a body that spends its fertility once (see
-    // `BODY.FAT_FROM_SURPLUS`).
+    // is not thrown away, it is laid down as fat at the cost of turning it into a
+    // reserve, and what the reserve cannot take is kept beside the body (S6).
+    // This is the only way a reserve ever grows, and a reserve that can only fall
+    // is a body that spends its fertility once (see `BODY.FAT_FROM_SURPLUS`);
+    // only what fits is added — a reserve already above the capacity of *this*
+    // body is never clamped down by a meal (mass follows age, so the capacity
+    // moves under the store), because eating never makes a body thinner.
     const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
     const eaten = Math.min(mine, room);
     body.energyKcal += eaten;
-    const surplus = mine - eaten;
-    if (surplus > 0) {
-      // Only what fits is added: a reserve that is already above the capacity of
-      // *this* body is never clamped down by a meal (mass follows age, so the
-      // capacity moves under the store), because eating never makes a body thinner.
-      const spare = Math.max(0, fatCapacity(body) - body.fatKcal);
-      body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
-    }
+    layAside(body, mine - eaten);
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
     // The ground gave what grew on it, and taking it costs the ground: the patch
     // a body has just eaten from is thinner the next time (S0/S4).
@@ -4704,6 +4859,7 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
       // is not a larder, and the world has no scavenging yet.
       body.handKcal = 0;
       body.handFor = null;
+      body.storeKcal = 0;
       // The last act this body took still has an outcome, and it is the last one
       // it can teach: death closes the window it opened (S5).
       settleAct(world, body, tick, false);
@@ -4715,6 +4871,20 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
     // stands between the body and starvation when the debt no longer has a claim
     // on it (S4, session 113).
     eatFromHand(body, bodies);
+    // What the body has kept is matter in the open, and the air takes part of it
+    // (S6): the loss is charged first, on the same air the body is already
+    // feeling, so a bundle that rotted is not a meal — and what it cost is kept
+    // as the measurement it is.
+    if (body.storeKcal > 0 && dtMinutes > 0) {
+      const lost = spoilKcal(body.storeKcal, env.airC, dtMinutes);
+      if (lost > 0) {
+        body.storeKcal = Math.max(0, body.storeKcal - lost);
+        body.storeSpoiledKcal += lost;
+      }
+    }
+    // And then the body eats out of what is left before it has to walk: keeping
+    // is only worth anything if the kept meal can be eaten (S6).
+    eatFromStore(body);
     // The physiology answers with the heat the huddle actually delivered: that
     // number, split among the neighbours whose skin it came from, is the only
     // thing that makes one body trust another at this stage of the world.
@@ -4730,6 +4900,9 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
       body.pregnant = null;
       body.handKcal = 0;
       body.handFor = null;
+      // What it had kept goes with it for the same reason: nothing scavenges a
+      // corpse yet (S6).
+      body.storeKcal = 0;
       settleAct(world, body, tick, false);
       events.push(deathEvent(body, tick, body.cause));
       continue;
@@ -5255,6 +5428,29 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
     if (event) events.push(event);
   }
   /**
+   * What a body keeps beyond its own need is given to a body going under (S6,
+   * issue #11).
+   *
+   * It runs after the whole band has been spaced, like the hand-over pass and for
+   * the same reason: a gift goes to the body actually standing in reach at the end
+   * of the step, not to one that was there when the giver decided. The giver is
+   * not failing and never dips below `STORE.GIVE_ABOVE` of what it can carry — a
+   * surplus is what is above the part a body lives on — and the eater is the
+   * emptiest failing stomach in reach. Nothing here was ordered by a mind: it is
+   * the first exchange the world has that a *surplus* caused, and the only one
+   * that could not exist before this unit, because before it the surplus of the
+   * world was destroyed.
+   */
+  for (const body of bodies) {
+    if (body.cause || body.carriedBy) continue;
+    const kept = Math.max(0, body.storeKcal);
+    if (kept < STORE.GIVE_ABOVE * STORE.MAX_KCAL) continue;
+    // A body under its own appetite eats first, whatever it has kept.
+    if (energyFraction(body) < appetiteBelow(body)) continue;
+    const event = giveFromSurplus(body, tick, bodies);
+    if (event) events.push(event);
+  }
+  /**
    * The policy takes its step once the whole band has acted, never in the middle
    * of a decision: a body proposes with the weights of the minute it decided, and
    * the step is a function of the outcomes of the minutes that ended. It is one
@@ -5600,8 +5796,11 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     nursingUntil: null,
     energyKcal: glycogenCapacityForMass(birthMassKg),
     fatKcal: fatCapacityForMass(birthMassKg) * 0.5,
-    // A newborn holds no food: nobody has picked anything for it yet.
+    // A newborn holds no food: nobody has picked anything for it yet, and
+    // nothing has been kept beside it (S6).
     handKcal: 0,
+    storeKcal: 0,
+    storeSpoiledKcal: 0,
     waterL: waterCapacityForMass(birthMassKg) * 0.9,
     coreC: BODY.TARGET_CORE_C,
     fatigue: 0,
@@ -5953,8 +6152,12 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     nursingUntil: null,
     energyKcal: glycogenCapacityForMass(massKg) * (0.55 + 0.4 * r(9)),
     fatKcal: fatCapacityForMass(massKg) * (0.6 + 0.4 * r(10)),
-    // Nobody in the band owes anybody yet, so nobody is carrying anything back.
+    // Nobody in the band owes anybody yet, so nobody is carrying anything back —
+    // and a band at t=0 keeps nothing beside itself: the first surplus must be
+    // picked, not granted (S6).
     handKcal: 0,
+    storeKcal: 0,
+    storeSpoiledKcal: 0,
     waterL: waterCapacityForMass(massKg) * 0.85,
     coreC: BODY.TARGET_CORE_C,
     fatigue: r(11) * 0.5,
@@ -6092,6 +6295,10 @@ export function bodyView(body: Body, tick: number): BodyView {
     reserve: round(reserveFraction(body), 3),
     // What the body is carrying for somebody: a meal in the hands, in kcal.
     handKcal: Math.round(Math.max(0, body.handKcal)),
+    // What it has kept beside itself, and what the air has already taken of it
+    // (S6): two stores and a cost, in kcal.
+    storeKcal: Math.round(Math.max(0, body.storeKcal)),
+    storeSpoiledKcal: Math.round(Math.max(0, body.storeSpoiledKcal)),
     // The heat the moving air is taking from it, in kcal a day: the burden a lee
     // is raised against, printed as the measurement it is.
     windKcal: Math.round(Math.max(0, body.windKcal)),
@@ -6216,6 +6423,11 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before food was carried has nothing in its hands: the
   // past is not invented, and the next meal it owes somebody it will carry.
   if (typeof body.handKcal !== 'number' || !Number.isFinite(body.handKcal) || body.handKcal < 0) body.handKcal = 0;
+  // A snapshot written before a body kept anything beside itself kept nothing:
+  // the past is not invented, and the next surplus it cannot use is the first
+  // thing it lays down (S6). What the air had taken of no store is nothing.
+  if (typeof body.storeKcal !== 'number' || !Number.isFinite(body.storeKcal) || body.storeKcal < 0) body.storeKcal = 0;
+  if (typeof body.storeSpoiledKcal !== 'number' || !Number.isFinite(body.storeSpoiledKcal) || body.storeSpoiledKcal < 0) body.storeSpoiledKcal = 0;
   // A snapshot written before the wind was measured has no measure: 0 is the
   // honest reading of "it was not recorded", and the physiology fills it in from
   // the next step — the past is not invented, and no band acquires a burden it

@@ -7,6 +7,7 @@ export * from './material';
 export * from './ecotone';
 export * from './fire';
 export * from './pick';
+export * from './store';
 export * from './fauna';
 export * from './biomes';
 export * from './hydrology';

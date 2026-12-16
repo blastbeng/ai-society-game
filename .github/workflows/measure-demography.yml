@@ -44,6 +44,14 @@ on:
         options:
           - body
           - fixed
+      store:
+        description: "A body keeps what its meal could not use (keep) or the surplus is destroyed as the control (off)"
+        required: true
+        default: 'keep'
+        type: choice
+        options:
+          - keep
+          - off
 
 permissions:
   contents: read
@@ -80,8 +88,12 @@ jobs:
           # date, so the run that reads the body's own cycle and the run that reads
           # the calendar's differ in one mechanism and in nothing else.
           if [ "${{ inputs.cycle }}" = "fixed" ]; then args+=(--old-cycle); fi
+          # `store=off` is the control of session 156 (issue #11): the same tree,
+          # the same seed and the same band with `STORE.MAX_KCAL` at zero, which is
+          # the surplus of every meal destroyed exactly as it was before the unit.
+          if [ "${{ inputs.store }}" = "off" ]; then args+=(--no-store); fi
           npx tsx scripts/measure-demography.ts "${args[@]}" \
-            | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ matrix.seed }}.log"
+            | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |
           set -euo pipefail
@@ -93,6 +105,6 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: demography-${{ inputs.mind }}-${{ inputs.cycle }}-seed-${{ matrix.seed }}
-          path: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ matrix.seed }}.log
+          name: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-seed-${{ matrix.seed }}
+          path: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ matrix.seed }}.log
           retention-days: 30

@@ -11475,3 +11475,75 @@ transcript is in `MEASURE.md` §"Session 155"; the post-deploy idle reading is t
 351 970.949** with the chronicle **40 590 → 40 595** and `stalled: false`; the durable copy pushed
 **110.9 MB gz** with `lastError: null`; the public address answers **200** through the owner's reverse
 proxy. The two workflow fixes are verified by the runs they start, and the pages one by its next run.
+
+## Decision D72 — a surplus is matter the world keeps, and the air is what it costs to keep it (2026-12-16, session 156)
+
+Issue #11 was one sentence with four clauses, and the first of them was missing from the world: *a body must
+be able to produce more than it eats*. Measured before the unit touched anything, the failing side was not a
+rare condition but the normal one: on the demography harness the band's **fat reserve stands at its capacity
+from about the twentieth day** (`meanReserve` **1.000** at day 180 on seeds 1234, 7 and 20260101). A body at
+capacity that picked a meal it could not eat had the remainder **destroyed** — `storeMeal` and the end of a
+forage laid down as fat what the reserve had room for and threw the rest away. The world therefore produced a
+surplus every day and kept none of it, and the exchange machinery of sessions 100–117 could move matter only
+out of a *handful* (a share at the patch), a *hand-carry* (a debt) or a *store a mind decided to open* — never
+out of an abundance. There was nothing to store, nothing to trade and no reason for a place to be more than a
+camp, which is exactly what S6 is made of.
+
+**1 — The surplus is kept, and it is a body's cache, never a world's cap.** After the reserve has taken its
+share at `BODY.FAT_FROM_SURPLUS`, the matter that did not become fat goes into `Body.storeKcal`, up to
+`STORE.MAX_KCAL` (**6000** kcal, two to three days of an adult's food). `MAX_KCAL` bounds *one body's carried
+bundle* and nothing else: what exceeds it is the handful left on the ground where it was picked, and a hundred
+bodies keep a hundred bundles. That is the same distinction D-series rule the project has applied to every
+budget since S0 — *a limit on an agent is not a limit on the world* — and it is why the parameter is stated per
+body and not as a maximum of the store of a place, a band or a world. The store is state: in the snapshot, in
+the digest through `hotState`, healed to 0 by `normalizeBody` on a snapshot written before it existed (the
+past is not invented), and zeroed when the body dies, because nothing scavenges a corpse yet.
+
+**2 — Keeping must cost something, and the cost is the air the body already feels.** A free store is not an
+economy, it is a cap with a friendlier name: every body would keep everything and the world would flatten into
+abundance. The price is spoilage, and it is taken from the **one** temperature the body layer already computes
+for the body (`BodyEnvironment.airC`), so no second climate is invented for it: `spoilFractionPerDay(airC)` is
+a Q10 law — `STORE.SPOIL_PER_DAY` (**0.25**) of the bundle a day at `SPOIL_REF_C` (**18 °C**), doubling every
+`STORE.SPOIL_Q10` (**10 °C**), clamped into [0,1] — and `spoilKcal` compounds it over the step
+(`1 − (1 − f)^(minutes/1440)`), so a two-minute step costs two minutes and a week cannot take more than the
+bundle. The loss is booked in `Body.storeSpoiledKcal`, and that field is a **measurement and not a balance**:
+it never enters a decision and never feeds anybody. The consequence the design wants is that a bundle kept
+through a frost is the food a band has in the spring and a bundle kept through a heat wave is not — the
+season's own temperature ordering the value of what a body set aside, with no rule that names a season.
+
+**3 — The store is eaten before a body walks, and given only above what a body lives on.** `eatFromStore` takes
+one meal (`STORE.MEAL_KCAL` **600**, never more than the stomach holds) and only when the body is under the
+*same* `appetiteBelow` its gathering plan is drawn from, so keeping can never become a way of eating without
+working — a body with a full reserve does not touch its bundle. And `giveFromSurplus` runs after the band has
+been spaced (like the hand-over pass, and for the same reason: a gift goes to the body actually standing in
+reach at the end of the step), only above `STORE.GIVE_ABOVE` (**0.5**) of what the carrier can carry, only
+when the carrier is not failing itself, and only through `exchange`, so the kcal leave one bundle, arrive in one
+stomach and move the account on both bonds exactly as every other share does. The chronicle marks it
+`surplus: 1`, which is how a reader tells a gift out of what was kept from a payment of what was owed. This is
+the first exchange the world has that a **surplus** caused, and it is the reason the unit is worth its lines:
+before it, the only reasons matter moved were hunger, debt and an order.
+
+**4 — `MAX_KCAL: 0` is a control arm, never a mode of the game.** The claim that keeping changes the world has
+to be measured against the world without it on the *same* tree and the *same* seed, so the harness gained
+`--no-store`, which sets `STORE.MAX_KCAL = 0` — the surplus destroyed exactly as it was before the unit — and
+the workflow gained `store=keep|off`. This is the fifth time the project has measured a mechanism against
+itself (the cycle law, the milk law, the paying arm, the handing arm, the carrying arm) and the rule is the
+same: **a control of the instrument, declared in the run's own summary, never a switch in the game** — nothing
+in the shipped path can reach `0`, and a run that uses it prints `storeLaw: "off"`.
+
+*What this is not.* Not a good, not a granary, not money: there is no catalogue of foods, no price, no unit of
+account, and what a body keeps is whatever the ground gave it. Not cultural content: nothing is named, nothing
+is taught, and the bundle holds no label. Not a cap on the simulated state: the only bound added is per body,
+and it exists because a bundle is carried by the body that carries it. Not a survival claim: whether the store
+makes a band live longer is a measurement, not an intention, and `MEASURE.md` §"Session 156" reports it as it
+came out, on the seeds it ran.
+
+*What is still open on #11.* The issue asks for a second thing this unit does not build — **practice becoming a
+specialty**, a skill grown by repetition that makes one body measurably better at one task than another, with a
+documented yield metric and a confidence interval ("not demonstrated" allowed and reported). The store was the
+clause without which that clause cannot mean anything (there is nothing to specialize *in* if nothing is kept),
+and it is the next unit, not a session's afterthought. #11 stays open for it.
+
+*Verified.* Baseline and post-change CI runs, the new `store.test.ts`, and the two arms of `measure-demography`
+(`store=keep` against `store=off`, seeds 1234, 7 and 20260101) are recorded with their numbers in `MEASURE.md`
+§"Session 156"; the audits of the session (cap, sandbox, secrecy, 2D-isometric, scale) are in the same block.

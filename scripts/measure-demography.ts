@@ -75,8 +75,16 @@
 // control of session 130: the same tree and seed with the pregnancy/lactation
 // overlap at a flat full yield, so the two arms differ in the price of the
 // overlap and in nothing else.
+//
+// Since session 156 the row prints what the band keeps beside itself (S6): how
+// many bodies hold a bundle (`store`), the kcal standing in all of them
+// (`storeKcal`), the largest single bundle (`storeMax`) and what the air has
+// taken so far (`storeSpoiled`). `surplusShares` counts the gifts a surplus
+// caused. The control of that claim is `--no-store`: the same tree and seed with
+// `STORE.MAX_KCAL` at zero, which is the surplus of every meal destroyed exactly
+// as it was before the unit — the two arms differ in one mechanism only.
 
-import { BODY, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, milkYield, reserveFraction, waterFraction } from '@ais/world';
+import { BODY, STORE, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, milkYield, reserveFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -115,6 +123,14 @@ if (CYCLE_LAW === 'fixed') BODY.AMENORRHOEA_MIN_DAYS = BODY.WEAN_DAYS;
 // mode of the game.
 const MILK_LAW = process.argv.includes('--old-milk') ? 'flat' : 'body';
 if (MILK_LAW === 'flat') BODY.LACTATION_PREGNANCY_FLOOR = 1;
+// `--no-store` is the control of session 156 (issue #11): it switches the bundle
+// beside the body off (`STORE.MAX_KCAL = 0`), which is the surplus of every meal
+// destroyed exactly as it was before the unit. The same seed and the same band
+// can then be read with the surplus kept and with it thrown away, and the two
+// arms differ in one mechanism and in nothing else. A control of the instrument,
+// never a mode of the game.
+const STORE_LAW = process.argv.includes('--no-store') ? 'off' : 'body';
+if (STORE_LAW === 'off') STORE.MAX_KCAL = 0;
 
 interface Window {
   births: number;
@@ -146,6 +162,13 @@ interface Window {
    */
   hunts: number;
   gameKcal: number;
+  /**
+   * Gifts a surplus caused in this window (S6): a `share` event marked `surplus`,
+   * a body opening its bundle to somebody failing beside it. It is the count that
+   * says whether the bundle is only a pantry or also an exchange, and before this
+   * unit it could not be anything but zero, because there was no bundle.
+   */
+  surplusShares: number;
   /** The herds already counted in this window, so one mark is not two meals. */
   takenHerds: Set<string>;
   /**
@@ -315,6 +338,15 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     costly: win.costly,
     hunts: win.hunts,
     gameKcal: Math.round(win.gameKcal),
+    // What the band keeps beside itself (S6), and what keeping costs: the bundles
+    // standing, the kcal in them, the largest one, what the air has taken so far,
+    // and the gifts a surplus caused. A run whose surplus is destroyed has these
+    // at zero on every row and a `meanReserve` at 1.000.
+    store: living.filter((b) => b.storeKcal >= STORE.MIN_KCAL).length,
+    storeKcal: Math.round(living.reduce((sum, b) => sum + Math.max(0, b.storeKcal), 0)),
+    storeMax: Math.round(Math.max(0, ...living.map((b) => Math.max(0, b.storeKcal)))),
+    storeSpoiled: Math.round(living.reduce((sum, b) => sum + Math.max(0, b.storeSpoiledKcal), 0)),
+    surplusShares: win.surplusShares,
     births: win.births,
     deaths: Object.fromEntries([...win.deaths.entries()].sort()),
     died: deathsByCauseAndAge(win.dead),
@@ -336,7 +368,7 @@ async function run(seed: number): Promise<void> {
   const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
   const win: Window = {
     births: 0, deaths: new Map(), dead: [], reserve: new Map(), pregnantIds: new Set(),
-    built: 0, worth: 0, costly: 0, hunts: 0, gameKcal: 0, takenHerds: new Set(),
+    built: 0, worth: 0, costly: 0, hunts: 0, gameKcal: 0, surplusShares: 0, takenHerds: new Set(),
   };
   // A body already carrying a child at t=0 was not conceived in the first
   // window: the stock is the starting band's, not the world's, and counting it
@@ -379,6 +411,7 @@ async function run(seed: number): Promise<void> {
         else if (state === 'not-worth-the-hours') { win.costly++; costlyTotal++; }
         else { win.built++; heapTotal++; }
       }
+      if (e.kind === 'share' && (e.data as { surplus?: number }).surplus === 1) win.surplusShares++;
       if (e.kind === 'death') {
         diedInRun++;
         const data = e.data as { cause?: string; ageYears?: number; water?: number; energy?: number };
@@ -442,6 +475,7 @@ async function run(seed: number): Promise<void> {
       win.costly = 0;
       win.hunts = 0;
       win.gameKcal = 0;
+      win.surplusShares = 0;
       win.takenHerds = new Set();
       nextSample += SAMPLE_DAYS * WORLD.MINUTES_PER_DAY;
     }
@@ -469,6 +503,9 @@ async function run(seed: number): Promise<void> {
     // Whether a pregnancy overlapping a lactation is priced (`body`, session
     // 130) or flat (`--old-milk`, the older child still draws a full share).
     milkLaw: MILK_LAW,
+    // Whether a body keeps what its meal could not use (`body`, session 156) or
+    // the surplus is destroyed (`--no-store`, the pre-unit behaviour).
+    storeLaw: STORE_LAW,
     heapsStanding: rt.sim.structures.length,
     heapsBuilt: heapTotal,
     // The trials the run closed and the warmth the standing heaps returned: the
@@ -513,6 +550,11 @@ async function run(seed: number): Promise<void> {
       hungerBelow: BODY.HUNGER_BELOW,
       emergencyWaterBelow: BODY.EMERGENCY_WATER_BELOW,
       adultAgeYears: BODY.ADULT_AGE_YEARS,
+      // What a body can keep beside itself and what keeping costs (session 156),
+      // so the columns of the rows can be read without opening `params.ts`.
+      storeMaxKcal: STORE.MAX_KCAL,
+      storeSpoilPerDay: STORE.SPOIL_PER_DAY,
+      storeGiveAbove: STORE.GIVE_ABOVE,
     },
     rows,
   }, null, 1));

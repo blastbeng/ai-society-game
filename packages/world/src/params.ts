@@ -1530,6 +1530,91 @@ export const BODY = {
 } as const;
 
 /**
+ * What a body keeps beside itself (S6).
+ *
+ * A band that eats well does not stop eating: until this unit, the meal that did
+ * not fit a full stomach and could not be laid down as fat was **destroyed** —
+ * `layAside` added only what the reserve had room for and the rest of the handful
+ * vanished. On the measured runs of 2026-12-16 the fat reserve stands at its own
+ * capacity from about the twentieth day on every seed (`meanReserve` 1.000), so
+ * that destruction is not an edge case: it is where every surplus of the world
+ * went.
+ *
+ * The store is that surplus, kept: matter set aside beside the stomach, beside
+ * the hands and beside the fat reserve, conserved like any other store of the
+ * body (it is in the snapshot and in the digest, and the chronicle's shares move
+ * it through `exchange` like everything else). It is **matter, not money**: what
+ * a body keeps is whatever the ground gave it, and the world has no inventory of
+ * named goods because it has no goods — only what was picked.
+ *
+ * Keeping costs something, and the cost is the world's own: the air rots it.
+ * `SPOIL_PER_DAY` is the share of a kept meal that is lost in a day at
+ * `SPOIL_REF_C`, and it doubles every `SPOIL_Q10` degrees, so a store is worth
+ * keeping in a cold season and worthless in a heat wave — the same weather the
+ * sky, the soil and the rivers already run on, never a second number. A store
+ * that spoils is a store that can be *measured*: `Body.storeSpoiledKcal` carries
+ * what the air took, and it is the column a session reads to prove the cost.
+ *
+ * Only what the body cannot use is kept: the stomach first, the fat second (at
+ * its conversion cost, `BODY.FAT_FROM_SURPLUS`), the store third. So no reserve
+ * changes and no fertility constant moves (D7) — the store cannot make a body
+ * thin, and it cannot make a mother fertile, because it is what was left over.
+ *
+ * What the store is *for*: a body that is under its own appetite eats from it
+ * before it walks (`MEAL_KCAL` at a time, never more than its stomach holds), so
+ * the food a good week leaves stands between the body and a bad one; and a body
+ * that carries more than `GIVE_ABOVE` of what it can carry can hand part of it to
+ * somebody failing beside it, which is the first exchange the world has that is
+ * caused by a surplus rather than by a debt.
+ *
+ * `MAX_KCAL: 0` is not a game mode: it is the mechanism off, the control arm a
+ * measurement compares against on the same tree (`--no-store`).
+ */
+export const STORE = {
+  /**
+   * What one body can keep beside itself, kcal. A bundle of what was picked, not
+   * a granary: two to three days of one adult's food, and it is carried, so it is
+   * bounded by the body that carries it. It bounds *this body's cache* and never
+   * the world: what exceeds it is left on the ground where it was picked (the
+   * handful not taken), and a hundred bodies can keep a hundred bundles.
+   */
+  MAX_KCAL: 6000,
+  /**
+   * The share of a kept meal the air takes in one day at `SPOIL_REF_C`, 0..1.
+   *
+   * Fresh gathered food in warm air wilts, molds and is eaten by everything
+   * smaller than a person; 0.25 a day is a hand's breadth of that, and it is the
+   * price of keeping instead of eating.
+   */
+  SPOIL_PER_DAY: 0.25,
+  /** The air temperature the daily loss is stated at, °C (a mild day). */
+  SPOIL_REF_C: 18,
+  /**
+   * Degrees per doubling of the loss: the rot of the world is a Q10 law, as
+   * every biological rate is. 10 °C doubles it; freezing nearly stops it, and a
+   * store kept through a frost is the food a band has in the spring.
+   */
+  SPOIL_Q10: 10,
+  /**
+   * The most a body eats out of its own store at one step, kcal: one meal. It is
+   * the appetite of a body that has been waiting, not the whole bundle, and it is
+   * never more than the stomach has room for.
+   */
+  MEAL_KCAL: 600,
+  /**
+   * A mouthful below which nothing is moved, kcal — the same floor the hands use
+   * (`BODY.SHARE_MIN_KCAL`), stated here so a store of crumbs is not a store.
+   */
+  MIN_KCAL: 40,
+  /**
+   * The share of what a body can carry it keeps before it gives anything away,
+   * 0..1: a gift out of a surplus is what is above the part a body keeps for
+   * itself. A body hands over what it can spare, never the bundle it lives on.
+   */
+  GIVE_ABOVE: 0.5,
+} as const;
+
+/**
  * Two people talking to each other.
  *
  * A conversation is not a verb of the body — the body layer's vocabulary is the

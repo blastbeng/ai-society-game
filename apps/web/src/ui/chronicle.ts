@@ -114,6 +114,7 @@ const T = {
     practiceMissed: 'was let down',
     gaveMeal: 'handed a meal to',
     gaveMealBack: 'paid a meal back to',
+    gaveKept: 'gave of what it had kept to',
     repaidKcal: '{kcal} kcal of what it owed',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
@@ -166,7 +167,7 @@ const T = {
       since: 'Since', model: 'Mind that answered', source: 'From', target: 'Of',
       factor: 'Factor', outcome: 'Outcome', place: 'Place', clock: 'Moment',
       withId: 'With', topic: 'What about', spoken: 'What was said', first: 'First time',
-      deadId: 'Who died', kcal: 'Energy (kcal)',
+      deadId: 'Who died', kcal: 'Energy (kcal)', surplus: 'Out of what was kept',
     } as Record<string, string>,
     // values
     val: {
@@ -239,6 +240,7 @@ const T = {
     practiceMissed: 'è rimasto deluso da',
     gaveMeal: 'ha dato da mangiare a',
     gaveMealBack: 'ha restituito un pasto a',
+    gaveKept: 'ha dato di ciò che aveva conservato a',
     repaidKcal: '{kcal} kcal di quanto doveva',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
@@ -284,7 +286,7 @@ const T = {
       since: 'Da', model: 'Mente che ha risposto', source: 'Da', target: 'Di',
       factor: 'Fattore', outcome: 'Esito', place: 'Luogo', clock: 'Momento',
       withId: 'Con', topic: 'Di che cosa', spoken: 'Che cosa si sono detti', first: 'Prima volta',
-      deadId: 'Chi è morto', kcal: 'Energia (kcal)',
+      deadId: 'Chi è morto', kcal: 'Energia (kcal)', surplus: 'Da ciò che era conservato',
     } as Record<string, string>,
     val: {
       model: 'una mente', outcome: 'la banda stessa', network: 'una mente', cache: 'una mente',
@@ -872,7 +874,10 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const other = typeof d.otherId === 'string' ? named(d.otherId) : null;
       const kcal = typeof d.kcal === 'number' ? Math.round(d.kcal) : null;
       const repaid = typeof d.repaid === 'number' && d.repaid > 0 ? Math.round(d.repaid) : null;
-      return story(`${who('bodyId')} ${repaid != null ? t.gaveMealBack : t.gaveMeal} ${other ?? t.unnamed}`, [
+      // Out of what it had kept, and not out of a handful or a hand: the third way
+      // matter moves between two bodies, and the only one a surplus caused (S6).
+      const kept = d.surplus === 1;
+      return story(`${who('bodyId')} ${repaid != null ? t.gaveMealBack : kept ? t.gaveKept : t.gaveMeal} ${other ?? t.unnamed}`, [
         kcal != null ? `${kcal} kcal` : null,
         repaid != null ? t.repaidKcal.replace('{kcal}', String(repaid)) : null,
         where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,

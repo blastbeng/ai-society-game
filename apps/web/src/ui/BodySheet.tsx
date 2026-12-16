@@ -299,6 +299,21 @@ export function BodySheet({
         {body.handKcal != null && body.handKcal >= 1 ? (
           <div className="stat"><div className="stat-label">{t.inHand}</div><div className="stat-value">{Math.round(body.handKcal)} kcal</div></div>
         ) : null}
+        {body.storeKcal != null && body.storeKcal >= 1 ? (
+          // What the body keeps beside itself, in kcal (S6): the surplus a good
+          // day left, and what the air has already taken of it — the price of
+          // keeping, printed so a player can see why a bundle in the heat is a
+          // bundle that will not be there.
+          <div className="stat">
+            <div className="stat-label">{t.kept}</div>
+            <div className="stat-value">
+              {Math.round(body.storeKcal)} kcal
+              {body.storeSpoiledKcal != null && body.storeSpoiledKcal >= 1
+                ? ` · ${Math.round(body.storeSpoiledKcal)} ${t.keptSpoiled.toLowerCase()}`
+                : ''}
+            </div>
+          </div>
+        ) : null}
         {body.windKcal != null && body.windKcal >= 1 ? (
           <div className="stat">
             <div className="stat-label">{t.windCost}</div>
