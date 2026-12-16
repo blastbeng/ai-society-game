@@ -8924,3 +8924,12 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   bot's**, on any branch. The lesson is in `CONTRIBUTING.md`: the identity is a documented rule, not a habit.
   The pre-rewrite SHAs quoted in earlier sessions' notes no longer resolve — which is why this file and
   `docs/status.md` cite **run ids**, which a rewrite cannot invalidate.
+- **Deployed, and the idle world as the last check.** CI green on the code (`49844049788`) and on the
+  documentation (`49846439812`), then `scripts/deploy.sh`: both images pulled at `b3bd7a322cab` (`amd64`), the
+  revision label matched `HEAD` before the restart, `/api/health` **200**. The world was **not reset** — tick
+  **368 672.5**, **42 469** events, digest `91593f81c0eb72fd` came back from the shutdown save, which is also
+  the reload proof of the new field on bodies written before it existed. Left alone with no browser open, it
+  advanced tick **368 673.8 → 368 694.45** and the chronicle **42 469 → 42 474** in three minutes,
+  `stall.stalled: false`, `unmovedSeconds: 0`, the header's weather `rain` at **16.1 °C**: the world producing
+  its own events with nobody acting, and the §"It is a sandbox" idle check on the shipped tree rather than on a
+  harness.

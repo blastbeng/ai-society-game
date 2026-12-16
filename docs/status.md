@@ -418,7 +418,11 @@ body** and its mean reaches **0.345** — the same seed, the same band, one numb
 at 5 877–5 986 of the 6 000 a body can carry, and the air takes back **2.8–7.8 million kcal** over 180 days
 against the 70–96 thousand held at the end; the surplus gift fires on two seeds (26 and 41 gifts) and on the
 third its condition never holds. CI run `49844049788`: eight jobs green, `store.test.ts` **13 tests**.
-Evidence, the runs that prove it and the audits: [`MEASURE.md`](../MEASURE.md) §"Session 156".
+**Deployed** (runs `49844049788` and `49846439812` green, then `scripts/deploy.sh`): revision
+`b3bd7a322cab` on the game host, `/api/health` **200**, the world back from its shutdown save without a reset
+(tick **368 672.5**, **42 469** events) and, with nobody acting, tick **368 694.45** and **42 474** events three
+minutes later, `stalled: false`. Evidence, the runs that prove it and the audits:
+[`MEASURE.md`](../MEASURE.md) §"Session 156".
 
 **Session 155 put the deploy phase back to work, and made CI boot the image a host pulls (2026-12-15) —
 baseline first: CI run `49580965118` on `278dcb4`, success in 8 m 39 s, all eight jobs; then the deploy
