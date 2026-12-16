@@ -45,13 +45,17 @@ on:
           - body
           - fixed
       store:
-        description: "A body keeps what its meal could not use (keep) or the surplus is destroyed as the control (off)"
+        # `off` is a YAML boolean, so the second arm is named `control` and not
+        # `off`: a choice list is parsed by GitHub as YAML 1.1, where `off` becomes
+        # false, and a dispatch naming `off` is refused with 422 "not in the list
+        # of allowed values" (measured, session 156).
+        description: "A body keeps what its meal could not use (keep) or the surplus is destroyed as the control"
         required: true
         default: 'keep'
         type: choice
         options:
-          - keep
-          - off
+          - 'keep'
+          - 'control'
 
 permissions:
   contents: read
@@ -88,10 +92,10 @@ jobs:
           # date, so the run that reads the body's own cycle and the run that reads
           # the calendar's differ in one mechanism and in nothing else.
           if [ "${{ inputs.cycle }}" = "fixed" ]; then args+=(--old-cycle); fi
-          # `store=off` is the control of session 156 (issue #11): the same tree,
+          # `store=control` is the control of session 156 (issue #11): the same tree,
           # the same seed and the same band with `STORE.MAX_KCAL` at zero, which is
           # the surplus of every meal destroyed exactly as it was before the unit.
-          if [ "${{ inputs.store }}" = "off" ]; then args+=(--no-store); fi
+          if [ "${{ inputs.store }}" = "control" ]; then args+=(--no-store); fi
           npx tsx scripts/measure-demography.ts "${args[@]}" \
             | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
