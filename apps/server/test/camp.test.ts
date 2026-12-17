@@ -177,19 +177,25 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     const tick = rt.sim.lastBodyTick;
     const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
     const adults = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    // Two grown holders stay fed: one walks the errand and one keeps the old
+    // ground held — with all grown bodies hungry `comersTo` sees a whole place.
     const hungry = Math.min(
-      adults.length - 1,
+      adults.length - 2,
       Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(holders.length * CAMP.HUNGRY_SHARE)),
     );
-    for (let i = 0; i < adults.length; i += 1) {
-      const adult = adults[i]!;
-      adult.energyKcal = i < hungry ? 0 : 2_000;
-      // A kept meal is not a strain: empty every bundle so the hunger the place
-      // reads is the one its ground has to answer, not a pantry.
-      adult.storeKcal = 0;
-      adult.handKcal = 0;
-      adult.handFor = null;
+    for (const body of holders) {
+      // A kept meal or a pick in hand is not a strain: empty every bundle, and
+      // stop the work in hand so no handful is finished and handed out in the
+      // minutes between the strain and the place's own regard.
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.handFor = null;
+      body.shareOf = null;
+      body.action = 'idle';
+      body.engaged = false;
+      body.actionUntil = tick;
     }
+    for (let i = 0; i < adults.length; i += 1) adults[i]!.energyKcal = i < hungry ? 0 : 2_000;
     // Let the place believe it has gone hungry long enough to act on the minute,
     // and forget any errand it already sent: the strain is real and its patience
     // is spent, which is what a season of thin ground looks like to the record.
@@ -208,6 +214,8 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
       strain: noteStrain(rt.bodyWorld, camp!, rt.sim.bodies, rt.sim.lastBodyTick),
       next: nextPlace(rt.bodyWorld, camp!),
     };
+    expect(setup.strain.failing, JSON.stringify(setup)).toBe(true);
+    expect(setup.next).not.toBeNull();
 
     let taken: SimEvent | undefined;
     const campLog: unknown[] = [];
