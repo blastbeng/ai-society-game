@@ -8933,3 +8933,83 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `stall.stalled: false`, `unmovedSeconds: 0`, the header's weather `rain` at **16.1 °C**: the world producing
   its own events with nobody acting, and the §"It is a sandbox" idle check on the shipped tree rather than on a
   harness.
+
+## Session 157 — practice becomes a specialty, measured in yield per hour of work (2026-12-17, issue #11, second clause)
+
+- **The defect.** `Body.skills` existed as a field (`Skill { task, level, lastAt }`) and no code path read it: a
+  body that foraged every day for a season was no better at foraging than the body that never had. Issue #11's
+  second clause asked for *practice that becomes a specialty*, a decision layer that uses it and a yield metric
+  with a confidence interval in which "not demonstrated" is allowed and reported.
+- **The law.** `packages/world/src/skill.ts` (new): `noteSkill` closes `SKILL.GAIN_PER_ACT` (**0.01**) of the
+  remaining gap per completed act (`level += 0.01 × (1 − level)`, kept in [0,1], one record per task, sorted,
+  non-mutating); `skillLevel(skills, task, tick)` halves the stored level every `SKILL.FORGET_HALF_DAYS` (**30**)
+  days without the act, read at the minute of use from `{task, level, lastAt}` (no sweep in the tick, no state
+  changed by reading); `skillFactor(level) = 1 + SKILL.YIELD_GAIN × level` (**0.6**, at most +60 % at full level)
+  multiplies the plant yield of `forage` in `completeAction` and the meal ranking of `scan`; `decide` raises the
+  gathering plan threshold by `SKILL.PLAN_THRESHOLD_GAIN × level` (**0.2**, capped at `BODY.APPETITE_MAX_BELOW`).
+  `normalizeSkills` heals malformed rows without inventing a past; `skillViews` feeds the sheet (*Practice* /
+  *Pratica*, the act's word and the bonus it buys). The task key is the primitive act itself (`'forage'`).
+- **The instrument.** `scripts/measure-skill.ts`: for each of 40 seeded tiles per seed the same body (same seed,
+  same needs, same tile, same noon tick) takes one completed forage act through `stepBodies` in two arms — novice
+  (`skills: []`) and practised (`level: 1, lastAt: 0`) — and the harness computes the yield as the change in
+  `energyKcal + fatKcal + storeKcal + handKcal`, converted to **kcal per hour of work** (one act =
+  `BODY.FORAGE_MINUTES` = 20 min → ×3). The reported difference is **paired** (same tile, practised minus novice),
+  its interval is `mean ± 1.96 · sd/√n` over pairs, the expected relative gain is `SKILL.YIELD_GAIN` (0.6), and
+  the status is **demonstrated** only when the 95 % CI low is above 0 — otherwise it prints **not demonstrated**.
+- **The measurement** (`measure-skill.yml`, run **`50041291127`**, seeds 1234 / 7 / 20260101, 40 pairs each):
+
+  | seed | pairs | novice kcal/h | practised kcal/h | paired difference | 95 % CI | relative gain | status |
+  |---|---|---|---|---|---|---|---|
+  | 1234 | 40 | 1 720.95 | 2 753.89 | 1 032.95 | [1 002.57, 1 063.32] | 0.600 | demonstrated |
+  | 7 | 40 | 1 519.85 | 2 432.16 | 912.30 | [909.90, 914.71] | 0.600 | demonstrated |
+  | 20260101 | 40 | 3 282.00 | 5 191.40 | 1 909.41 | [1 812.62, 2 006.19] | 0.582 | demonstrated |
+  | **all** | **120** | **2 174.27** | **3 459.15** | **1 284.89** | **[1 198.29, 1 371.48]** | **0.591** | **demonstrated** |
+
+  What it says: two bodies with the same needs, on the same tile, at the same minute take measurably different
+  amounts from the ground when one has practised and the other has not — **+59.1 %** overall against the law's
+  own **+60 %**, and the interval excludes zero on every seed. The per-seed levels differ (the tiles' plants
+  differ — 1 520 to 3 282 kcal/h for a novice) while the relative gain is stable (0.582–0.600), because the
+  factor multiplies the tile's own yield and never adds a constant. The control arm of the band-level harness
+  (`--no-skill`, `measure-demography.yml` `skill=keep|control`) sets `SKILL.YIELD_GAIN = 0` — the pre-unit world
+  on the same tree and seed; its band-level arm was not run in this session, and no survival claim is made.
+- **Tests.** `packages/world/test/skill.test.ts` (**10** tests): the growth law (fixed share of the gap, never
+  passing 1, one record per task sorted, input not mutated), forgetting at the half-life and not before (and
+  guards for NaN, unknown task, future timestamp), `skillFactor` at both ends, rounded views at this minute,
+  `normalizeSkills` healing a malformed list, the paired yield difference in the world itself (within ±10 % of
+  the novice yield × `SKILL.YIELD_GAIN`), the sheet view, determinism across two identical worlds and a JSON
+  reload, and the decision threshold (same needs, noon, practised gathers where the novice does not).
+- **Determinism, reload and the digest.** Skills are `Body` state: written into the snapshot, included in
+  `hotState` and therefore in the state digest, healed to `[]` on a body written before the field existed
+  (`normalizeBody`), and `skillLevel` is a pure function of `(skills, tick)` — the same seed and snapshot give
+  the same level, and the test compares the two worlds after a JSON round trip.
+- **CI, and the red run that preceded the green one.** Commit `a377238` pushed the unit and run
+  `50041215772` was **red**: `packages/world/src/body.ts` used `SKILL` in `decide` without importing it (typecheck
+  failed with TS2304 and every shard loading `decide` failed with `ReferenceError: SKILL is not defined`), and
+  two `skill.test.ts` assertions were the test's fault — the growth test compared the stored level with an
+  expectation that ignored the ten minutes of forgetting between two acts (it now reads
+  `skillLevel(first, 'forage', 10)` first), and the views test had lost `skillViews` from its imports. Fixed in
+  the same session and pushed; CI run **`50041756519`** on the fix: `typecheck` **success**, `secrecy` **success**
+  (full history), the four test shards **success** (`skill.test.ts` **10 tests**, 0 failed), `build` and
+  `images (linux/amd64)` **success**.
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` over the diff and the touched files): no cap and no
+  truncation added to the world. The only occurrences are `BODY.APPETITE_MAX_BELOW` (a threshold that already
+  existed, read as the cap of the plan threshold), the word "cap" in a comment saying there is no cap, and
+  `level` clamped in `[0,1]` because it is a factor's fraction.
+- **Sandbox audit** (same `grep` over `apps/web`, `apps/server`, `packages/world`): no new occurrence in the
+  diff; the hits in the tree are the substring `quest` inside `request` / `requestAnimationFrame`, the `mission`
+  inside YAML `permissions:` and prose comments, and `Memories.tsx` saying *nothing here is a score and nothing
+  is graded*. A skill is a body's own history and assigns the player nothing; no state machine ends the world,
+  no UI asks for a goal. The idle-run check is the one of session 156 (same simulation, no new clock).
+- **Secrecy audit.** `scripts/secrecy-scan.sh` over the tree: **clean**. The diff carries no address, token,
+  password, hash or hostname — the only `@` matches are `actions/checkout@v4`, `actions/setup-node@v4`,
+  `actions/upload-artifact@v4` (workflow references). Commit author/committer: `blastbeng <owner@example.com>`.
+- **2D-isometric, scale and art gates: not exercised.** The diff touches no tile, sprite, sprite transform, camera,
+  asset, atlas or shadow; the only rendered change is one text row in the inhabitant sheet (*Practice*), fed by a
+  `skills` field on `BodyView`. The floor, follow-camera and screenshot gates are unchanged from the last session
+  that exercised them.
+- **Purity.** `packages/world/test/purity.test.ts` unchanged and green in CI; `skill.ts` has no clock, no
+  `Math.random`, no network and no cultural noun (`'forage'` is the engine's own `BodyAction`).
+- **Verdicts.** `Body.skills` field: motivated but dead → **wired** (law in `skill.ts`, read in `completeAction`,
+  `scan` and `decide`). The skill law: **created**. `measure-skill.ts` and `measure-skill.yml`: **created**.
+  `measure-demography.ts`: **extended** with the control arm (nothing removed). No code path was found wrong and
+  kept; no known bug was postponed.

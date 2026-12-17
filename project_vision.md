@@ -11562,3 +11562,58 @@ dependabot branch that still carried the old commits deleted, and the identity s
 recorded in `CONTRIBUTING.md` so the next session does not have to rediscover it. This is a dated decision
 too: **the author of every commit in this repository is `blastbeng <owner@example.com>`, the placeholder
 identity, and a personal address in a commit object is a leak exactly as a password in a file is.**
+
+## Decision D73 — practice is a per-body skill, forgetting is read and not ticked, and it is worth what the measurement says (2026-12-17, session 157)
+
+Issue #11's second clause asked for *practice that becomes a specialty*: a skill grown by repetition that makes one
+body measurably better at one task than another, used by the decision layer, with a documented yield metric and a
+confidence interval in which "not demonstrated" is allowed and reported. `Body.skills` already existed as a field
+and nothing read it; the unit turns the field into a law and shows the difference in the world's own units.
+
+**1 — The key is the primitive act, never a catalogue.** A skill is `Skill { task, level, lastAt }`, and `task` is
+the `BodyAction` the body already executes (`'forage'` today) — no list of trades, no names, no adjectives, nothing
+an LLM or a culture would have to agree on. The law lives in `packages/world/src/skill.ts` and is pure: growth
+closes `SKILL.GAIN_PER_ACT` (**0.01**) of the remaining gap per completed act (`level += 0.01 × (1 − level)`,
+asymptotic and bounded in [0,1]); `noteSkill` never mutates and keeps one record per task, sorted.
+
+**2 — Forgetting is a read, not a pass.** The stored record carries the level at `lastAt`, and `skillLevel(skills,
+task, tick)` halves it every `SKILL.FORGET_HALF_DAYS` (**30**) days without the act, reading the decay at the
+minute of use. Nothing in the tick has to sweep bodies to make forgetting happen, a snapshot written before the
+field existed comes back with nothing invented (`normalizeSkills` drops malformed rows, clamps, dedupes and
+sorts), and the value is deterministic from `(skills, tick)` alone — the same seed and snapshot give the same
+level, and the digest moves with the state.
+
+**3 — What practice changes: the yield and the threshold.** A practised body's plant yield is multiplied by
+`skillFactor(level) = 1 + SKILL.YIELD_GAIN × level` (**0.6**, at most +60 % at full level) in `completeAction`
+and in the meal ranking of `scan`; `decide` lets a practised gatherer plan gathering while still holding more
+reserve (`appetiteBelow + SKILL.PLAN_THRESHOLD_GAIN × level`, **0.2**, capped at `APPETITE_MAX_BELOW`). These are
+the only two places, both read the same function, and neither is a cultural rule: it is a body that has done the
+work doing it better, and deciding earlier because the work pays more. The sheet shows the practice at this
+minute with the bonus it buys (*Practice* / *Pratica*, en/it).
+
+**4 — The instrument is paired, and "not demonstrated" is a result.** Because two bands on two seeds differ in
+weather, soil and company before any skill is involved, the measurement fixes everything it can and varies only
+the practice: same seed, same body, same tile, same tick — one arm with `skills: []`, the other with a full
+level at `lastAt: 0` — one completed forage act through `stepBodies`, and the yield in kcal per hour of work
+(one act = `BODY.FORAGE_MINUTES` = 20 min), reported as the paired difference with a 95 % interval
+(`mean ± 1.96·sd/√n`) across 120 pairs on seeds 1234 / 7 / 20260101. The run `50041291127` gives novice
+**2 174.27** → practised **3 459.15** kcal/h, paired difference **1 284.89**, 95 % CI **[1 198.29, 1 371.48]**,
+relative gain **0.591** against the expected 0.6, *demonstrated* on every seed. A CI low ≤ 0 is defined to print
+*not demonstrated*: if the world stops paying for practice, the number says so instead of the prose. The control
+arm (`--no-skill` in `measure-demography.ts`, `skill=keep|control` in `measure-demography.yml`) sets
+`SKILL.YIELD_GAIN = 0` — the pre-unit world on the same tree and seed — a control of the instrument, never a mode
+of the game.
+
+*What this is not.* Not a profession, an occupation or a technology: no skill is named, taught, inherited or
+stored as content, and transmission of a skill between bodies (S3) is untouched by this unit. Not a cap on the
+simulated state: `level` is clamped to [0,1] because it is a fraction of a factor, and a hundred bodies hold a
+hundred independent levels. Not a claim that the band lives longer: the band-level effect of the law is available
+through the `skill` arm of `measure-demography.yml` and has not been measured in this session; what was measured
+is the clause's own yield metric.
+
+*Verified.* `packages/world/test/skill.test.ts` (**10** tests: the law and its bound, one record per task and no
+mutation, forgetting at the half-life and not before, `skillFactor` at both ends, rounded views at this minute,
+the `normalizeSkills` heal, the paired yield difference within ±10 % of the expected gain, the sheet view,
+determinism and reload, and the decision threshold at noon). CI run **`50041756519`** on the fix commit:
+`typecheck`, `secrecy`, the four shards and `images` green. The measurement, the audits and the run ids are in
+`MEASURE.md` §"Session 157". Issue #11 is closed with this unit.
