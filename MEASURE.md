@@ -9121,3 +9121,13 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `policy_steps`: **extended** with in-place migration; `policySummary`: **extended**; `measure-checkpoint.ts`
   and `measure-checkpoint.yml`: **created**. `apps/server/test/camp.test.ts` scenario: **fixed** (its preparation,
   not the mechanism). No known-wrong code kept.
+- **Deployed.** CI run `50086439566` on the documentation commit `922fe69` was green (eight jobs: typecheck,
+  secrecy, four shards, build, images), so `scripts/deploy.sh` pulled `:latest` = `922fe6918471` (`amd64`) for
+  both images, carried the compose and restarted the unit; the running revision is `922fe6918471`, `/api/health`
+  ok (`ok: true`, `stalled: false`). The world came back from its shutdown save without a reset (tick
+  **384 398.1**, **44 449** events) and, left alone, advanced tick **384 398.1 → 384 425.0** and the chronicle
+  **44 449 → 44 453** with `stall.stalled: false`, `unmovedSeconds: 0.2`, weather `rain` at **13.9 °C**,
+  precipitation **4.91** — the per-body checkpoint is in the shipped image and the idle world keeps producing
+  its own events. Bodies written before the field existed come back with a zero delta (`normalizeBodyPolicy`),
+  and the `policy_steps` migration adds its columns in place, so the deploy needed no migration step and no
+  reset. This final documentation commit changes no runtime file; no rebuild or restart is needed for it.
