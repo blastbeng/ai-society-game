@@ -407,7 +407,10 @@ novice and one practised, take one meal from that tile — **2 174.27 → 3 459.
 **1 284.89**, 95 % CI **[1 198.29, 1 371.48]**, relative gain **0.591** against the expected 0.6, *demonstrated*
 on all three seeds, with a `not demonstrated` outcome defined (CI low ≤ 0). The control arm (`--no-skill`,
 `measure-demography.yml` `skill=keep|control`) sets `SKILL.YIELD_GAIN = 0`. CI run `50041756519` green (typecheck,
-secrecy, four shards, `skill.test.ts`, images). Evidence and audits: [`MEASURE.md`](../MEASURE.md) §"Session 157".
+secrecy, four shards, `skill.test.ts`, images). **Deployed** (CI run `50043463509` green, then `scripts/deploy.sh`):
+revision `ae115a129067` running, world back from its save without a reset (tick **381 843.7**, **44 134** events)
+and moving with nobody acting (tick **381 855.7**, **44 138** events, `stalled: false`). Evidence and audits:
+[`MEASURE.md`](../MEASURE.md) §"Session 157".
 
 **Session 156 gave a body something to keep, and the air a way to take it back (2026-12-16, issue #11)** —
 the measured defect first: on the baseline tree the band's **reserve stands at its capacity from about the

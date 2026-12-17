@@ -9013,3 +9013,12 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `scan` and `decide`). The skill law: **created**. `measure-skill.ts` and `measure-skill.yml`: **created**.
   `measure-demography.ts`: **extended** with the control arm (nothing removed). No code path was found wrong and
   kept; no known bug was postponed.
+- **Deployed.** CI run `50043463509` on the documentation commit `ae115a1` was green (eight jobs: typecheck,
+  secrecy, four shards, build, images), so `scripts/deploy.sh` pulled `:latest` = `ae115a129067` (`amd64`) for
+  both images, carried the compose and restarted the unit; the running revision is `ae115a129067`, `/api/health`
+  ok. The world came back from its shutdown save without a reset (tick **381 843.7**, **44 134** events) and,
+  left alone, advanced tick **381 843.7 → 381 855.7** and the chronicle **44 134 → 44 138** with
+  `stall.stalled: false`, `unmovedSeconds: 0` — the skill law is in the shipped image and the idle world keeps
+  producing its own events. Bodies written before the field existed come back with `skills: []` (`normalizeBody`),
+  so the deploy needed no migration and no reset. This final documentation commit changes no runtime file; no
+  rebuild or restart is needed for it.
