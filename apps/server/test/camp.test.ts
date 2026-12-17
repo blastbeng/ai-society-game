@@ -162,14 +162,34 @@ describe('a spent ground moves the band, and the band moves together', () => {
  * instead of walking half the world's people onto the last open camp.
  */
 describe('a place that fails only some of its mouths leaves the rest on the old ground', () => {
-  /** Force a hunger strain: half the adults empty, the ground still fresh. */
+  /**
+   * Force a hunger strain: a share of the grown holders empty, the rest fed,
+   * the ground still fresh.
+   *
+   * The hungry are emptied of what they keep (`storeKcal`, `handKcal`): a body
+   * that still holds a meal eats it out of the bundle before the hour is
+   * regarded, and then the place has nothing to read. The count is read off the
+   * living mouths so the share `noteStrain` sees is over `CAMP.HUNGRY_SHARE`,
+   * and one grown holder at least stays fed so the old ground keeps somebody.
+   */
   function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number } {
     const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     const tick = rt.sim.lastBodyTick;
     const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
     const adults = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
-    const hungry = Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(holders.length * 0.5));
-    for (let i = 0; i < adults.length; i += 1) adults[i]!.energyKcal = i < hungry ? 0 : 2_000;
+    const hungry = Math.min(
+      adults.length - 1,
+      Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(holders.length * CAMP.HUNGRY_SHARE)),
+    );
+    for (let i = 0; i < adults.length; i += 1) {
+      const adult = adults[i]!;
+      adult.energyKcal = i < hungry ? 0 : 2_000;
+      // A kept meal is not a strain: empty every bundle so the hunger the place
+      // reads is the one its ground has to answer, not a pantry.
+      adult.storeKcal = 0;
+      adult.handKcal = 0;
+      adult.handFor = null;
+    }
     // Let the place believe it has gone hungry long enough to act on the minute,
     // and forget any errand it already sent: the strain is real and its patience
     // is spent, which is what a season of thin ground looks like to the record.
@@ -184,26 +204,34 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     stepDay(rt, 0);
     const { camp, holders } = starveHalf(rt);
     expect(holders).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
+    const setup = {
+      strain: noteStrain(rt.bodyWorld, camp!, rt.sim.bodies, rt.sim.lastBodyTick),
+      next: nextPlace(rt.bodyWorld, camp!),
+    };
 
     let taken: SimEvent | undefined;
     const campLog: unknown[] = [];
+    const days: unknown[] = [];
     for (let day = 1; day <= 8 && !taken; day += 1) {
       for (const event of stepDay(rt, day)) {
         if (event.kind === 'camp') campLog.push({ day, ...(event.data as object) });
         if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
       }
+      days.push(camp ? { day, strainedSince: camp.strainedSince, sentAt: camp.sentAt, regardedAt: camp.regardedAt, until: camp.until } : null);
     }
     const diagnose = (): string => {
       const here = currentCamp(rt.sim.camps, rt.sim.bodies);
       const live = rt.sim.bodies.filter((b) => !b.cause);
       return JSON.stringify({
         campLog: campLog.slice(-12),
+        setup,
+        days,
         tick: rt.sim.lastBodyTick,
         camp: here ? { x: here.x, y: here.y, strainedSince: here.strainedSince, sentAt: here.sentAt, regardedAt: here.regardedAt, until: here.until } : null,
         strain: here ? noteStrain(rt.bodyWorld, here, rt.sim.bodies, rt.sim.lastBodyTick) : null,
         next: here ? nextPlace(rt.bodyWorld, here) : null,
-        holders: live.filter((b) => b.campId === camp.id).length,
-        adults: live.filter((b) => b.campId === camp.id && ageYearsAt(b, rt.sim.lastBodyTick) >= BODY.ADULT_AGE_YEARS).length,
+        holders: live.filter((b) => b.campId === camp!.id).length,
+        adults: live.filter((b) => b.campId === camp!.id && ageYearsAt(b, rt.sim.lastBodyTick) >= BODY.ADULT_AGE_YEARS).length,
         founding: live.filter((b) => b.founding).map((b) => b.id),
         intents: live.filter((b) => b.intent).map((b) => [b.id, b.intent!.action]),
       });
