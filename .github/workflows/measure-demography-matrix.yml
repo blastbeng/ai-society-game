@@ -1,0 +1,98 @@
+name: Measure demography matrix
+
+# The growth question of unit 5 (project_vision.md, §"The real-world programme",
+# issue #17): does any mechanism the band has raise its population above its own
+# control, at 1 000 simulated days, on more than one seed?  The answer is a
+# measurement, not a test — the gateway is off, the world is stepped exactly as
+# the server steps it, and the harness prints the curve, the births and the
+# deaths by cause.  It does not run on a push; it is dispatched by hand, on CI
+# (never on a project host), one runner per arm and seed.
+#
+#   gh workflow run measure-demography-matrix.yml -f days=1000 -f sample=100
+#
+# The arms are the 2×2×2 of the three mechanisms that can plausibly change the
+# curve without a fertility dial:
+#   mind  — the world's own questions (ask) or empty hands (quiet)
+#   store — a body keeps what its meal could not use (keep) or the surplus is
+#           destroyed (control)
+#   skill — practice pays for the yield of gathering (keep) or the yield is a
+#           novice's (control)
+# and the same three seeds as `measure-demography.yml` (1234, 7, 20260101) so
+# every arm is read on three different grounds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days per seed'
+        required: true
+        default: '1000'
+      sample:
+        description: 'Days between two samples of the band'
+        required: true
+        default: '100'
+      step:
+        description: 'Simulated minutes per step'
+        required: true
+        default: '4'
+
+permissions:
+  contents: read
+
+jobs:
+  demography:
+    name: demography (${{ matrix.arm }}, seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1234, 7, 20260101]
+        arm:
+          - ask-keep-keep
+          - ask-keep-control
+          - ask-control-keep
+          - ask-control-control
+          - quiet-keep-keep
+          - quiet-keep-control
+          - quiet-control-keep
+          - quiet-control-control
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The script writes no file of its own: the log is the artifact, and the
+      # checkout must be as clean after the run as before it.
+      - name: measure
+        run: |
+          set -euo pipefail
+          IFS=- read -r mind store skill <<< "${{ matrix.arm }}"
+          args=(--days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" --sample "${{ inputs.sample }}" --step "${{ inputs.step }}")
+          # `mind=quiet` withholds the world's own questions — the control a
+          # session reads a capacity claim against.
+          if [ "$mind" = "quiet" ]; then args+=(--quiet); fi
+          # `store=control` sets `STORE.MAX_KCAL` to zero, so the surplus of
+          # every meal is destroyed as it was before session 156.
+          if [ "$store" = "control" ]; then args+=(--no-store); fi
+          # `skill=control` sets `SKILL.YIELD_GAIN` to zero, so the practice
+          # still records but pays nothing for the yield.
+          if [ "$skill" = "control" ]; then args+=(--no-skill); fi
+          npx tsx scripts/measure-demography.ts "${args[@]}" \
+            | tee "demography-matrix-${{ matrix.arm }}-${{ matrix.seed }}.log"
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demography-matrix-${{ matrix.arm }}-seed-${{ matrix.seed }}
+          path: demography-matrix-${{ matrix.arm }}-${{ matrix.seed }}.log
+          retention-days: 30
