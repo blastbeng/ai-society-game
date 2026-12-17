@@ -186,12 +186,14 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     expect(holders).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
 
     let taken: SimEvent | undefined;
+    const campLog: unknown[] = [];
     for (let day = 1; day <= 8 && !taken; day += 1) {
       for (const event of stepDay(rt, day)) {
+        if (event.kind === 'camp') campLog.push({ day, ...(event.data as object) });
         if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
       }
     }
-    expect(taken).toBeDefined();
+    expect(taken, JSON.stringify(campLog.slice(-12))).toBeDefined();
     const data = taken!.data as {
       split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string;
     };

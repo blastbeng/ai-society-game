@@ -171,7 +171,9 @@ describe('a body keeps its own policy checkpoint on the shared network', () => {
     const weights = newPolicy(7);
     const probe = new Array(features().length).fill(0);
     expect(decisionHealthy(weights, probe)).toBe(true);
-    weights.w1[0] = Number.NaN;
+    // A NaN that reaches the logits (the hidden ReLU already turns a NaN
+    // upstream of it into a zero): the decision is not a decision any more.
+    weights.w2[0] = Number.NaN;
     expect(decisionHealthy(weights, probe)).toBe(false);
   });
 

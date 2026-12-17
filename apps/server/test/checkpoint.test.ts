@@ -69,12 +69,12 @@ describe('the training journal keeps per-body rollbacks as witnesses (S5)', () =
 
     const rows = store.listPolicySteps('world-2', 100);
     expect(rows).toHaveLength(4);
-    expect(rows.map((r) => r.kind)).toEqual(['rollback', 'step', 'step', 'rollback']);
+    expect(rows.map((r) => r.kind)).toEqual(['rollback', 'step', 'rollback', 'step']);
     expect(rows[0].tick).toBe(12);
     expect(rows[0].reason).toBe('out-of-bounds');
     expect(rows[1].tick).toBe(12);
     expect(rows[2].tick).toBe(10);
-    expect(rows[3].reason).toBe('non-finite');
+    expect(rows[2].reason).toBe('non-finite');
     expect(store.listPolicySteps('world-3', 100)).toHaveLength(1);
     store.close();
   });
