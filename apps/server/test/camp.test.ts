@@ -182,7 +182,7 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
   it('splits on a hunger strain, keeps the old ground open, and reloads both places', () => {
     const rt = createRuntime(row(1234));
     stepDay(rt, 0);
-    const { holders } = starveHalf(rt);
+    const { camp, holders } = starveHalf(rt);
     expect(holders).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
 
     let taken: SimEvent | undefined;
