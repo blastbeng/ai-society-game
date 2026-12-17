@@ -581,26 +581,52 @@ function CodexDrawer({
         ) : (
           <>
             <ul className="word-list">
-              {[...places].reverse().map((place) => (
-                <li className="word" key={place.id}>
-                  {/* A place has no name yet, so the row says the only thing that
-                      is true of it: where it is. The coordinates are the world's
-                      own, not a label invented to fill the list. */}
-                  <button
-                    className="link-btn word-name"
-                    onClick={() => onLocate({ x: place.x, y: place.y })}
-                    title={`${t.aHoldGround} — ${t.centre}`}
-                  >
-                    {place.x}, {place.y}
-                  </button>
-                  <span className="word-kind">{place.untilYear === null ? t.held : t.leftBehind}</span>
-                  <span className="word-holders">
-                    {place.untilYear === null
-                      ? t.sinceWhen.replace('{y}', String(place.sinceYear)).replace('{d}', String(place.sinceDay))
-                      : t.untilWhen.replace('{y}', String(place.untilYear)).replace('{d}', String(place.untilDay ?? place.sinceDay))}
-                  </span>
-                </li>
-              ))}
+              {[...places].reverse().map((place) => {
+                // The word is the people's own if they made one; until then the
+                // row says the only other true thing of it: where it is.
+                const label = place.name?.word?.trim() ? place.name.word : `${place.x}, ${place.y}`;
+                const settlement = place.settlement ?? null;
+                const footprint = settlement?.footprint ?? [];
+                let extent: string | null = null;
+                if (footprint.length > 0) {
+                  let lo = footprint[0].level;
+                  let hi = footprint[0].level;
+                  for (const tile of footprint) {
+                    if (tile.level < lo) lo = tile.level;
+                    if (tile.level > hi) hi = tile.level;
+                  }
+                  extent = (lo === hi ? t.placeFootprintOne : t.placeFootprint)
+                    .replace('{n}', String(footprint.length))
+                    .replace('{lo}', String(lo))
+                    .replace('{hi}', String(hi));
+                }
+                const why = settlement
+                  ? (settlement.because === 'born' ? t.placeWhyBorn
+                    : settlement.because === 'whole' ? t.placeWhyWhole
+                      : settlement.because === 'hunger' ? t.placeWhyHunger
+                        : settlement.because === 'spent' ? t.placeWhySpent
+                          : settlement.because === 'small' ? t.placeWhySmall
+                            : null)
+                  : null;
+                const dates = place.untilYear === null
+                  ? t.sinceWhen.replace('{y}', String(place.sinceYear)).replace('{d}', String(place.sinceDay))
+                  : t.untilWhen.replace('{y}', String(place.untilYear)).replace('{d}', String(place.untilDay ?? place.sinceDay));
+                return (
+                  <li className="word" key={place.id}>
+                    <button
+                      className="link-btn word-name"
+                      onClick={() => onLocate({ x: place.x, y: place.y })}
+                      title={`${t.aHoldGround} — ${t.centre}`}
+                    >
+                      {label}
+                    </button>
+                    <span className="word-kind">{place.untilYear === null ? t.held : t.leftBehind}</span>
+                    <span className="word-holders">
+                      {[dates, extent, why].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
             <p className="sheet-hint">{t.placesHint}</p>
           </>

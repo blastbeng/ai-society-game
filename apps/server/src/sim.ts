@@ -10,8 +10,9 @@ import {
   type SpawnPoint, type Structure, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
+ closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
  ageYearsAt, energyFraction,
- type Camp,
+ type Camp, type PlaceName, type Settlement,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
@@ -77,6 +78,19 @@ export interface SimState {
    * invent. It is the ground a group of people keeps its life on.
    */
   camps: Camp[];
+  /**
+   * The settlements: places that were founded with a measured site, a footprint
+   * on the ground with its elevation levels, and the cause the world recorded
+   * (S6, issue #10).
+   *
+   * One record per founded camp, in the order they were founded. Deliberately no
+   * name, no type and no cost: the name is a word in the lexicons of the bodies
+   * who say it (`settlementSignature` / `placeWord`), the kind is whatever the
+   * world invents, and the founding is an event in the chronicle. State because
+   * a snapshot keeps it and the digest covers it; a reload restores every body
+   * to the ground its own record names.
+   */
+  settlements: Settlement[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -275,6 +289,10 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
   // than the one they call home.
   const camp = foundedCamp(spawn.x, spawn.y, tick);
   rehome(bodies, camp);
+  // The place the band is born on is already a settlement: the ground was
+  // measured and its footprint recorded, and the reason is that they were born
+  // there. No name and no kind — those are the world's to invent.
+  const settlement = settleAt(bodyWorld, camp, tick, { by: null, because: 'born', fromId: null });
   return {
     prevCategory: weatherCategory(w),
     prevTemp: w.temperature,
@@ -285,6 +303,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastEventAt: {},
     bodies,
     camps: [camp],
+    settlements: [settlement],
     lastBodyTick: tick,
     bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
@@ -374,6 +393,14 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         camps = [foundedCamp(home ? home.homeX : spawn.x, home ? home.homeY : spawn.y, row.tick)];
       }
       /**
+       * The settlements of the places that were founded under this record. A
+       * snapshot written before a place kept its site and footprint holds none:
+       * the past is not invented, and the next founding records its own.
+       */
+      const settlements = Array.isArray(parsed.settlements)
+        ? (parsed.settlements.map((s) => normalizeSettlement(s)).filter((s): s is Settlement => s != null))
+        : [];
+      /**
        * Every body keeps the ground its own place names — the place it holds,
        * not "the" place: since a world can hold more than one (session 119), a
        * boot that rehomed everybody onto the last open camp would walk half a
@@ -400,6 +427,7 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         // seed: the same people, at the same places, as any other run of it.
         bodies,
         camps,
+        settlements,
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
         // A snapshot written before people spoke to each other is a band in the
@@ -1264,6 +1292,7 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     // Nobody holds the ground any more: the place is left, and it is history.
     camp.until = tick;
     camp.strainedSince = null;
+    closeSettlement(rt.sim.settlements, camp.id, tick);
     out.push({
       kind: 'camp',
       severity: 0.4,
@@ -1367,6 +1396,24 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     camp = foundCamp(rt.sim.camps, from, x, y, tick);
   }
   rehome(came.goers, camp);
+  // The place is founded as a settlement on the same minute: its site is read
+  // on the ground (what was measured before the band walked) and its footprint
+  // is the dry walkable ground it occupies, tile by tile with its level. The
+  // old ground closes with its own record when the place moved whole; when the
+  // band split, the old ground stays open for those it still feeds.
+  const settlement = settleAt(rt.bodyWorld, camp, tick, {
+    by: event.bodyId ?? null,
+    because: came.because,
+    fromId: from ? from.id : null,
+  });
+  rt.sim.settlements.push(settlement);
+  if (!came.split && from) closeSettlement(rt.sim.settlements, from.id, tick);
+  let lowLevel = 0;
+  let highLevel = 0;
+  if (settlement.footprint.length) {
+    lowLevel = Math.min(...settlement.footprint.map((t) => t.level));
+    highLevel = Math.max(...settlement.footprint.map((t) => t.level));
+  }
   out.push({
     kind: 'camp',
     severity: 0.6,
@@ -1383,6 +1430,10 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
       split: came.split,
       because: came.because,
       by: event.bodyId ?? null,
+      tick: Math.round(tick),
+      settlementId: settlement.id,
+      site: settlement.site,
+      footprint: { tiles: settlement.footprint.length, lowLevel, highLevel },
       clock: worldTime(tick),
     },
   });
@@ -1509,8 +1560,14 @@ export function bodiesView(rt: WorldRuntime): BodyView[] {
  * (`worldTime`), not a day count the browser could invent; the map and the
  * chronicle then show a place with the same date as the sky does.
  */
-export function placeView(camp: Camp | null): (Camp & {
+export function placeView(
+  camp: Camp | null,
+  settlement: Settlement | null = null,
+  name: PlaceName | null = null,
+): (Camp & {
   sinceYear: number; sinceDay: number; untilYear: number | null; untilDay: number | null;
+  settlement: Settlement | null;
+  name: PlaceName | null;
 }) | null {
   if (!camp) return null;
   const since = worldTime(camp.since);
@@ -1521,7 +1578,19 @@ export function placeView(camp: Camp | null): (Camp & {
     sinceDay: since.dayOfYear,
     untilYear: until ? until.year : null,
     untilDay: until ? until.dayOfYear : null,
+    settlement,
+    name,
   };
+}
+
+/** The settlement record of a camp, read straight off the runtime's state. */
+export function placeSettlementOf(rt: WorldRuntime, campId: string): Settlement | null {
+  return settlementOf(rt.sim.settlements, campId);
+}
+
+/** The word the world has given a place, read off the lexicons of its people. */
+export function placeNameOf(rt: WorldRuntime, campId: string): PlaceName | null {
+  return placeWord(rt.sim.bodies, campId);
 }
 
 /**

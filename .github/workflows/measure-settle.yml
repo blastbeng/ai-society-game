@@ -1,0 +1,57 @@
+name: Measure settlement
+
+# The measurement of issue #10 (S6): a place becomes a settlement — founded by a
+# body with a measured reason, with a footprint of tiles at their elevation
+# levels, named in the band's own word — and the world keeps it across a split
+# and across a reload. The world runs with the gateway off on CI (never on a
+# project host), one runner per seed, and the output is kept as an artifact
+# beside the job log.
+#
+#   gh workflow run measure-settle.yml -f days=600
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days the band lives'
+        required: true
+        default: '600'
+
+permissions:
+  contents: read
+
+jobs:
+  settle:
+    name: measure settlement (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1234, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: measure
+        run: |
+          set -euo pipefail
+          npx tsx scripts/measure-settle.ts --days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" \
+            | tee "settle-${{ matrix.seed }}.log"
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: settlement-${{ matrix.seed }}
+          path: settle-${{ matrix.seed }}.log
+          retention-days: 30

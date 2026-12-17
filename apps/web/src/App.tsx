@@ -546,6 +546,12 @@ export default function App() {
     engineRef.current?.setOrders(orders);
   }, [orders]);
 
+  // The ground each living settlement stands on (S6) is drawn where the state
+  // says it is: the footprint of the place, at its own elevation, on the map.
+  useEffect(() => {
+    engineRef.current?.setPlaces(places);
+  }, [places]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).

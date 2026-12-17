@@ -65,14 +65,35 @@ describe('a world nobody has touched is already somebody\'s place', () => {
     }
     // The place is older than nothing: it is the minute the band was born.
     expect(camp.since).toBeLessThanOrEqual(rt.sim.lastBodyTick);
+    // The place is already a settlement: its site read on the ground, its
+    // footprint with the level of every tile, and the cause is the birth of the
+    // band. No name and no type in the engine.
+    const settlement = rt.sim.settlements[0]!;
+    expect(rt.sim.settlements).toHaveLength(1);
+    expect(settlement.id).toBe(camp.id);
+    expect(settlement.campId).toBe(camp.id);
+    expect(settlement.until).toBeNull();
+    expect(settlement.because).toBe('born');
+    expect(settlement.by).toBeNull();
+    expect(settlement.fromId).toBeNull();
+    expect(settlement.site.water).toBe(true);
+    expect(settlement.footprint.length).toBeGreaterThan(0);
+    for (const tile of settlement.footprint) {
+      expect(tile.level).toBe(rt.bodyWorld.tile(tile.x, tile.y).level);
+    }
   });
 
   it('dates the place on the world calendar, not on a counter', () => {
     const rt = createRuntime(row(1234));
-    const view = placeView(currentCamp(rt.sim.camps, rt.sim.bodies)!)!;
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const view = placeView(camp, rt.sim.settlements[0]!, null)!;
     expect(Number.isFinite(view.sinceYear)).toBe(true);
     expect(view.sinceDay).toBeGreaterThanOrEqual(1);
     expect(view.untilYear).toBeNull();
+    // The view carries the settlement record and the word the world has given
+    // the place (none yet: nobody has named it).
+    expect(view.settlement).toEqual(rt.sim.settlements[0]);
+    expect(view.name).toBeNull();
   });
 });
 
@@ -87,6 +108,7 @@ describe('a place survives the save', () => {
     const after = currentCamp(restored.sim.camps, restored.sim.bodies)!;
     expect(after).toEqual(before);
     expect(restored.sim.camps).toEqual(rt.sim.camps);
+    expect(restored.sim.settlements).toEqual(rt.sim.settlements);
     expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
   });
 });
@@ -147,6 +169,34 @@ describe('a spent ground moves the band, and the band moves together', () => {
     expect(data.from).toEqual({ x: camp.x, y: camp.y });
     expect(rt.sim.bodies.some((b) => b.id === data.by)).toBe(true);
     expect(rt.sim.bodies.find((b) => b.id === data.by)!.cause).toBeNull();
+
+    // The new ground is a settlement of its own: the old record closed when the
+    // place moved whole, and the new one carries the mover, the cause and the
+    // footprint on the ground with its levels.
+    expect(rt.sim.settlements).toHaveLength(2);
+    const oldSettlement = rt.sim.settlements.find((s) => s.campId === left.id)!;
+    const newSettlement = rt.sim.settlements.find((s) => s.campId === next.id)!;
+    expect(oldSettlement.until).not.toBeNull();
+    expect(newSettlement.until).toBeNull();
+    expect(newSettlement.id).toBe(next.id);
+    expect(newSettlement.by).toBe(data.by);
+    expect(newSettlement.fromId).toBe(left.id);
+    expect(['spent', 'whole', 'small']).toContain(newSettlement.because);
+    expect(newSettlement.site.water).toBe(true);
+    expect(newSettlement.footprint.length).toBeGreaterThan(0);
+    for (const tile of newSettlement.footprint) {
+      expect(tile.level).toBe(rt.bodyWorld.tile(tile.x, tile.y).level);
+    }
+    const founding = taken!.data as {
+      settlementId?: string; tick?: number;
+      footprint?: { tiles: number; lowLevel: number; highLevel: number };
+    };
+    expect(founding.settlementId).toBe(next.id);
+    expect(founding.tick).toBeLessThanOrEqual(rt.sim.lastBodyTick);
+    expect(founding.footprint?.tiles).toBe(newSettlement.footprint.length);
+    const levels = newSettlement.footprint.map((t) => t.level);
+    expect(founding.footprint?.lowLevel).toBe(Math.min(...levels));
+    expect(founding.footprint?.highLevel).toBe(Math.max(...levels));
   });
 });
 
@@ -246,7 +296,7 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     };
     expect(taken, taken ? '' : diagnose()).toBeDefined();
     const data = taken!.data as {
-      split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string;
+      split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string; by?: string;
     };
     expect(data.split).toBe(true);
     expect(data.because).toBe('hunger');
@@ -269,10 +319,29 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     for (const body of movers) { expect(body.homeX).toBe(into.x); expect(body.homeY).toBe(into.y); }
     for (const body of stayers) { expect(body.homeX).toBe(from.x); expect(body.homeY).toBe(from.y); }
 
+    // Both open places have their own settlement: the movers' one carries the
+    // cause and the footprint, the old one stays open for those it feeds.
+    expect(rt.sim.settlements).toHaveLength(2);
+    const fromSettlement = rt.sim.settlements.find((s) => s.campId === from.id)!;
+    const intoSettlement = rt.sim.settlements.find((s) => s.campId === into.id)!;
+    expect(fromSettlement.until).toBeNull();
+    expect(intoSettlement.until).toBeNull();
+    expect(intoSettlement.id).toBe(into.id);
+    expect(intoSettlement.by).toBe(data.by);
+    expect(intoSettlement.because).toBe('hunger');
+    expect(intoSettlement.fromId).toBe(from.id);
+    for (const s of [fromSettlement, intoSettlement]) {
+      expect(s.footprint.length).toBeGreaterThan(0);
+      for (const tile of s.footprint) {
+        expect(tile.level).toBe(rt.bodyWorld.tile(tile.x, tile.y).level);
+      }
+    }
+
     // The reload is the reason the boot changed: both places come back, and each
     // body keeps the ground its own place names — no collapsing onto one camp.
     const restored = createRuntime(prepareSave(rt));
     expect(openCamps(restored.sim.camps)).toHaveLength(2);
+    expect(restored.sim.settlements).toEqual(rt.sim.settlements);
     for (const body of restored.sim.bodies.filter((b) => !b.cause)) {
       const before = rt.sim.bodies.find((b) => b.id === body.id)!;
       expect(body.campId).toBe(before.campId);

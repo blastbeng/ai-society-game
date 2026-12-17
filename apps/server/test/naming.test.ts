@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAMING, interpretClaim, nameText, ruleSignature, type Technique } from '@ais/world';
+import { NAMING, interpretClaim, nameText, ruleSignature, settlementSignature, type Technique } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, prepareSave, type SimEvent, type WorldRuntime } from '../src/sim';
@@ -191,6 +191,83 @@ describe('the band names what it has worked out', () => {
 });
 
 /**
+ * A place's name is a word too (S6, issue #10): the band holding a settlement
+ * names the ground, one of them says it and the others hear it. The signature
+ * is the place's own identity, never a label supplied by the engine, and with
+ * no mind answering the reflex gives a sound of the band's own.
+ */
+describe('the band names the ground it holds', () => {
+  it('gives the settlement a word a mind invents, and the holders hear it', async () => {
+    const rt = runtime();
+    const camp = rt.sim.camps[0];
+    const signature = settlementSignature(camp.id);
+    const events: SimEvent[] = [];
+    const deliberator = new Deliberator({ ...GATE_OFF,
+      client: client(() => ({ content: JSON.stringify({ word: 'Karu', kind: 'Pek', because: 'water in reach' }) })),
+      emit: (e) => events.push(e),
+    });
+
+    await deliberator.maybeNamePlace(rt);
+
+    const speaker = rt.sim.bodies.find((b) => b.lexicon.some((l) => l.signature === signature));
+    expect(speaker).toBeDefined();
+    const lexeme = speaker!.lexicon.find((l) => l.signature === signature)!;
+    expect(lexeme.word).toBe('Karu');
+    expect(lexeme.origin.via).toBe('model');
+    expect(lexeme.origin.place).toEqual({ x: camp.x, y: camp.y });
+    // The word is a group act: other holders standing in earshot have it too.
+    const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && b.lexicon.some((l) => l.signature === signature));
+    expect(holders.length).toBeGreaterThan(0);
+    const named = events.find((e) => e.kind === 'word' && e.data.scope === 'place');
+    expect(named?.data.word).toBe('Karu');
+    expect(named?.data.campId).toBe(camp.id);
+    expect(named?.data.signature).toBe(signature);
+    expect(named?.data.place).toEqual({ x: camp.x, y: camp.y });
+    expect(named?.data.holders).toBeGreaterThan(0);
+    const journal = rt.sim.journal.at(-1)!;
+    expect(journal.kind).toBe('name');
+    expect(journal.via).toBe('network');
+    expect(journal.accepted).toBe(true);
+    expect(journal.input.scope).toBe('place');
+    expect(journal.input.signature).toBe(signature);
+    expect(journal.input.campId).toBe(camp.id);
+    const status = deliberator.status(0);
+    expect(status.namedPlaces).toBe(1);
+  });
+
+  it('falls back to a word of the world when no mind answers, marked as a reflex', async () => {
+    const rt = runtime();
+    const camp = rt.sim.camps[0];
+    const signature = settlementSignature(camp.id);
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null });
+
+    await deliberator.maybeNamePlace(rt);
+
+    const speaker = rt.sim.bodies.find((b) => b.lexicon.some((l) => l.signature === signature));
+    expect(speaker).toBeDefined();
+    const lexeme = speaker!.lexicon.find((l) => l.signature === signature)!;
+    expect(lexeme.origin.via).toBe('outcome');
+    expect(lexeme.word.length).toBeGreaterThan(1);
+    const journal = rt.sim.journal.at(-1)!;
+    expect(journal.via).toBe('outcome');
+    expect(journal.accepted).toBe(false);
+    expect(deliberator.status(0).refusedPlaces).toBeGreaterThan(0);
+  });
+
+  it('does not name a place the band has left behind', async () => {
+    const rt = runtime();
+    const camp = rt.sim.camps[0];
+    camp.until = 10;
+    const settlement = rt.sim.settlements.find((s) => s.campId === camp.id)!;
+    settlement.until = 10;
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: '{}' })) });
+
+    expect(deliberator.maybeNamePlace(rt)).toBeNull();
+    expect(rt.sim.bodies.every((b) => b.lexicon.length === 0)).toBe(true);
+  });
+});
+
+/**
  * The room a naming answer is given.
  *
  * Measured on the deployed world: the chain was answering, the will was being
@@ -245,6 +322,17 @@ describe('a naming question asks for room to answer', () => {
     const deliberator = new Deliberator({ ...GATE_OFF, client: recorder.client });
 
     await deliberator.maybeNameConcept(rt);
+
+    expect(recorder.bodies.length).toBeGreaterThan(0);
+    expect(recorder.bodies[0].max_tokens).toBe(NAMING.ANSWER_TOKENS);
+  });
+
+  it('asks for the same room for the word of a place', async () => {
+    const rt = runtime();
+    const recorder = asked();
+    const deliberator = new Deliberator({ ...GATE_OFF, client: recorder.client });
+
+    await deliberator.maybeNamePlace(rt);
 
     expect(recorder.bodies.length).toBeGreaterThan(0);
     expect(recorder.bodies[0].max_tokens).toBe(NAMING.ANSWER_TOKENS);

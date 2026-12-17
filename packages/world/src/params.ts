@@ -2400,6 +2400,44 @@ export const CAMP = {
 } as const;
 
 /**
+ * The settlement: what a held place took of the country when it was founded
+ * (S6, issue #10).
+ *
+ * A camp is geography plus people; a settlement adds the **measured site** the
+ * founders read before they walked there and the **footprint** of ground the
+ * place actually occupies, tile by tile, with its elevation level. Nothing here
+ * is a preference table and nothing here names a kind of dwelling: the site is
+ * the same quantities weather, hydrology and flora already compute (food,
+ * walkable ground, fuel, shelter, picked share, water, a ford, the wind), read
+ * on a disc around the candidate point; the footprint is the dry walkable tiles
+ * within reach of the centre, each carrying the level the terrain gives it.
+ *
+ * The numbers are geometry (how wide a survey and a footprint are), never a
+ * judgement of what a good place is: the recording says what was measured and
+ * the chronicle says why the band went.
+ */
+export const SETTLE = {
+  /**
+   * Radius of the disc a site is surveyed on, in tiles: the ground a band can
+   * know without walking further than it walks in a day.
+   */
+  SITE_RADIUS_TILES: 12,
+  /**
+   * Tiles between two survey samples. Smaller than the camp's sampling step
+   * because the survey is what the founding records, and a coarse step would
+   * miss a river or a grove that sits between samples.
+   */
+  SITE_STEP_TILES: 4,
+  /**
+   * Radius of the ground the settlement occupies, in tiles: the footprint's
+   * tiles are those the place can actually stand on (dry and walkable), each
+   * with its own elevation level, so the isometric map can draw the settlement
+   * on the terrain it sits on.
+   */
+  FOOTPRINT_RADIUS_TILES: 6,
+} as const;
+
+/**
  * Naming: how a world gets the sounds its people call each other and its ideas.
  *
  * Nothing here is a language and nothing here is a name. These are the bounds of
@@ -2418,6 +2456,12 @@ export const NAMING = {
   CADENCE_MINUTES: 20,
   /** How often the world asks for a word for an idea nobody has named yet. */
   CONCEPT_CADENCE_MINUTES: 45,
+  /**
+   * How often the world asks for a word for a settlement nobody has named yet.
+   * Slower than an idea: a place keeps its name for as long as it is held, so
+   * the world can take its time over it.
+   */
+  SETTLEMENT_CADENCE_MINUTES: 90,
   /**
    * How many people are described in one naming question. A context budget of a
    * single request, never a limit on who can be named: the next cadence names

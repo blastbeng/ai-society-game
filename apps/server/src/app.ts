@@ -28,7 +28,7 @@ import {
 } from './auth';
 import {
   applySavedWorld, bodiesView, createRuntime, detectEvent, digestOf, freshSimState, hotState, journalTotal,
-  liveJournalHash, maxLiveSpeed, nextSaveIntervalMs, placeView, policySummary, publicWorld, resetJournal, spawnFor,
+  liveJournalHash, maxLiveSpeed, nextSaveIntervalMs, placeNameOf, placeSettlementOf, placeView, policySummary, publicWorld, resetJournal, spawnFor,
   stateDigest, stepRuntime, type SimEvent,
   type SimState, type WorldRuntime,
 } from './sim';
@@ -1064,6 +1064,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const sun = sunEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
     const moon = moonEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
     const count = store.countEvents(rt.row.id);
+    const current = currentCamp(rt.sim.camps, rt.sim.bodies);
     return {
       world: publicWorld(rt.row, rt.spawn, rt.sim),
       weather,
@@ -1122,11 +1123,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // left (S6): the ground a group keeps its life on, each with the world's
       // own dates. Since session 119 a world can hold more than one at once, so
       // `place` is the held one with the most living people under it — a fact
-      // derived from the bodies, never a stored "capital". This is a record of
-      // geography and people, never a settlement with a name written in the
-      // code — the Codex shows what the world has, and nothing else.
-      place: placeView(currentCamp(rt.sim.camps, rt.sim.bodies)),
-      places: rt.sim.camps.map(placeView),
+      // derived from the bodies, never a stored "capital". Each place also
+      // carries its settlement record (the measured site and the footprint on
+      // the ground, when it was founded under this record) and the word the
+      // world has given it, read off the lexicons of its people — never a
+      // settlement name written in the code. The Codex shows what the world
+      // has, and nothing else.
+      place: placeView(
+        current,
+        current ? placeSettlementOf(rt, current.id) : null,
+        current ? placeNameOf(rt, current.id) : null,
+      ),
+      places: rt.sim.camps.map((camp) => placeView(
+        camp,
+        placeSettlementOf(rt, camp.id),
+        placeNameOf(rt, camp.id),
+      )),
       // What the band has learned from living (S5): the state of the shared
       // policy and, per body, whether its own outcomes prove it has changed.
       // The journal rows are the witness of the last steps, not a copy of them.

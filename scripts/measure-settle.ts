@@ -1,0 +1,189 @@
+// Does a place become a settlement, and does the world keep it? — measured, not
+// asserted (session 161, issue #10).
+//
+//   npx tsx scripts/measure-settle.ts --days 600 --seeds 1234,7
+//
+// The band is stepped exactly as the server steps it, the gateway is off (no
+// client is passed), and nothing here is authored: every founding is a `camp`
+// event with `phase: 'taken'` carrying the author, the place, the tick and the
+// reason, and every settlement is the record the world itself made. The script
+// logs each founding, the open settlements at each sample with their footprint
+// size and elevation range (checked against the terrain function), the words
+// the band gives its ground, and finally reloads the world from its own
+// snapshot and compares the hot state and the digest.
+//
+// It writes no file and changes no state outside its own process.
+
+import { WORLD } from '@ais/world';
+import { Deliberator } from '../apps/server/src/deliberate';
+import {
+  createRuntime, hotState, placeNameOf, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
+} from '../apps/server/src/sim';
+
+const arg = (name: string, fallback: string): string => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+};
+
+const DAYS = Number(arg('days', '600'));
+const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+const STEP_MINUTES = Number(arg('step', '4'));
+const SAMPLE_DAYS = Number(arg('sample', '50'));
+
+interface Run {
+  foundings: number;
+  splits: number;
+  maxOpen: number;
+  twoAtOnce: number;
+  firstTwoAtDay: number | null;
+  terrainMismatch: number;
+  reloadMismatch: number;
+  digestMismatch: number;
+  namedPlaces: number;
+  unnamedOpen: number;
+}
+
+async function run(seed: number): Promise<Run> {
+  const rt: WorldRuntime = createRuntime({
+    id: `settle-${seed}`, name: `settle-${seed}`, seed, owner_id: 'measure',
+    tick: 0, speed: 1, paused: 0, sim_state: '{}', created_at: 0, updated_at: 0,
+  });
+  const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+  const count: Run = {
+    foundings: 0, splits: 0, maxOpen: 0, twoAtOnce: 0, firstTwoAtDay: null,
+    terrainMismatch: 0, reloadMismatch: 0, digestMismatch: 0, namedPlaces: 0, unnamedOpen: 0,
+  };
+  const end = DAYS * WORLD.MINUTES_PER_DAY;
+  const started = Date.now();
+  for (let tick = 0; tick < end; tick += STEP_MINUTES) {
+    rt.row.tick = tick;
+    const events = stepRuntime(rt);
+    for (const e of events) {
+      if (e.kind !== 'camp') continue;
+      const d = e.data as Record<string, unknown>;
+      if (d.phase !== 'taken') continue;
+      count.foundings += 1;
+      if (d.split === true) count.splits += 1;
+      const settlement = rt.sim.settlements.find((s) => s.id === d.settlementId);
+      // The footprint the event announces is the record the state holds, and
+      // every tile's elevation level is the terrain's own.
+      let levelsMatch = true;
+      if (settlement) {
+        for (const tile of settlement.footprint) {
+          if (rt.bodyWorld.tile(tile.x, tile.y).level !== tile.level) levelsMatch = false;
+        }
+      } else {
+        levelsMatch = false;
+      }
+      if (!levelsMatch) count.terrainMismatch += 1;
+      console.log(JSON.stringify({
+        seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'taken',
+        tick: d.tick, by: d.by, because: d.because, split: d.split,
+        distance: d.distance, holders: d.holders, moved: d.moved, stayed: d.stayed,
+        settlementId: d.settlementId, footprint: d.footprint,
+        site: settlement ? {
+          water: settlement.site.water, workable: settlement.site.workable,
+          fed: settlement.site.fed, fuel: settlement.site.fuel,
+          shelter: settlement.site.shelter, ford: settlement.site.ford,
+        } : null,
+        footprintMatchesTerrain: levelsMatch,
+      }));
+    }
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    const openSettlements = rt.sim.settlements.filter((s) => s.until === null);
+    if (openSettlements.length > count.maxOpen) count.maxOpen = openSettlements.length;
+    if (openSettlements.length >= 2) {
+      count.twoAtOnce += 1;
+      const day = Math.round(tick / WORLD.MINUTES_PER_DAY);
+      if (count.firstTwoAtDay === null) count.firstTwoAtDay = day;
+    }
+    if (tick % (WORLD.MINUTES_PER_DAY * SAMPLE_DAYS) === 0) {
+      console.log(JSON.stringify({
+        seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'sample',
+        alive: living.length, settlements: rt.sim.settlements.length,
+        open: openSettlements.length,
+        places: openSettlements.map((s) => {
+          const levels = s.footprint.map((t) => t.level);
+          return {
+            id: s.id, x: s.x, y: s.y, because: s.because, by: s.by,
+            holders: living.filter((b) => b.campId === s.campId).length,
+            tiles: s.footprint.length,
+            levels: levels.length ? [Math.min(...levels), Math.max(...levels)] : [],
+            name: placeNameOf(rt, s.campId)?.word ?? null,
+          };
+        }),
+      }));
+    }
+    const pending = deliberator.maybeConvene(rt);
+    if (pending) await pending;
+    const naming = deliberator.maybeNamePlace(rt);
+    if (naming) await naming;
+    if (!living.length) {
+      console.log(JSON.stringify({ seed, extinctAtDay: Math.round(tick / WORLD.MINUTES_PER_DAY) }));
+      break;
+    }
+  }
+
+  // Reload from the world's own snapshot: every body still walks on the ground
+  // its record names, and the state comes back to the same bytes and digest.
+  const beforeState = JSON.stringify(hotState(rt.sim));
+  const beforeDigest = stateDigest(rt.row, rt.sim, 0);
+  const restored = createRuntime(prepareSave(rt));
+  for (const body of restored.sim.bodies) {
+    const camp = restored.sim.camps.find((c) => c.id === body.campId);
+    if (!camp) { count.reloadMismatch += 1; continue; }
+    if (camp.until === null) {
+      const settlement = restored.sim.settlements.find((s) => s.campId === camp.id);
+      if (!settlement || settlement.until !== null) count.reloadMismatch += 1;
+      if (settlement && (Math.round(settlement.x) !== Math.round(camp.x) || Math.round(settlement.y) !== Math.round(camp.y))) {
+        count.reloadMismatch += 1;
+      }
+    }
+  }
+  if (JSON.stringify(hotState(restored.sim)) !== beforeState) count.reloadMismatch += 1;
+  if (stateDigest(restored.row, restored.sim, 0) !== beforeDigest) count.digestMismatch += 1;
+
+  let named = 0;
+  let unnamed = 0;
+  for (const s of rt.sim.settlements.filter((x) => x.until === null)) {
+    if (placeNameOf(rt, s.campId)) named += 1;
+    else unnamed += 1;
+  }
+  count.namedPlaces = named;
+  count.unnamedOpen = unnamed;
+
+  console.log(JSON.stringify({
+    seed, days: Math.round(rt.row.tick / WORLD.MINUTES_PER_DAY),
+    alive: rt.sim.bodies.filter((b) => !b.cause).length,
+    settlements: rt.sim.settlements.length, openNow: rt.sim.settlements.filter((s) => s.until === null).length,
+    ...count,
+    sameAfterReload: count.reloadMismatch === 0 && count.digestMismatch === 0,
+    cpuSeconds: Math.round((Date.now() - started) / 1000),
+  }));
+  return count;
+}
+
+async function main(): Promise<void> {
+  const totals: Run = {
+    foundings: 0, splits: 0, maxOpen: 0, twoAtOnce: 0, firstTwoAtDay: null,
+    terrainMismatch: 0, reloadMismatch: 0, digestMismatch: 0, namedPlaces: 0, unnamedOpen: 0,
+  };
+  for (const seed of SEEDS) {
+    const r = await run(seed);
+    totals.foundings += r.foundings;
+    totals.splits += r.splits;
+    totals.maxOpen = Math.max(totals.maxOpen, r.maxOpen);
+    totals.twoAtOnce += r.twoAtOnce;
+    if (totals.firstTwoAtDay === null || (r.firstTwoAtDay !== null && r.firstTwoAtDay < totals.firstTwoAtDay)) {
+      totals.firstTwoAtDay = r.firstTwoAtDay;
+    }
+    totals.terrainMismatch += r.terrainMismatch;
+    totals.reloadMismatch += r.reloadMismatch;
+    totals.digestMismatch += r.digestMismatch;
+    totals.namedPlaces += r.namedPlaces;
+    totals.unnamedOpen += r.unnamedOpen;
+  }
+  console.log(JSON.stringify({ phase: 'totals', seeds: SEEDS, ...totals }));
+}
+
+void main();

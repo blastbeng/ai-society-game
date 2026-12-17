@@ -384,12 +384,32 @@ describe('the physical chronicle', () => {
       'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
       'orderSeq', 'orders', 'policy',
-      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'structures', 'talks', 'wetRun',
+      'prevCategory', 'prevTemp', 'prevWind', 'settlements', 'soil', 'structures', 'talks', 'wetRun',
     ]);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
       ['id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
     );
+    // The place the band is born on is already a settlement: the ground was
+    // measured and its footprint recorded with the level of every tile, and the
+    // cause is that they were born there. No name, no type and no cost in the
+    // engine: the record is the ground, the readings and the cause.
+    expect(rt.sim.settlements).toHaveLength(1);
+    const born = rt.sim.settlements[0]!;
+    expect(born.id).toBe(rt.sim.camps[0]!.id);
+    expect(born.campId).toBe(rt.sim.camps[0]!.id);
+    expect(Object.keys(born).sort()).toEqual(
+      ['because', 'by', 'campId', 'footprint', 'fromId', 'id', 'since', 'site', 'until', 'x', 'y'],
+    );
+    expect(born.because).toBe('born');
+    expect(born.by).toBeNull();
+    expect(born.fromId).toBeNull();
+    expect(born.until).toBeNull();
+    expect(born.site.water).toBe(true);
+    expect(born.footprint.length).toBeGreaterThan(0);
+    for (const tile of born.footprint) {
+      expect(tile.level).toBe(rt.bodyWorld.tile(tile.x, tile.y).level);
+    }
     expect(rt.sim.foraged).toEqual([]);
     expect(rt.sim.herds).toEqual([]);
     expect(rt.sim.fires).toEqual([]);

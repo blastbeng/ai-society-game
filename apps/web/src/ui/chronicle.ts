@@ -103,7 +103,15 @@ const T = {
     saidWord: 'learned the word',
     wordLost: 'and the word for it is gone',
     namedWord: 'named a thing the band does',
+    namedPlace: 'named a place the band holds',
     namedPeople: 'named the people who had no name',
+    placeWhyBorn: 'born here',
+    placeWhyWhole: 'the whole place moved',
+    placeWhyHunger: 'the hungry set out',
+    placeWhySpent: 'the ground was spent',
+    placeWhySmall: 'the group was too small',
+    placeFootprint: '{n} tiles, elevation {lo}–{hi}',
+    placeFootprintOne: '{n} tiles, elevation {lo}',
     decided: 'people decided together',
     joinedCarried: 'fell in with a decision',
     following: 'following',
@@ -229,7 +237,15 @@ const T = {
     saidWord: 'ha imparato la parola',
     wordLost: 'e la parola per dirlo non c’è più',
     namedWord: 'ha dato un nome a una cosa che la banda fa',
+    namedPlace: 'ha dato un nome a un luogo della banda',
     namedPeople: 'ha dato un nome alle persone che non ne avevano',
+    placeWhyBorn: 'nato qui',
+    placeWhyWhole: 'si è mossa l’intera terra',
+    placeWhyHunger: 'sono partiti gli affamati',
+    placeWhySpent: 'la terra era consumata',
+    placeWhySmall: 'il gruppo era troppo piccolo',
+    placeFootprint: '{n} tessere, livello {lo}–{hi}',
+    placeFootprintOne: '{n} tessere, livello {lo}',
     decided: 'persone hanno deciso insieme',
     joinedCarried: 'si sono uniti a una decisione',
     following: 'seguendo',
@@ -676,7 +692,28 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         return story(t.campSetOut, [by, distance, holders]);
       }
       if (d.phase === 'taken') {
-        return story(t.campTaken, [distance, holders]);
+        // Who took the ground, why, and what the record says the place is: a
+        // settlement is founded by a body with a reason, and the line says so.
+        const author = typeof d.by === 'string' ? person(d.by) : null;
+        const why = d.because === 'born' ? t.placeWhyBorn
+          : d.because === 'whole' ? t.placeWhyWhole
+            : d.because === 'hunger' ? t.placeWhyHunger
+              : d.because === 'spent' ? t.placeWhySpent
+                : d.because === 'small' ? t.placeWhySmall
+                  : null;
+        const fpr = d.footprint as { tiles?: unknown; lowLevel?: unknown; highLevel?: unknown } | undefined;
+        let footprint: string | null = null;
+        if (fpr && typeof fpr.tiles === 'number') {
+          const lo = typeof fpr.lowLevel === 'number' ? fpr.lowLevel : null;
+          const hi = typeof fpr.highLevel === 'number' ? fpr.highLevel : null;
+          if (lo !== null && hi !== null) {
+            footprint = (lo === hi ? t.placeFootprintOne : t.placeFootprint)
+              .replace('{n}', String(fpr.tiles))
+              .replace('{lo}', String(lo))
+              .replace('{hi}', String(hi));
+          }
+        }
+        return story(t.campTaken, [author, why, distance, holders, footprint]);
       }
       const held = typeof d.heldMinutes === 'number' && d.heldMinutes > 0
         ? `${Math.round(d.heldMinutes / 1440)} ${lang === 'it' ? 'giorni' : 'days'}`
@@ -777,7 +814,7 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const word = typeof d.word === 'string' ? d.word : '';
       if (state === 'named') {
         return story(
-          `${who('bodyId')} ${t.namedWord}`,
+          `${who('bodyId')} ${d.scope === 'place' ? t.namedPlace : t.namedWord}`,
           [
             word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null,
             typeof d.holders === 'number' ? `${d.holders} ${lang === 'it' ? 'menti' : 'minds'}` : null,

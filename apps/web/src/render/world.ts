@@ -39,7 +39,7 @@ import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, orderAt, shiftAt, type WorldHit } from './hit';
 import { bodyFrame, bodyKey, paintBody, paintBodyFootprint, poseFor, standingShadow, type BodyLook, type BodyPose } from './bodysprite';
 import { animalFrame, animalView, paintAnimal, type AnimalLook, type AnimalView } from './faunaart';
-import type { FaunaMarkView, OrderView, StructureView } from '../types';
+import type { CampView, FaunaMarkView, OrderView, StructureView } from '../types';
 import { mapLight, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -1058,6 +1058,14 @@ export class WorldEngine {
   private orders: readonly OrderView[] = [];
   /** The requests this engine is drawing, by content, for the same reason. */
   private ordersSig = '';
+  /**
+   * The places the band holds, as the server's state hands them over (S6). A
+   * place that has become a settlement has a footprint with an elevation level
+   * per tile, and the map draws that ground where the record says it stands.
+   */
+  private places: readonly CampView[] = [];
+  /** The places this engine is drawing, by content, for the same reason. */
+  private placesSig = '';
   /**
    * A number that changes when the ground changes. A chunk generated for an
    * older ground must not be built: it would draw a landscape the water and the
@@ -2265,6 +2273,24 @@ export class WorldEngine {
   }
 
   /**
+   * Take the places the band holds (S6), diffed by content exactly as the
+   * orders are. Their footprints are drawn on the same overlay layer the hand's
+   * previews use, so a settlement's ground is state read off the wire and never
+   * a decoration invented on this side.
+   */
+  setPlaces(places: readonly CampView[] | undefined): void {
+    const next = places ?? [];
+    const sig = JSON.stringify(next);
+    if (sig === this.placesSig) {
+      this.places = next;
+      return;
+    }
+    this.placesSig = sig;
+    this.places = next;
+    if (this.started) this.drawForcePreview();
+  }
+
+  /**
    * Show where a hand is about to act: a ring on the ground at the tile the
    * camera is looking at, of the radius the perturbation will reach. `null`
    * clears it (and a planet-wide perturbation has no ring to draw).
@@ -2278,6 +2304,25 @@ export class WorldEngine {
     const g = this.previewGfx;
     if (!g) return;
     g.clear();
+    // The ground each held settlement stands on (S6): its own footprint, tile by
+    // tile, washed and rimmed at the elevation the map draws those tiles at. A
+    // place that has become a settlement reads as a territory on the isometric
+    // map; a place that has been left keeps its record in the Codex and no
+    // longer paints the ground. Drawn first, under the hand's own previews.
+    for (const place of this.places) {
+      if (place.until !== null) continue;
+      const tiles = place.settlement?.footprint;
+      if (!tiles || tiles.length === 0) continue;
+      const cells: number[] = [];
+      for (const tile of tiles) cells.push(tile.x, tile.y);
+      g.lineStyle({ width: 0, color: 0, alpha: 0 });
+      g.beginFill(0xd9b37a, 0.12);
+      this.washTiles(g, cells);
+      g.endFill();
+      g.lineStyle({ width: 1.5, color: 0xd9b37a, alpha: 0.55 });
+      this.strokeCells(g, cells);
+      g.lineStyle({ width: 0, color: 0, alpha: 0 });
+    }
     // A ground preview draws both rings: the bowl that goes down and the ground
     // the same matter is laid on, which is not a decoration but the act itself.
     const gp = this.groundPreview;

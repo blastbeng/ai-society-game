@@ -529,6 +529,62 @@ export interface CampView {
   /** The world's calendar at the minute it was left, or null while held. */
   untilYear: number | null;
   untilDay: number | null;
+  /** What the ground around the place reads as, measured when it was taken. */
+  settlement?: SettlementView | null;
+  /** The word the people have given the place, when they have given it one. */
+  name?: PlaceNameView | null;
+}
+
+/** The physical readings of the ground around a place, measured not preferred. */
+export interface SiteReadingView {
+  fed: number;
+  workable: number;
+  fuel: number;
+  shelter: number;
+  picked: number;
+  water: boolean;
+  ford: number;
+  windDir: number;
+  windSpeed: number;
+  samples: number;
+}
+
+/** One tile a settlement occupies, at the elevation level the state gives it. */
+export interface FootTileView {
+  x: number;
+  y: number;
+  level: number;
+}
+
+/**
+ * A place that has become a settlement: the record the world made when the
+ * ground was taken — who, where, when, why, the site it read and the footprint
+ * it occupies. No type, no cost, no name is written here; the name is a word
+ * the people made (`PlaceNameView`), never a label supplied by the engine.
+ */
+export interface SettlementView {
+  id: string;
+  campId: string;
+  x: number;
+  y: number;
+  since: number;
+  until: number | null;
+  by: string | null;
+  because: string;
+  fromId: string | null;
+  site: SiteReadingView;
+  footprint: FootTileView[];
+}
+
+/** A word the world says for a place: how many minds hold it and from where. */
+export interface PlaceNameView {
+  signature: string;
+  word: string;
+  kind: string;
+  holders: number;
+  since: number;
+  by: string;
+  via: string;
 }
 
 export type { FrameInfo };

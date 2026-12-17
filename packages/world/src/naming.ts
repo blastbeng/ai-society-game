@@ -363,3 +363,76 @@ export function conditionsOfRule(when: Predicate): Array<{ fact: string; op: str
   walk(when, false);
   return out;
 }
+
+/**
+ * The question asked for a word for a place the band has taken (S6).
+ *
+ * A settlement has no name in the engine: the word is the sound some mind says
+ * for the ground it lives on, and the world only keeps what was said. The place
+ * is shown in physical readings of the ground and of the people standing on it —
+ * what grows, what can be walked, fuel, shelter, water, a crossing, the wind —
+ * never in a cultural label, so a model cannot name a custom the band has not
+ * invented.
+ */
+export function settlementNamingPrompt(ctx: {
+  place: {
+    /** `settlementSignature(campId)`: the identity of the place, never a label. */
+    signature: string;
+    x: number;
+    y: number;
+    heldMinutes: number;
+    holders: number;
+    site: {
+      fed: number;
+      workable: number;
+      fuel: number;
+      shelter: number;
+      picked: number;
+      water: boolean;
+      ford: boolean;
+      windDir: number;
+      windSpeed: number;
+      samples: number;
+    };
+    held_by: Array<{ id: string; name: string | null; ageYears: number; sex: string }>;
+  };
+  /** The words this band already says for other things, most used first. */
+  words: Array<{ word: string; kind: string; holders: number }>;
+  lang: 'it' | 'en';
+}): { system: string; user: string } {
+  const system = [
+    'You are the naming habit of a small band of human beings who live in a world with empty hands: no writing, no books, no calendars.',
+    'These people have taken a place to live on, and now they need the sound they will call it by. You produce that sound.',
+    'Invent the word yourself. Do NOT use a real word of English, Italian or any other language you know: make a new sound.',
+    'The word must fit the sounds these people already say, and it must be one to three short words. One or two is usual.',
+    'Reply with one JSON object and nothing else, exactly in this form:',
+    '{"word":"<the sound>","kind":"<one short sound for what sort of place it is>","because":"<one short sentence: what in the ground or the people made you choose this sound>"}',
+    'The place is described only in physical readings of the ground and of the people standing on it (what grows, what can be walked, fuel, shelter, water, a crossing, the wind). Do not explain the place back: name it.',
+  ].join(' ');
+  return {
+    system,
+    user: JSON.stringify({
+      the_place: {
+        signature: ctx.place.signature,
+        x: ctx.place.x,
+        y: ctx.place.y,
+        held_for_minutes: ctx.place.heldMinutes,
+        held_by_how_many: ctx.place.holders,
+        held_by: ctx.place.held_by,
+        the_ground_reads: {
+          food_standing_share: ctx.place.site.fed,
+          walkable_ground_share: ctx.place.site.workable,
+          fuel_share: ctx.place.site.fuel,
+          shelter_share: ctx.place.site.shelter,
+          picked_out_share: ctx.place.site.picked,
+          fresh_water_within_reach: ctx.place.site.water,
+          shallow_crossing: ctx.place.site.ford,
+          wind_from_radians: ctx.place.site.windDir,
+          wind_speed: ctx.place.site.windSpeed,
+        },
+      },
+      words_this_band_already_says: ctx.words,
+      because_in: ctx.lang === 'it' ? 'italiano' : 'English',
+    }),
+  };
+}
