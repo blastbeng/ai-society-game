@@ -423,6 +423,24 @@ export function sample(probs: readonly number[], u: number): number {
   return probs.length - 1;
 }
 
+/**
+ * Total variation distance between two distributions over the same actions:
+ * half the L1 difference (`0.5 · Σ |pᵢ − qᵢ|`), which for two distributions is
+ * the largest difference between the probability they give to any event. It is
+ * 0 when the two agree on every action and 1 when they share no action at all.
+ *
+ * It is the number the divergence probe of S5 uses to answer whether two bodies
+ * of the same architecture, asked the same situation, decide differently: a
+ * distance of zero with an identical history and a positive one with different
+ * histories is the clause measured instead of asserted.
+ */
+export function totalVariation(p: readonly number[], q: readonly number[]): number {
+  if (p.length !== q.length) throw new Error(`policy: distributions differ in length (${p.length} vs ${q.length})`);
+  let sum = 0;
+  for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
+  return sum / 2;
+}
+
 /** What one training step did. */
 export interface PolicyStep {
   /** Samples the step was taken on. */

@@ -28,6 +28,7 @@ export {
   pruneCuration,
   sample,
   sampleId,
+  totalVariation,
   train,
   trainDelta,
   type BatchCuration,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   POLICY_ACTIONS, POLICY_FEATURES, POLICY_SHAPE, argmax, batchOf, effectiveWeights, featureVector, forward, newPolicy,
-  newPolicyDelta, normalizeDelta, normalizePolicy, policyHash, sample, sampleId, train, trainDelta,
+  newPolicyDelta, normalizeDelta, normalizePolicy, policyHash, sample, sampleId, totalVariation, train, trainDelta,
   type PolicyRecord, type PolicySample,
 } from '../src';
 
@@ -438,5 +438,34 @@ describe('per-body checkpoint — PolicyDelta', () => {
       expect(fresh.hash).toBe(newPolicyDelta().hash);
       expect(fresh.w1).toEqual(newPolicyDelta().w1);
     }
+  });
+});
+
+describe('the distance between two action distributions', () => {
+  it('is zero for identical distributions, one for disjoint ones and symmetric in between', () => {
+    const p = [0.4, 0.3, 0.2, 0.1];
+    const q = [0.1, 0.2, 0.3, 0.4];
+    expect(totalVariation(p, p)).toBe(0);
+    expect(totalVariation([1, 0, 0, 0], [0, 1, 0, 0])).toBe(1);
+    expect(totalVariation(p, q)).toBeCloseTo(totalVariation(q, p), 12);
+    expect(totalVariation(p, q)).toBeCloseTo(0.4, 12);
+    expect(totalVariation(p, q)).toBeGreaterThanOrEqual(0);
+    expect(totalVariation(p, q)).toBeLessThanOrEqual(1);
+    expect(() => totalVariation([1, 0], [1, 0, 0])).toThrow();
+  });
+
+  it('is positive when one body has learned what another has not, at the same situation', () => {
+    const base = newPolicy(5150);
+    const a = newPolicyDelta();
+    const b = newPolicyDelta();
+    const probe = situation(0.5);
+    trainDelta(base, a, [sampleOf(probe, 0, 0.4)], { lr: 0.05, baselineTau: 1e9, explore: EXPLORE });
+    trainDelta(base, b, [sampleOf(probe, 2, 0.4)], { lr: 0.05, baselineTau: 1e9, explore: EXPLORE });
+    const pa = forward(effectiveWeights(base, a), probe, EXPLORE).probs;
+    const pb = forward(effectiveWeights(base, b), probe, EXPLORE).probs;
+    const shared = forward(base, probe, EXPLORE).probs;
+    expect(totalVariation(shared, forward(base, newPolicyDelta(), probe, EXPLORE).probs)).toBe(0);
+    expect(totalVariation(pa, pb)).toBeGreaterThan(0);
+    expect(totalVariation(pa, pb)).toBeLessThanOrEqual(1);
   });
 });
