@@ -1,0 +1,53 @@
+name: Measure skill
+
+# The measurement of issue #11's second clause (session 157): two bodies with the
+# same needs, on the same tile, at the same tick — one novice and one practised —
+# take a meal from that tile, and the harness prints the yield per hour of each
+# arm, the paired difference and its 95 % confidence interval. It is a
+# measurement, not a gate, so it is dispatched by hand, on CI, and the output is
+# kept as an artifact beside the job log.
+#
+#   gh workflow run measure-skill.yml -f pairs=40
+
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: 'Tiles per seed the two arms are paired on'
+        required: true
+        default: '40'
+
+permissions:
+  contents: read
+
+jobs:
+  skill:
+    name: measure skill yield
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: measure
+        run: |
+          set -euo pipefail
+          npx tsx scripts/measure-skill.ts --pairs "${{ inputs.pairs }}" --seeds 1234,7,20260101 \
+            | tee skill.log
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-yield
+          path: skill.log
+          retention-days: 30

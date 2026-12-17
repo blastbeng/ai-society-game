@@ -320,6 +320,17 @@ export function BodySheet({
             <div className="stat-value">{Math.round(body.windKcal)} kcal / {t.day}</div>
           </div>
         ) : null}
+        {(body.skills ?? []).map((skill) => (
+          // What repetition has taught this body (S6): the act it has practised
+          // and the yield that practice buys it, in the sheet's own words for
+          // the act — no trade is named, only what the body does.
+          <div className="stat" key={skill.task}>
+            <div className="stat-label">{t.practice}</div>
+            <div className="stat-value">
+              {actionLabel(lang, skill.task)} · +{Math.round(skill.bonus * 100)}%
+            </div>
+          </div>
+        ))}
         {body.pregnancyDays != null ? (
           <div className="stat"><div className="stat-label">{t.pregnancy}</div><div className="stat-value">{Math.round(body.pregnancyDays)} / {body.gestationDays} {t.days}</div></div>
         ) : null}

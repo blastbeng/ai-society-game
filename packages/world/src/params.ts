@@ -1615,6 +1615,49 @@ export const STORE = {
 } as const;
 
 /**
+ * Practice that becomes a specialty (S6, issue #11).
+ *
+ * A body that has gathered every day for a season gathers better than the same
+ * body on its first morning. These are the numbers of that law (`skill.ts`): a
+ * skill is keyed by the primitive act that built it, grows asymptotically with
+ * every completed act, halves whenever `FORGET_HALF_DAYS` pass without one, and
+ * multiplies the yield of its act by `1 + YIELD_GAIN · level`. None of them is a
+ * cap on the world: there is no list of trades, no ceiling on how many acts a
+ * body may perform and no per-body skill count.
+ */
+export const SKILL = {
+  /**
+   * The share of the remaining gap one completed act closes, 0..1: the level
+   * approaches 1 and never passes it, so the first day teaches more than the
+   * hundredth. 0.01 is a level of about half after 70 acts (six to eight days of
+   * gathering) and about 0.8 for a body that forages most days of a season.
+   */
+  GAIN_PER_ACT: 0.01,
+  /**
+   * Days without the act in which a level halves: a month of doing something
+   * else costs half of what the hands knew, and the season gone is not erased.
+   */
+  FORGET_HALF_DAYS: 30,
+  /**
+   * The most a full practice adds to the yield of its act, 0..1: at level 1 the
+   * same ground gives `1 + 0.6` of what it gives a novice, and at level 0 it
+   * gives a novice exactly what the world gave before this law existed.
+   */
+  YIELD_GAIN: 0.6,
+  /**
+   * The share of the appetite threshold a full practice adds when a body plans
+   * gathering while it still has reserve left, 0..1 (`decide`): at level 1 a
+   * practised gatherer goes to gather while its store stands under
+   * `FORAGE_PLAN_BELOW + 0.2` (0.9) instead of 0.7, bounded by
+   * `BODY.APPETITE_MAX_BELOW`. This is the decision layer reading the skill: a
+   * specialty shows in when a body chooses to practise it, not only in what its
+   * hands bring back. At level 0 the threshold is the one the world had before
+   * this law existed.
+   */
+  PLAN_THRESHOLD_GAIN: 0.2,
+} as const;
+
+/**
  * Two people talking to each other.
  *
  * A conversation is not a verb of the body — the body layer's vocabulary is the

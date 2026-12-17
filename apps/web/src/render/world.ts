@@ -522,6 +522,12 @@ export interface BodyView {
    * the burden a lee of earth is raised against, shown as the measurement it is.
    */
   windKcal?: number;
+  /**
+   * What this body has learned by repeating a primitive act (S6): the act and
+   * the level its practice stands at this minute, after what the days without
+   * it took back. Empty when the body has repeated nothing yet.
+   */
+  skills?: Array<{ task: string; level: number; bonus: number }>;
   water: number;
   warmth: number;
   fatigue: number;

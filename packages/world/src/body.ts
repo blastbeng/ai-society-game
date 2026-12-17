@@ -14,6 +14,7 @@ import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
 import { spoilKcal } from './store';
+import { normalizeSkills, noteSkill, skillFactor, skillLevel, skillViews, type Skill, type SkillView } from './skill';
 import {
   FAUNA_SPECIES, catchableWithin, chargerWithin, faunaIndex, gameAt, grazeLoss, herdLand, herdsNear,
   predatorWithin, takeOf, threatAt, takenAt,
@@ -369,6 +370,16 @@ export interface Body {
    */
   practices: Practice[];
   /**
+   * What this body has practised (S6, issue #11): the level it last wrote for a
+   * primitive act, and the minute it last performed it. It is **capability and
+   * not knowledge**: the task is the act itself (`BodyAction`), there is no list
+   * of trades and nothing is named. It grows with every completed act and decays
+   * as the days pass without one (`skill.ts`); the yield of the act and the
+   * ranking of the ground it is taken from read the decayed level, and it is in
+   * the snapshot and in the digest because it is the body's own history.
+   */
+  skills: Skill[];
+  /**
    * The **distinct people** who have fallen in with this body's placed orders,
    * each with the minute it last did (S4, `lead.ts`). It is not a title or a
    * rank, and it is not a tally of events: one person following ten times is one
@@ -677,6 +688,13 @@ export interface BodyView {
    * the world has not invented yet.
    */
   practices: Practice[];
+  /**
+   * What this body has learned by repeating an act (S6): the primitive act and
+   * the level its practice stands at this minute, after what has been forgotten
+   * since the last time it was performed. A body that has never repeated an act
+   * has an empty list, which is the honest reading of "nothing practised yet".
+   */
+  skills: SkillView[];
 }
 
 /**
@@ -2219,9 +2237,15 @@ function scan(
   world: BodyWorld,
   body: Body,
   test: (sense: LocalSense) => boolean,
+  tick: number,
   originX = body.x,
   originY = body.y,
 ): { x: number; y: number; sense: LocalSense } | null {
+  // What a practised hand makes of the same ground (S6): the plant half of the
+  // meal is multiplied by the practiced factor, so a gatherer who has built the
+  // skill ranks a meadow higher against game than a novice does — the decision
+  // layer uses what the body has learned about its own act.
+  const practiced = skillFactor(skillLevel(body.skills, 'forage', tick));
   for (const radius of BODY.SCAN_RADII) {
     let best: { x: number; y: number; sense: LocalSense; rank: number } | null = null;
     for (let i = 0; i < BODY.SCAN_BEARINGS; i++) {
@@ -2237,7 +2261,7 @@ function scan(
       // meal times the chance an act takes it. A separate bonus for game, in a
       // unit of its own, let a hare outrank a meadow five to one and the band
       // hunted itself thin (session 123; see `BODY.SCAN_KCAL_PER_TILE`).
-      const meal = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY + sense.game * FAUNA.CATCH_CHANCE;
+      const meal = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * practiced + sense.game * FAUNA.CATCH_CHANCE;
       const rank = radius - meal / BODY.SCAN_KCAL_PER_TILE;
       if (!best || rank < best.rank) best = { x, y, sense, rank };
     }
@@ -2704,14 +2728,14 @@ function takeQuietVerb(
     case 'forage': {
       const spot = workable(here)
         ? { x: Math.round(body.x), y: Math.round(body.y) }
-        : scan(world, body, workable);
+        : scan(world, body, workable, tick);
       if (!spot) return null;
       return { action: 'forage', goalX: spot.x, goalY: spot.y, minutes: BODY.DECISION_MINUTES };
     }
     case 'shelter': {
       const spot = here.shelter > BODY.SHELTER_MIN && !here.water
         ? { x: Math.round(body.x), y: Math.round(body.y) }
-        : scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
+        : scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, tick, body.homeX, body.homeY);
       if (!spot) return null;
       return { action: 'shelter', goalX: spot.x, goalY: spot.y, minutes: BODY.SHELTER_MINUTES };
     }
@@ -3004,7 +3028,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         return true;
       }
     }
-    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
+    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, tick, body.homeX, body.homeY);
     if (!spot) {
       // No windbreak anywhere: naked people keep warm by keeping together. The
       // body walks to the one of its own it would rather be beside, which is
@@ -3079,7 +3103,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         // stands is as valid as an order to gather where the sward is thick.
         const spot = pointed && workable(pointed.sense)
           ? { x: pointed.x, y: pointed.y }
-          : scan(world, body, workable);
+          : scan(world, body, workable, tick);
         if (!spot) return false;
         return order('forage', spot.x, spot.y, intent.minutes);
       }
@@ -3092,7 +3116,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         if (pointed && pointed.sense.walkable && !pointed.sense.water) {
           return order('sleep', pointed.x, pointed.y, intent.minutes);
         }
-        const spot = scan(world, body, (sense) => sense.shelter > BODY.SHELTER_MIN && !sense.water, body.homeX, body.homeY);
+        const spot = scan(world, body, (sense) => sense.shelter > BODY.SHELTER_MIN && !sense.water, tick, body.homeX, body.homeY);
         return order('sleep', spot ? spot.x : body.homeX, spot ? spot.y : body.homeY, intent.minutes);
       }
       case 'wander': {
@@ -3154,7 +3178,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
           // be a promise to nobody. It waits for hands that are free.
           if (body.handKcal >= BODY.SHARE_MIN_KCAL) return false;
           if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return false;
-          const patch = scan(world, body, workable);
+          const patch = scan(world, body, workable, tick);
           if (!patch) return false;
           body.shareOf = named.id;
           body.handFor = named.id;
@@ -3307,7 +3331,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.actionUntil = tick + BODY.DECISION_MINUTES;
       return;
     }
-    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
+    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, tick, body.homeX, body.homeY);
     // Sleeping in the open under rain is a way to die; without a windbreak the
     // body keeps looking for one instead of lying down in the water.
     if (rainy && !spot && seekShelter('shelter')) return;
@@ -3392,9 +3416,18 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   // Hunger is the store *and* the reserve: a body that has spent its fat eats
   // while there is still room in it (see `appetiteBelow`). At night the plain
   // threshold is higher, and a thin body eats at night too.
+  // A practised gatherer plans earlier (S6, issue #11): what a body has learned
+  // about its own act raises the store fraction under which it decides to go
+  // gathering while it still has reserve left, up to `SKILL.PLAN_THRESHOLD_GAIN`
+  // at full practice (`SKILL.PLAN_THRESHOLD_GAIN` and `appetiteBelow`). At night
+  // the cautious threshold is kept: darkness is a cost practice does not pay.
+  const planBelow = Math.min(
+    BODY.APPETITE_MAX_BELOW,
+    appetiteBelow(body) + SKILL.PLAN_THRESHOLD_GAIN * skillLevel(body.skills, 'forage', tick),
+  );
   const wantFood = energy < (night
     ? BODY.HUNGER_BELOW + (appetiteBelow(body) - BODY.FORAGE_PLAN_BELOW)
-    : appetiteBelow(body));
+    : planBelow);
   if (wantFood) {
     // A group that agreed on where to eat walks there together, while that
     // ground still has food on it — remembered by the practice when nobody is
@@ -3408,7 +3441,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.actionUntil = tick + BODY.DECISION_MINUTES;
       return;
     }
-    const spot = scan(world, body, workable);
+    const spot = scan(world, body, workable, tick);
     if (spot) {
       body.action = 'forage';
       body.goalX = spot.x;
@@ -4397,7 +4430,15 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     // rule this body holds and has paid for is changing right now (S2). The
     // yield is then *measured*: it is what makes the next candidate rule
     // decidable, and what a trial is judged on.
-    const factor = modifierFactor(body, 'forage.kcal', tick);
+    //
+    // Practice is the second multiplier (S6, issue #11): a hand that has
+    // gathered every day for a season takes more from the same ground than a
+    // hand that never has, by `skillFactor` of the level the skill holds at
+    // this minute after what the days without gathering took back. At level
+    // zero the factor is exactly 1, so a novice takes what the world gave
+    // before this law existed.
+    const practiced = skillFactor(skillLevel(body.skills, 'forage', tick));
+    const factor = modifierFactor(body, 'forage.kcal', tick) * practiced;
     // Digging, gathering and carrying it back is work: more than walking.
     noteEffort(body, tick, BODY.FORAGE_LOAD_TILES);
     let gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
@@ -4448,6 +4489,11 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     // The ground gave what grew on it, and taking it costs the ground: the patch
     // a body has just eaten from is thinner the next time (S0/S4).
     world.takeFrom(Math.round(body.x), Math.round(body.y), tick);
+    // The act is the practice: one more forage closes its share of the gap to
+    // mastery (`noteSkill`), whether the handful was kept, shared or eaten —
+    // the hand learned where and how. An act that brought in nothing at all
+    // teaches nothing, so standing on bare ground does not build a skill.
+    if (gained > 0) body.skills = noteSkill(body.skills, 'forage', tick);
     // What the body *got* from the act is what it ate of it, not what the ground
     // gave: a handful shared is a smaller meal, and the trial of a rule about
     // gathering is judged on the meal. Sharing is therefore never free in the
@@ -5844,6 +5890,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     techniques: [],
     lexicon: [],
     practices: [],
+    // Nobody is born practised at anything, and the band at t=0 has repeated
+    // no act yet: the first record is one the body earns (S6).
+    skills: [],
     standing: null,
     effects: [],
     baselines: {},
@@ -6200,6 +6249,9 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     techniques: [],
     lexicon: [],
     practices: [],
+    // Nobody is born practised at anything, and the band at t=0 has repeated
+    // no act yet: the first record is one the body earns (S6).
+    skills: [],
     standing: null,
     effects: [],
     baselines: {},
@@ -6359,6 +6411,9 @@ export function bodyView(body: Body, tick: number): BodyView {
         x: round(p.x, 1),
         y: round(p.y, 1),
       })),
+    // What the body has practised, at the level it stands this minute: a
+    // practiced hand gathers better, and the sheet says how much better (S6).
+    skills: skillViews(body.skills, tick),
   };
 }
 
@@ -6496,6 +6551,12 @@ export function normalizeBody(body: Body, tick: number): Body {
   // nothing: it remembers nothing, which is what a body with no agreement has
   // lived. The past is not invented, and the next agreement is noted normally.
   if (!Array.isArray(body.practices)) body.practices = [];
+  // A snapshot written before practice was state is a band that has repeated
+  // nothing: the past is not invented, and the first completed act is the first
+  // record. A malformed list is healed to the valid records only, clamped and in
+  // the one order every machine agrees on (a body is hashed, and two equal
+  // states must hash equal).
+  body.skills = normalizeSkills(body.skills);
   // A standing written before it counted *people* was a tally of follow-events
   // (`{ follows, lastAt }`), and a metric is not the past to preserve: the world
   // is not given a headcount it never took, so such a record starts empty and

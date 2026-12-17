@@ -83,8 +83,17 @@
 // caused. The control of that claim is `--no-store`: the same tree and seed with
 // `STORE.MAX_KCAL` at zero, which is the surplus of every meal destroyed exactly
 // as it was before the unit — the two arms differ in one mechanism only.
+//
+// Since session 157 the row also prints the practice of gathering (S6, issue
+// #11, second clause): how many living bodies carry a practised `forage` level
+// at all (`skillHolders`), the mean level of the living band (`skillMean`) and
+// the highest one (`skillMax`), read through `skillLevel` at the tick so what has
+// been forgotten is already discounted. The control of that claim is
+// `--no-skill`: the same tree and seed with `SKILL.YIELD_GAIN` at zero, so the
+// yield of a practised body is the yield of a novice and the two arms differ in
+// one mechanism only.
 
-import { BODY, STORE, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, milkYield, reserveFraction, waterFraction } from '@ais/world';
+import { BODY, SKILL, STORE, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, milkYield, reserveFraction, skillLevel, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -131,6 +140,14 @@ if (MILK_LAW === 'flat') BODY.LACTATION_PREGNANCY_FLOOR = 1;
 // never a mode of the game.
 const STORE_LAW = process.argv.includes('--no-store') ? 'off' : 'body';
 if (STORE_LAW === 'off') STORE.MAX_KCAL = 0;
+// `--no-skill` is the control of session 157 (issue #11, second clause): it
+// switches the yield of practice off (`SKILL.YIELD_GAIN = 0`), so the same
+// ground gives a practised body what it gives a novice. The same seed and the
+// same band can then be read with the specialty priced and unpriced, and the two
+// arms differ in one mechanism and in nothing else. A control of the instrument,
+// never a mode of the game.
+const SKILL_LAW = process.argv.includes('--no-skill') ? 'off' : 'body';
+if (SKILL_LAW === 'off') SKILL.YIELD_GAIN = 0;
 
 interface Window {
   births: number;
@@ -347,6 +364,14 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     storeMax: Math.round(Math.max(0, ...living.map((b) => Math.max(0, b.storeKcal)))),
     storeSpoiled: Math.round(living.reduce((sum, b) => sum + Math.max(0, b.storeSpoiledKcal), 0)),
     surplusShares: win.surplusShares,
+    // The practice of gathering (S6, issue #11, second clause): the bodies that
+    // have practised it at all, the mean level of the living band and the
+    // highest one, after forgetting. A run with `--no-skill` still records the
+    // practice but pays nothing for it, so these columns are non-zero there and
+    // the difference between the arms is yield alone.
+    skillHolders: living.filter((b) => skillLevel(b.skills, 'forage', tick) > 0).length,
+    skillMean: round(mean(living.map((b) => skillLevel(b.skills, 'forage', tick))), 3),
+    skillMax: round(Math.max(0, ...living.map((b) => skillLevel(b.skills, 'forage', tick))), 3),
     births: win.births,
     deaths: Object.fromEntries([...win.deaths.entries()].sort()),
     died: deathsByCauseAndAge(win.dead),
@@ -506,6 +531,9 @@ async function run(seed: number): Promise<void> {
     // Whether a body keeps what its meal could not use (`body`, session 156) or
     // the surplus is destroyed (`--no-store`, the pre-unit behaviour).
     storeLaw: STORE_LAW,
+    // Whether practice pays (`body`, session 157) or the yield of a practised
+    // body is a novice's (`--no-skill`, the pre-unit behaviour).
+    skillLaw: SKILL_LAW,
     heapsStanding: rt.sim.structures.length,
     heapsBuilt: heapTotal,
     // The trials the run closed and the warmth the standing heaps returned: the
@@ -555,6 +583,12 @@ async function run(seed: number): Promise<void> {
       storeMaxKcal: STORE.MAX_KCAL,
       storeSpoilPerDay: STORE.SPOIL_PER_DAY,
       storeGiveAbove: STORE.GIVE_ABOVE,
+      // What practice is worth and what it costs to forget (session 157), so the
+      // skill columns of the rows are readable without opening `params.ts`.
+      skillGainPerAct: SKILL.GAIN_PER_ACT,
+      skillForgetHalfDays: SKILL.FORGET_HALF_DAYS,
+      skillYieldGain: SKILL.YIELD_GAIN,
+      skillPlanThresholdGain: SKILL.PLAN_THRESHOLD_GAIN,
     },
     rows,
   }, null, 1));

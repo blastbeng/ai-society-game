@@ -56,6 +56,18 @@ on:
         options:
           - 'keep'
           - 'control'
+      skill:
+        # The control arm of session 157 (issue #11, second clause): `control`
+        # sets `SKILL.YIELD_GAIN` to zero so the same ground gives a practised
+        # body what it gives a novice. Named `control` and not `off` for the
+        # same YAML 1.1 reason as `store`.
+        description: "Practice pays for the yield of gathering (keep) or the yield is a novice's as the control (control)"
+        required: true
+        default: 'keep'
+        type: choice
+        options:
+          - 'keep'
+          - 'control'
 
 permissions:
   contents: read
@@ -96,8 +108,12 @@ jobs:
           # the same seed and the same band with `STORE.MAX_KCAL` at zero, which is
           # the surplus of every meal destroyed exactly as it was before the unit.
           if [ "${{ inputs.store }}" = "control" ]; then args+=(--no-store); fi
+          # `skill=control` is the control of session 157 (issue #11, second
+          # clause): the same tree, seed and band with `SKILL.YIELD_GAIN` at zero
+          # so the practice still records but pays nothing for the yield.
+          if [ "${{ inputs.skill }}" = "control" ]; then args+=(--no-skill); fi
           npx tsx scripts/measure-demography.ts "${args[@]}" \
-            | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ matrix.seed }}.log"
+            | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ inputs.skill }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |
           set -euo pipefail
@@ -109,6 +125,6 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-seed-${{ matrix.seed }}
-          path: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ matrix.seed }}.log
+          name: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ inputs.skill }}-seed-${{ matrix.seed }}
+          path: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ inputs.store }}-${{ inputs.skill }}-${{ matrix.seed }}.log
           retention-days: 30
