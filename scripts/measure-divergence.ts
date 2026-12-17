@@ -229,7 +229,9 @@ function report(seed: number): void {
     ? [...pairRows].sort((x, y) => (x.ageGapYears as number) - (y.ageGapYears as number)
       || String(x.a).localeCompare(String(y.a)) || String(x.b).localeCompare(String(y.b)))[0]
     : null;
-  const demonstrated = tvds.length > 0 && ciLo > 0;
+  const bandDemonstrated = tvds.length > 0 && ciLo > 0;
+  const neutralDemonstrated = tvdsNeutral.length > 0 && ciLoNeutral > 0;
+  const demonstrated = bandDemonstrated || neutralDemonstrated;
 
   console.log(JSON.stringify({
     seed,
@@ -247,8 +249,8 @@ function report(seed: number): void {
     actions: POLICY_ACTIONS,
     sharedDistribution: rounds(sharedBand, 4),
     sharedNeutralDistribution: rounds(sharedNeutral, 4),
-    sharedControlTvd: totalVariation(sharedBand, sharedBand),
-    sharedControlTvdNeutral: totalVariation(sharedNeutral, sharedNeutral),
+    sharedControlTvd: round(totalVariation(sharedBand, sharedBand), 2),
+    sharedControlTvdNeutral: round(totalVariation(sharedNeutral, sharedNeutral), 2),
     bodies: people.map((p) => ({
       id: p.id,
       ageYears: round(p.ageYears, 2),
@@ -268,21 +270,36 @@ function report(seed: number): void {
       bodies: people.length,
       pairs: pairRows.length,
       distinctDeltas: new Set(people.map((p) => p.deltaHash)).size,
-      meanTvd: round(mean(tvds), 4),
-      medianTvd: round(median(tvds), 4),
-      minTvd: tvds.length ? round(Math.min(...tvds), 4) : 0,
-      maxTvd: tvds.length ? round(Math.max(...tvds), 4) : 0,
-      ci95: [round(ciLo, 4), round(ciHi, 4)],
-      meanTvdNeutral: round(mean(tvdsNeutral), 4),
-      medianTvdNeutral: round(median(tvdsNeutral), 4),
-      ci95Neutral: [round(ciLoNeutral, 4), round(ciHiNeutral, 4)],
       pairsThatDiffer: tvds.filter((d) => d > 0).length,
       sameCampPairs: sameCampTvds.length,
-      meanTvdSameCamp: sameCampTvds.length ? round(mean(sameCampTvds), 4) : null,
+      meanTvdSameCamp: sameCampTvds.length ? round(mean(sameCampTvds), 6) : null,
       closestAgePair: closestAge ? {
         a: closestAge.a, b: closestAge.b, ageGapYears: closestAge.ageGapYears, tvd: closestAge.tvd,
       } : null,
+      // Two probes, one question each: the band's mean latest situation (what
+      // the band is actually facing) and one fixed neutral vector (the same
+      // situation for everybody). Each carries its own interval and verdict;
+      // the overall verdict is demonstrated only when an interval excludes zero.
+      band: {
+        probe: 'mean latest situation of the living band',
+        meanTvd: round(mean(tvds), 6),
+        medianTvd: round(median(tvds), 6),
+        minTvd: tvds.length ? round(Math.min(...tvds), 6) : 0,
+        maxTvd: tvds.length ? round(Math.max(...tvds), 6) : 0,
+        ci95: [round(ciLo, 6), round(ciHi, 6)],
+        verdict: bandDemonstrated ? 'divergence demonstrated' : 'divergence not demonstrated',
+      },
+      neutral: {
+        probe: 'fixed neutral vector (water 0.5, energy 0.5, the rest 0)',
+        meanTvd: round(mean(tvdsNeutral), 6),
+        medianTvd: round(median(tvdsNeutral), 6),
+        minTvd: tvdsNeutral.length ? round(Math.min(...tvdsNeutral), 6) : 0,
+        maxTvd: tvdsNeutral.length ? round(Math.max(...tvdsNeutral), 6) : 0,
+        ci95: [round(ciLoNeutral, 6), round(ciHiNeutral, 6)],
+        verdict: neutralDemonstrated ? 'divergence demonstrated' : 'divergence not demonstrated',
+      },
       verdict: demonstrated ? 'divergence demonstrated' : 'divergence not demonstrated',
+      verdictRule: 'an interval of the mean pair total variation distance (95 % bootstrap over bodies) excludes zero',
     },
     parameters: {
       days: DAYS,
