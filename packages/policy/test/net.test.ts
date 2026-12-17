@@ -464,7 +464,7 @@ describe('the distance between two action distributions', () => {
     const pa = forward(effectiveWeights(base, a), probe, EXPLORE).probs;
     const pb = forward(effectiveWeights(base, b), probe, EXPLORE).probs;
     const shared = forward(base, probe, EXPLORE).probs;
-    expect(totalVariation(shared, forward(base, newPolicyDelta(), probe, EXPLORE).probs)).toBe(0);
+    expect(totalVariation(shared, forward(effectiveWeights(base, newPolicyDelta()), probe, EXPLORE).probs)).toBe(0);
     expect(totalVariation(pa, pb)).toBeGreaterThan(0);
     expect(totalVariation(pa, pb)).toBeLessThanOrEqual(1);
   });

@@ -32,11 +32,11 @@
 // what its people lived and counts it.
 
 import {
-  POLICY, POLICY_ACTIONS, POLICY_FEATURES, effectiveWeights, forward, totalVariation,
+  POLICY_ACTIONS, POLICY_FEATURES, effectiveWeights, forward, totalVariation,
   type PolicyRecord, type PolicySample,
 } from '@ais/policy';
 import {
-  WORLD, ageYearsAt, learningOf, reserveFraction, situationVector,
+  POLICY, WORLD, ageYearsAt, learningOf, reserveFraction, situationVector,
   type Body, type BodyPolicyState,
 } from '@ais/world';
 import { createRuntime, stepRuntime } from '../apps/server/src/sim';
