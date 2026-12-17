@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, heldGround, openCamps } from '@ais/world';
+import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, heldGround, nextPlace, noteStrain, openCamps } from '@ais/world';
 import {
   createRuntime, placeView, prepareSave, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
@@ -193,7 +193,22 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
         if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
       }
     }
-    expect(taken, JSON.stringify(campLog.slice(-12))).toBeDefined();
+    const diagnose = (): string => {
+      const here = currentCamp(rt.sim.camps, rt.sim.bodies);
+      const live = rt.sim.bodies.filter((b) => !b.cause);
+      return JSON.stringify({
+        campLog: campLog.slice(-12),
+        tick: rt.sim.lastBodyTick,
+        camp: here ? { x: here.x, y: here.y, strainedSince: here.strainedSince, sentAt: here.sentAt, regardedAt: here.regardedAt, until: here.until } : null,
+        strain: here ? noteStrain(rt.bodyWorld, here, rt.sim.bodies, rt.sim.lastBodyTick) : null,
+        next: here ? nextPlace(rt.bodyWorld, here) : null,
+        holders: live.filter((b) => b.campId === camp.id).length,
+        adults: live.filter((b) => b.campId === camp.id && ageYearsAt(b, rt.sim.lastBodyTick) >= BODY.ADULT_AGE_YEARS).length,
+        founding: live.filter((b) => b.founding).map((b) => b.id),
+        intents: live.filter((b) => b.intent).map((b) => [b.id, b.intent!.action]),
+      });
+    };
+    expect(taken, taken ? '' : diagnose()).toBeDefined();
     const data = taken!.data as {
       split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string;
     };
