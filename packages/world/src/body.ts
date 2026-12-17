@@ -1,4 +1,4 @@
-import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, STORE, STRUCTURE, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, SKILL, STORE, STRUCTURE, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';

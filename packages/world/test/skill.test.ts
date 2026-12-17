@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, FAUNA, SKILL, WORLD, bodyView, decide, fatCapacity, findSpawn,
   glycogenCapacity, lightAt, normalizeBody, normalizeSkills, noteSkill, skillFactor,
-  skillLevel, skillOf, spawnBand, stepBodies,
+  skillLevel, skillOf, skillViews, spawnBand, stepBodies,
   type Body, type Skill,
 } from '../src/index';
 
@@ -32,7 +32,11 @@ describe('the law of practice', () => {
     const first = noteSkill([], 'forage', 0);
     expect(first).toEqual([{ task: 'forage', level: SKILL.GAIN_PER_ACT, lastAt: 0 }]);
     const second = noteSkill(first, 'forage', 10);
-    const expected = SKILL.GAIN_PER_ACT + SKILL.GAIN_PER_ACT * (1 - SKILL.GAIN_PER_ACT);
+    // The ten minutes between the two acts have already taken a little back
+    // (`skillLevel` reads the decay), so the step closes its share of the gap
+    // from the level the record stands at this minute, not from the old one.
+    const current = skillLevel(first, 'forage', 10);
+    const expected = current + SKILL.GAIN_PER_ACT * (1 - current);
     expect(second[0].level).toBeCloseTo(expected, 12);
     expect(second[0].level - first[0].level).toBeLessThan(first[0].level);
     let many: Skill[] = [];
