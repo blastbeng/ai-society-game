@@ -1544,6 +1544,10 @@ export function policySummary(rt: WorldRuntime): {
   notYet: number;
   /** Share of the pool the policy has actually read, 0..1. */
   coverage: number;
+  /** Bodies whose own experiences have taken at least one personal step (S5). */
+  personal: number;
+  /** Personal steps refused and rolled back to the body's own checkpoint. */
+  rollbacks: number;
   /** The batch in force or last read: who chose it, out of what, and why. */
   batch: {
     by: string;
@@ -1556,9 +1560,13 @@ export function policySummary(rt: WorldRuntime): {
   let demonstrated = 0;
   let notYet = 0;
   let acts = 0;
+  let personal = 0;
+  let rollbacks = 0;
   for (const body of rt.sim.bodies) {
     if (!body.policy) continue;
     acts += body.policy.acts;
+    if (body.policy.delta.steps > 0) personal++;
+    rollbacks += body.policy.delta.rollbacks;
     const verdict = learningOf(body.policy);
     if (verdict.demonstrated) demonstrated++;
     else if (verdict.samples > 0) notYet++;
@@ -1573,6 +1581,8 @@ export function policySummary(rt: WorldRuntime): {
     demonstrated,
     notYet,
     coverage: round(poolCoverage(rt.sim.policy), 3),
+    personal,
+    rollbacks,
     batch: rt.sim.policy.curation
       ? {
           by: rt.sim.policy.curation.by,

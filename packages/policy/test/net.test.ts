@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  POLICY_ACTIONS, POLICY_FEATURES, POLICY_SHAPE, argmax, batchOf, featureVector, forward, newPolicy,
-  normalizePolicy, policyHash, sample, sampleId, train, type PolicyRecord, type PolicySample,
+  POLICY_ACTIONS, POLICY_FEATURES, POLICY_SHAPE, argmax, batchOf, effectiveWeights, featureVector, forward, newPolicy,
+  newPolicyDelta, normalizeDelta, normalizePolicy, policyHash, sample, sampleId, train, trainDelta,
+  type PolicyRecord, type PolicySample,
 } from '../src';
 
 /** The same mind twice: a fresh policy of one seed is a pure function of that seed. */
@@ -334,5 +335,108 @@ describe('the emphasis a batch is read with', () => {
     }, { batch: 4, creditMin: 0.25, creditMax: 2 });
     expect(picks.map((p) => sampleId(p.sample))).toEqual([sampleId(a), sampleId(b)]);
     expect(picks.map((p) => p.credit)).toEqual([2, 0.25]);
+  });
+});
+
+describe('per-body checkpoint — PolicyDelta', () => {
+  it('a zero delta decides exactly as the shared network and hashes as zero weights', () => {
+    const base = newPolicy(1245);
+    const delta = newPolicyDelta();
+    expect(delta.steps).toBe(0);
+    expect(delta.rollbacks).toBe(0);
+    expect(delta.hash).toBe(policyHash(delta));
+    const effective = effectiveWeights(base, delta);
+    expect(effective.w1).toEqual(base.w1);
+    expect(effective.b2).toEqual(base.b2);
+    expect(forward(effective, situation(), EXPLORE).probs).toEqual(forward(base, situation(), EXPLORE).probs);
+  });
+
+  it('a personal step moves only the delta and leaves the shared network untouched', () => {
+    const base = newPolicy(3141);
+    const baseSnapshot = JSON.stringify(base);
+    const delta = newPolicyDelta();
+    const before = policyHash(effectiveWeights(base, delta));
+    const step = trainDelta(base, delta, [sampleOf(situation(0.4), 2, 0.3)], {
+      lr: 0.01, baselineTau: 1e9, explore: EXPLORE,
+    });
+    expect(step.rejected).toBe(false);
+    expect(step.before).toBe(before);
+    expect(step.after).not.toBe(step.before);
+    expect(delta.steps).toBe(1);
+    expect(delta.rollbacks).toBe(0);
+    expect(delta.hash).toBe(policyHash(delta));
+    // The shared network is byte-for-byte what it was.
+    expect(JSON.stringify(base)).toBe(baseSnapshot);
+    // And the body's effective weights are no longer the shared ones.
+    expect(policyHash(effectiveWeights(base, delta))).not.toBe(before);
+  });
+
+  it('the same base, delta and experiences give the same delta hash twice', () => {
+    const run = (): { deltaHash: string; before: string; after: string } => {
+      const base = newPolicy(555);
+      const delta = newPolicyDelta();
+      const step = trainDelta(base, delta, [sampleOf(situation(0.3), 1, 0.2), sampleOf(situation(0.7), 3, -0.1)], {
+        lr: 0.02, baselineTau: 24, explore: EXPLORE,
+      });
+      return { deltaHash: delta.hash, before: step.before, after: step.after };
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it('a NaN gain is refused: the delta is left at its last good weights and the rollback is counted', () => {
+    const base = newPolicy(8888);
+    const delta = newPolicyDelta();
+    const good = trainDelta(base, delta, [sampleOf(situation(0.4), 0, 0.3)], {
+      lr: 0.01, baselineTau: 1e9, explore: EXPLORE,
+    });
+    expect(good.rejected).toBe(false);
+    const weightsBefore = JSON.stringify({ ...delta, rollbacks: 0 });
+    const before = policyHash(effectiveWeights(base, delta));
+    const bad = trainDelta(base, delta, [sampleOf(situation(0.4), 1, Number.NaN)], {
+      lr: 0.01, baselineTau: 1e9, explore: EXPLORE,
+    });
+    expect(bad.rejected).toBe(true);
+    expect(bad.reason).toBe('non-finite');
+    expect(bad.before).toBe(before);
+    expect(bad.after).toBe(before);
+    expect(delta.rollbacks).toBe(1);
+    expect(JSON.stringify({ ...delta, rollbacks: 0 })).toBe(weightsBefore);
+  });
+
+  it('a step that would push a weight past the bound is refused as out-of-bounds', () => {
+    const base = newPolicy(777);
+    const delta = newPolicyDelta();
+    const weightsBefore = JSON.stringify({ ...delta, rollbacks: 0 });
+    const step = trainDelta(base, delta, [sampleOf(situation(0.5), 2, 0.5)], {
+      lr: 1e9, baselineTau: 1e9, explore: EXPLORE,
+    });
+    expect(step.rejected).toBe(true);
+    expect(step.reason).toBe('out-of-bounds');
+    expect(delta.rollbacks).toBe(1);
+    expect(delta.steps).toBe(0);
+    expect(JSON.stringify({ ...delta, rollbacks: 0 })).toBe(weightsBefore);
+  });
+
+  it('normalizeDelta keeps a valid delta and returns a fresh zero delta for a broken one', () => {
+    const base = newPolicy(42);
+    const delta = newPolicyDelta();
+    trainDelta(base, delta, [sampleOf(situation(0.4), 0, 0.3)], {
+      lr: 0.01, baselineTau: 1e9, explore: EXPLORE,
+    });
+    const kept = normalizeDelta(JSON.parse(JSON.stringify(delta)));
+    expect(kept.hash).toBe(delta.hash);
+    expect(kept.steps).toBe(delta.steps);
+    expect(kept.w1).toEqual(delta.w1);
+    for (const broken of [
+      null,
+      { w1: [1, 2], b1: [3], w2: [4], b2: [5] },
+      { ...delta, w1: [Number.NaN, ...delta.w1.slice(1)] },
+      { ...delta, b2: delta.b2.slice(0, 1) },
+    ]) {
+      const fresh = normalizeDelta(broken);
+      expect(fresh.steps).toBe(0);
+      expect(fresh.hash).toBe(newPolicyDelta().hash);
+      expect(fresh.w1).toEqual(newPolicyDelta().w1);
+    }
   });
 });

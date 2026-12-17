@@ -2102,6 +2102,20 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             policyJournals.set(rt.row.id, policy.steps);
           } catch { /* the journal is a witness: a failed write must never stop the world */ }
         }
+        // A body's personal step that was rolled back to its own checkpoint
+        // (S5): the journal keeps whose policy, why, the batch it read, the
+        // learning rate and the effective weights hash before and after. Drained
+        // on every tick, whether or not a world step is due.
+        if (rt.bodyWorld.policyRollbacks.length) {
+          const rollbacks = rt.bodyWorld.policyRollbacks.splice(0);
+          for (const rb of rollbacks) {
+            try {
+              store.recordPolicyRollback(
+                rt.row.id, rb.bodyId, rb.tick, rb.reason, rb.lr, rb.batch, rb.before, rb.after,
+              );
+            } catch { /* the journal is a witness: a failed write must never stop the world */ }
+          }
+        }
       }
       // The will is asked *after* the tick has completed, in its own turn of the
       // event loop, and never awaited: no model call happens inside the stepping

@@ -1,21 +1,29 @@
 import {
   POLICY_ACTIONS,
   POLICY_FEATURES,
+  POLICY_SHAPE,
   batchCoverage,
   batchOf,
+  effectiveWeights,
   featureVector,
   forward,
   labelBatch,
   newPolicy,
+  newPolicyDelta,
+  normalizeDelta,
   normalizePolicy,
+  policyHash,
   sample,
   sampleId,
   train,
+  trainDelta,
   type BatchCuration,
+  type PolicyDelta,
   type PolicyFeature,
   type PolicyRecord,
   type PolicySample,
   type PolicyStep,
+  type StepRejectReason,
 } from '@ais/policy';
 import { POLICY } from './params';
 
@@ -109,6 +117,15 @@ export interface BodyPolicyState {
   laterN: number;
   /** The gains of its most recent acts, for the sheet and the rollback check. */
   recent: number[];
+  /**
+   * The body's own part of the policy: what its own measured outcomes added to
+   * the shared network (S5, per-body checkpoint). A body decides with
+   * `shared + delta`; its personal step writes only here, so a rollback restores
+   * this body's last known-good weights and leaves every other body untouched.
+   */
+  delta: PolicyDelta;
+  /** The simulated minute of this body's last personal training step. */
+  trainedAt: number;
 }
 
 /** A body that has lived nothing: no situation pending, nothing measured. */
@@ -127,6 +144,8 @@ export function newBodyPolicy(): BodyPolicyState {
     laterSq: 0,
     laterN: 0,
     recent: [],
+    delta: newPolicyDelta(),
+    trainedAt: 0,
   };
 }
 
@@ -166,6 +185,10 @@ export function normalizeBodyPolicy(raw: unknown): BodyPolicyState {
     laterSq: num(r.laterSq),
     laterN: Math.max(0, Math.floor(num(r.laterN))),
     recent: Array.isArray(r.recent) ? r.recent.filter((v) => typeof v === 'number' && Number.isFinite(v)).slice(-POLICY.PROOF_WINDOW) : [],
+    // A snapshot written before bodies had their own checkpoint carries no
+    // delta: it starts from the shared network as it is, which is the zero delta.
+    delta: normalizeDelta(r.delta),
+    trainedAt: num(r.trainedAt),
   };
 }
 
@@ -276,10 +299,38 @@ export interface PolicyChoice {
  * the *caller's* question (`mayTake` in `body.ts`), because only the body layer
  * knows the ground it stands on.
  */
-export function chooseDiscretionary(rec: PolicyRecord, situation: readonly number[], u: number): PolicyChoice {
-  const { probs } = forward(rec, situation, POLICY.EXPLORE);
+export function chooseDiscretionary(
+  rec: PolicyRecord,
+  situation: readonly number[],
+  u: number,
+  delta?: PolicyDelta | null,
+): PolicyChoice {
+  const weights = delta ? effectiveWeights(rec, delta) : rec;
+  const { probs } = forward(weights, situation, POLICY.EXPLORE);
   const index = sample(probs, u);
   return { index, verb: POLICY_ACTIONS[index], probs };
+}
+
+/**
+ * Whether a set of weights still yields a usable decision from a situation:
+ * the watchdog that runs after a personal step (S5). A policy that returns NaN,
+ * a distribution that is not a distribution, or an action the body cannot name
+ * is not a mind that may keep deciding.
+ */
+export function decisionHealthy(
+  weights: Pick<PolicyRecord, 'w1' | 'b1' | 'w2' | 'b2'>,
+  situation: readonly number[],
+): boolean {
+  const { probs } = forward(weights, situation, POLICY.EXPLORE);
+  if (probs.length !== POLICY_ACTIONS.length) return false;
+  let sum = 0;
+  for (const p of probs) {
+    if (!Number.isFinite(p) || p < 0 || p > 1) return false;
+    sum += p;
+  }
+  if (Math.abs(sum - 1) > 1e-6) return false;
+  const index = sample(probs, 0.5);
+  return Number.isInteger(index) && index >= 0 && index < POLICY_ACTIONS.length;
 }
 
 /** Whether a training step is due at this simulated minute. */
@@ -410,6 +461,193 @@ export function trainPolicy(rec: PolicyRecord, tick: number): PolicyStep | null 
 /** What share of the band's lived experience a mind has actually read. */
 export function poolCoverage(rec: PolicyRecord): number {
   return batchCoverage(rec);
+}
+
+/**
+ * A rollback of one body's own policy, in the shape the training journal keeps
+ * (S5): whose policy was restored, when, why, the batch it read, the learning
+ * rate and the effective weights hash before and after (equal when rolled back).
+ */
+export interface PolicyRollback {
+  /** Whose policy was restored. */
+  bodyId: string;
+  /** The simulated minute of the step. */
+  tick: number;
+  /** Why the step was refused: the arithmetic (`non-finite`, `out-of-bounds`) or the watchdog (`invalid-action`). */
+  reason: StepRejectReason;
+  /** The learning rate the refused step would have taken. */
+  lr: number;
+  /** The experiences the step read, by their own keys (`bodyId|tick|action`). */
+  batch: string[];
+  /** Digest of the body's effective weights before the step. */
+  before: string;
+  /** Digest after: equal to `before`, because the step was rolled back. */
+  after: string;
+}
+
+/** What one body's personal step did, with what its journal row needs. */
+export interface BodyStepResult {
+  bodyId: string;
+  /** Effective weights hash before and after (equal on a rollback). */
+  before: string;
+  after: string;
+  /** Experiences read, by their own keys. */
+  batch: string[];
+  /** The refusal when there was one, or null when the step was accepted. */
+  rollback: PolicyRollback | null;
+}
+
+/**
+ * One body's personal step (S5, per-body checkpoint).
+ *
+ * The network is still one and shared; this body's *own* experiences — the ones
+ * carrying its id in the shared pool — are read through the same label as the
+ * world's step and applied to its own delta on top of the shared weights. It is
+ * taken at most once per `POLICY.PERSONAL_TRAIN_EVERY_MINUTES`, reads up to
+ * `POLICY.PERSONAL_BATCH` of its own experiences, and waits until the pool
+ * holds at least `POLICY.PERSONAL_MIN_SAMPLES` of them. A step whose arithmetic
+ * leaves the world of finite numbers (`non-finite`, `out-of-bounds`) or whose
+ * watchdog check fails (`invalid-action`) is rolled back to the delta as it was
+ * — this body's last known-good weights — and reported so the world can journal
+ * it; no other body's policy is touched. `own` is the body's slice of the pool,
+ * handed in by the caller that already scanned it.
+ */
+export function trainBodyPolicy(
+  base: PolicyRecord,
+  state: BodyPolicyState,
+  bodyId: string,
+  tick: number,
+  own?: readonly PolicySample[],
+): BodyStepResult | null {
+  if (tick - state.trainedAt < POLICY.PERSONAL_TRAIN_EVERY_MINUTES) return null;
+  const mine = own ?? base.pool.filter((s) => s.bodyId === bodyId);
+  if (mine.length < POLICY.PERSONAL_MIN_SAMPLES) return null;
+  const view: PolicyRecord = { ...base, pool: mine.slice(), baseline: state.delta.baseline };
+  const chosen = labelBatch(view, {
+    batch: POLICY.PERSONAL_BATCH,
+    now: tick,
+    recencyMinutes: POLICY.RECENCY_MINUTES,
+    noveltyScale: POLICY.NOVELTY_SCALE,
+    noveltyWeight: POLICY.NOVELTY_WEIGHT,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+  const picks = batchOf(view, chosen, {
+    batch: POLICY.PERSONAL_BATCH,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+  state.trainedAt = tick;
+  if (!picks.length) return null;
+  const examples = picks.map(({ sample, credit }) => {
+    sample.used = (sample.used ?? 0) + 1;
+    return { ...sample, credit: clampCredit(credit) };
+  });
+  const batch = picks.map(({ sample }) => sampleId(sample));
+  // The checkpoint is kept aside for the watchdog: `trainDelta` already writes
+  // nothing back when the arithmetic refuses the step, and only the probe of
+  // the updated weights needs the delta put back as it was.
+  const checkpoint = {
+    w1: state.delta.w1.slice(),
+    b1: state.delta.b1.slice(),
+    w2: state.delta.w2.slice(),
+    b2: state.delta.b2.slice(),
+    baseline: state.delta.baseline,
+    steps: state.delta.steps,
+    at: state.delta.at,
+    hash: state.delta.hash,
+  };
+  const step: PolicyStep = trainDelta(base, state.delta, examples, {
+    lr: POLICY.LR,
+    baselineTau: POLICY.BASELINE_TAU,
+    explore: POLICY.EXPLORE,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+  if (step.rejected) {
+    const reason: StepRejectReason = step.reason ?? 'non-finite';
+    return {
+      bodyId, before: step.before, after: step.before, batch,
+      rollback: { bodyId, tick, reason, lr: POLICY.LR, batch, before: step.before, after: step.before },
+    };
+  }
+  const probe = state.situation && state.situation.length === POLICY_FEATURES.length
+    ? state.situation
+    : new Array(POLICY_FEATURES.length).fill(0);
+  if (!decisionHealthy(effectiveWeights(base, state.delta), probe)) {
+    state.delta.w1 = checkpoint.w1;
+    state.delta.b1 = checkpoint.b1;
+    state.delta.w2 = checkpoint.w2;
+    state.delta.b2 = checkpoint.b2;
+    state.delta.baseline = checkpoint.baseline;
+    state.delta.steps = checkpoint.steps;
+    state.delta.at = checkpoint.at;
+    state.delta.hash = checkpoint.hash;
+    state.delta.rollbacks += 1;
+    return {
+      bodyId, before: step.before, after: step.before, batch,
+      rollback: { bodyId, tick, reason: 'invalid-action', lr: POLICY.LR, batch, before: step.before, after: step.before },
+    };
+  }
+  state.delta.at = tick;
+  return { bodyId, before: step.before, after: step.after, batch, rollback: null };
+}
+
+/** The weights a body decides with, as a digest: shared network plus its delta. */
+export function bodyPolicyHash(
+  base: Pick<PolicyRecord, 'w1' | 'b1' | 'w2' | 'b2'>,
+  state: BodyPolicyState,
+): string {
+  return policyHash(effectiveWeights(base, state.delta));
+}
+
+/**
+ * Export one body's policy as text: its delta on the shared network, versioned.
+ * The body can be imported into a world whose shared weights are rebuilt from
+ * the same seed — the delta is the part that belongs to the individual.
+ */
+export function exportBodyPolicy(state: BodyPolicyState): string {
+  return JSON.stringify({ version: 1, delta: state.delta });
+}
+
+/**
+ * Import one body's policy from `exportBodyPolicy`, or null when the text is not
+ * a checkpoint. Strict on purpose: the shape is checked, every weight must be a
+ * finite number of the right length, and the declared digest must match the
+ * weights — a file that names one policy and carries another is refused, never
+ * repaired into something the world never had.
+ */
+export function importBodyPolicy(text: string): PolicyDelta | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { version?: unknown; delta?: unknown };
+  if (r.version !== 1 || !r.delta || typeof r.delta !== 'object') return null;
+  const d = r.delta as Partial<PolicyDelta>;
+  const { features, hidden, actions } = POLICY_SHAPE;
+  const sizes: Array<[unknown, number]> = [
+    [d.w1, hidden * features],
+    [d.b1, hidden],
+    [d.w2, actions * hidden],
+    [d.b2, actions],
+  ];
+  for (const [arr, n] of sizes) {
+    if (!Array.isArray(arr) || arr.length !== n || !arr.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      return null;
+    }
+  }
+  if (typeof d.baseline !== 'number' || !Number.isFinite(d.baseline)) return null;
+  if (typeof d.at !== 'number' || !Number.isFinite(d.at)) return null;
+  if (typeof d.steps !== 'number' || !Number.isInteger(d.steps) || d.steps < 0) return null;
+  if (typeof d.rollbacks !== 'number' || !Number.isInteger(d.rollbacks) || d.rollbacks < 0) return null;
+  if (typeof d.hash !== 'string' || !d.hash) return null;
+  const delta = normalizeDelta(d);
+  if (delta.hash !== d.hash) return null;
+  return delta;
 }
 
 /**

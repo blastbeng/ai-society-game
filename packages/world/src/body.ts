@@ -42,7 +42,8 @@ import { nameText, type PersonName } from './naming';
 import { pruneCuration, type PolicyRecord, type PolicySample } from '@ais/policy';
 import {
   chooseDiscretionary, learningOf, newBodyPolicy, normalizeBodyPolicy, noteGain, recordSituation, settlePolicy,
-  situationVector, trainPolicy, type BodyPolicyState, type LearningVerdict, type NeedsAt, type PolicySituation,
+  situationVector, trainBodyPolicy, trainPolicy, type BodyPolicyState, type LearningVerdict, type NeedsAt,
+  type PolicyRollback, type PolicySituation,
 } from './policy';
 
 /**
@@ -905,6 +906,14 @@ export class BodyWorld {
    * until it is given one.
    */
   policy: PolicyRecord | null = null;
+  /**
+   * Policies that were rolled back to their body's own checkpoint (S5).
+   *
+   * A queue of witnesses for the server's training journal, drained after every
+   * tick: it is never read back by the simulation and never saved, because the
+   * restored weights themselves are the state.
+   */
+  policyRollbacks: PolicyRollback[] = [];
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
@@ -937,11 +946,40 @@ export class BodyWorld {
     }
   }
 
-  /** Take one training step if the cadence is due. Outside every body's decision. */
-  trainIfDue(tick: number): boolean {
+  /**
+   * Take the training steps the cadence makes due: the world's shared step,
+   * then one personal step per body (S5, per-body checkpoint).
+   *
+   * The shared step reads lives across the band and writes the shared network;
+   * a body's personal step reads only its own experiences and writes only its
+   * own delta. The pool is scanned once for every body whose cadence is due,
+   * and a rolled-back step is queued for the journal. Outside every body's
+   * decision, as before.
+   */
+  trainIfDue(tick: number, bodies?: readonly Body[]): boolean {
     const policy = this.policy;
     if (!policy) return false;
     const step = trainPolicy(policy, tick);
+    if (bodies) {
+      const due: Array<{ body: Body; state: BodyPolicyState }> = [];
+      for (const body of bodies) {
+        if (body.cause || !body.policy) continue;
+        if (tick - body.policy.trainedAt < POLICY.PERSONAL_TRAIN_EVERY_MINUTES) continue;
+        due.push({ body, state: body.policy });
+      }
+      if (due.length) {
+        const own = new Map<string, PolicySample[]>();
+        for (const sample of policy.pool) {
+          const list = own.get(sample.bodyId);
+          if (list) list.push(sample);
+          else own.set(sample.bodyId, [sample]);
+        }
+        for (const { body, state } of due) {
+          const result = trainBodyPolicy(policy, state, body.id, tick, own.get(body.id) ?? []);
+          if (result?.rollback) this.policyRollbacks.push(result.rollback);
+        }
+      }
+    }
     return !!step && !step.rejected;
   }
 
@@ -2670,7 +2708,7 @@ function chooseQuietly(world: BodyWorld, body: Body, tick: number, seen: ReturnT
   // the minute, never from a clock: the same world at the same minute proposes
   // the same thing.
   const u = hash2(hashId(body.id) ^ Math.imul(state.acts + 1, 0x9e3779b1), Math.round(tick), 3);
-  const choice = chooseDiscretionary(policy, features, u);
+  const choice = chooseDiscretionary(policy, features, u, state.delta);
   // What the ground allows, in the order of the distribution: the proposed verb
   // first, then the others by how probable the mind held them.
   const order = choice.probs
@@ -5503,7 +5541,7 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
    * step per `POLICY.TRAIN_EVERY_MINUTES`, local, deterministic and journaled,
    * and nothing in the world waits for it.
    */
-  if (bodies.length) world.trainIfDue(tick);
+  if (bodies.length) world.trainIfDue(tick, bodies);
   return events;
 }
 

@@ -484,7 +484,12 @@ export class Store {
         advantage REAL NOT NULL,
         hash_before TEXT NOT NULL,
         hash_after TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'step',
+        body_id TEXT,
+        reason TEXT,
+        batch TEXT,
+        lr REAL
       );
       CREATE INDEX IF NOT EXISTS policy_steps_world ON policy_steps(world_id, id);
       -- The decision journal: every answer a model gave that the world used, one
@@ -513,6 +518,16 @@ export class Store {
     if (!columns.some((c) => c.name === 'is_master')) {
       this.db.exec('ALTER TABLE users ADD COLUMN is_master INTEGER NOT NULL DEFAULT 0;');
     }
+    // A training journal written before rollbacks had their own rows carries the
+    // world's steps only: the new columns are added in place, with the defaults
+    // of a world step, never with a table rebuild.
+    const policyColumns = this.db.prepare('PRAGMA table_info(policy_steps)').all() as unknown as { name: string }[];
+    const have = new Set(policyColumns.map((c) => c.name));
+    if (!have.has('kind')) this.db.exec("ALTER TABLE policy_steps ADD COLUMN kind TEXT NOT NULL DEFAULT 'step';");
+    if (!have.has('body_id')) this.db.exec('ALTER TABLE policy_steps ADD COLUMN body_id TEXT;');
+    if (!have.has('reason')) this.db.exec('ALTER TABLE policy_steps ADD COLUMN reason TEXT;');
+    if (!have.has('batch')) this.db.exec('ALTER TABLE policy_steps ADD COLUMN batch TEXT;');
+    if (!have.has('lr')) this.db.exec('ALTER TABLE policy_steps ADD COLUMN lr REAL;');
   }
 
   /** How many accounts this database holds: what tells a first boot from a world already in use. */
@@ -1067,15 +1082,37 @@ export class Store {
     `).run(worldId, tick, steps, samples, advantage, hashBefore, hashAfter, Date.now());
   }
 
+  /**
+   * One rolled-back personal step (S5, per-body checkpoint): whose policy was
+   * restored, why (`non-finite`, `out-of-bounds`, `invalid-action`), the batch it
+   * read (sample keys, JSON), the learning rate and the effective weights hash
+   * before and after (equal). A witness like the step rows, never an input.
+   */
+  recordPolicyRollback(
+    worldId: string, bodyId: string, tick: number, reason: string, lr: number,
+    batch: readonly string[], hashBefore: string, hashAfter: string,
+  ): void {
+    this.db.prepare(`
+      INSERT INTO policy_steps
+        (world_id, tick, steps, samples, advantage, hash_before, hash_after, created_at, kind, body_id, reason, batch, lr)
+      VALUES (?, ?, 0, ?, 0, ?, ?, ?, 'rollback', ?, ?, ?, ?)
+    `).run(
+      worldId, tick, batch.length, hashBefore, hashAfter, Date.now(), bodyId, reason,
+      JSON.stringify(batch), lr,
+    );
+  }
+
   /** The last steps of a world's training, newest first. */
   listPolicySteps(worldId: string, limit = 20): Array<{
     id: number; world_id: string; tick: number; steps: number; samples: number;
     advantage: number; hash_before: string; hash_after: string; created_at: number;
+    kind: string; body_id: string | null; reason: string | null; batch: string | null; lr: number | null;
   }> {
     return this.db.prepare('SELECT * FROM policy_steps WHERE world_id = ? ORDER BY id DESC LIMIT ?')
       .all(worldId, Math.max(1, Math.min(200, limit))) as unknown as Array<{
         id: number; world_id: string; tick: number; steps: number; samples: number;
         advantage: number; hash_before: string; hash_after: string; created_at: number;
+        kind: string; body_id: string | null; reason: string | null; batch: string | null; lr: number | null;
       }>;
   }
 

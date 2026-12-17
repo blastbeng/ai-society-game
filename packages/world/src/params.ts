@@ -3393,6 +3393,24 @@ export const POLICY = {
    * a property of the question, not of the world, so it is asked per call.
    */
   CURATE_MAX_TOKENS: 1_500,
+  /*
+   * The personal step (S5, per-body checkpoint). The network is still one and
+   * shared — one architecture, one set of weights every body proposes from — and
+   * what belongs to the individual is the delta its own measured outcomes added
+   * on top of it: a body decides with `shared + own`, and its step is written
+   * back only into its own delta. So a body's bad step is paid by nobody else,
+   * a rollback restores that body's last known-good weights and nothing else,
+   * and every body's policy can be hashed, exported and imported on its own.
+   */
+  /**
+   * The most of its own experiences a body's personal step reads. Small on
+   * purpose: the individual sees its own life, the world's step sees the band.
+   */
+  PERSONAL_BATCH: 8,
+  /** Fewer of its own experiences than this in the pool and the personal step waits. */
+  PERSONAL_MIN_SAMPLES: 4,
+  /** How often one body takes a personal step (simulated minutes, 60 = an hour). */
+  PERSONAL_TRAIN_EVERY_MINUTES: 60,
 } as const;
 
 /**

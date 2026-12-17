@@ -442,7 +442,16 @@ export interface PolicyStep {
   after: string;
   /** True when the step was thrown away because the update diverged. */
   rejected: boolean;
+  /**
+   * Why a step was thrown away and the weights restored, when it was: an update
+   * that produced a value that is not a finite number (`non-finite`), or one
+   * that would have pushed a weight past `WEIGHT_MAX` (`out-of-bounds`).
+   */
+  reason?: StepRejectReason;
 }
+
+/** The reasons a step can be rolled back to its own checkpoint for. */
+export type StepRejectReason = 'non-finite' | 'out-of-bounds' | 'invalid-action';
 
 /** Bounds a weight may not cross: past them the mind is not learning, it is exploding. */
 const WEIGHT_MAX = 1e4;
@@ -596,8 +605,10 @@ export function train(
   for (let i = 0; i < dB1.length; i++) rec.b1[i] = rec.b1[i] + scale * dB1[i];
   for (let i = 0; i < dW2.length; i++) rec.w2[i] = rec.w2[i] + scale * dW2[i];
   for (let i = 0; i < dB2.length; i++) rec.b2[i] = rec.b2[i] + scale * dB2[i];
-  const healthy = [...rec.w1, ...rec.b1, ...rec.w2, ...rec.b2].every((v) => Number.isFinite(v) && Math.abs(v) <= WEIGHT_MAX);
-  if (!healthy) {
+  const next = [...rec.w1, ...rec.b1, ...rec.w2, ...rec.b2];
+  const finite = next.every((v) => Number.isFinite(v));
+  const bounded = finite && next.every((v) => Math.abs(v) <= WEIGHT_MAX);
+  if (!bounded) {
     rec.w1 = keep.w1;
     rec.b1 = keep.b1;
     rec.w2 = keep.w2;
@@ -607,7 +618,7 @@ export function train(
     rec.prevHash = before;
     return {
       samples: read, advantage: advantageSum / Math.max(1, read), emphasis: creditSum / Math.max(1, read),
-      before, after: before, rejected: true,
+      before, after: before, rejected: true, reason: finite ? 'out-of-bounds' : 'non-finite',
     };
   }
   rec.steps += 1;
@@ -629,6 +640,155 @@ export function train(
  * curation and no label trains on.
  */
 export type TrainingExample = PolicySample & { credit?: number };
+
+/** The four weight arrays of a network — the part of a policy that decides. */
+export type PolicyWeights = Pick<PolicyRecord, 'w1' | 'b1' | 'w2' | 'b2'>;
+
+/**
+ * One body's own part of the policy: the delta its updates applied on top of the
+ * shared network (S5, per-body checkpoint).
+ *
+ * The constitution's shape is kept exactly — **one network, one architecture** —
+ * and what belongs to the individual is what its own measured outcomes added to
+ * it. A body decides with `base + delta`; its step is taken on a copy of those
+ * effective weights, and only the change is written back into its own delta. So
+ * one body's bad update is paid by nobody else: the shared network is never
+ * written by a body's step, and every other body's delta is untouched.
+ *
+ * The delta is also the body's own **checkpoint**: a step that would leave the
+ * world of finite numbers is refused, the delta is left exactly as it was (its
+ * last known-good weights) and the refusal is counted in `rollbacks` and sent to
+ * the training journal. `hash` is the digest of the delta's own weights — it is
+ * state, so the world's state hash covers every body's policy separately.
+ */
+export interface PolicyDelta {
+  w1: number[];
+  b1: number[];
+  w2: number[];
+  b2: number[];
+  /** The body's own running mean of what its acts gave. */
+  baseline: number;
+  /** Personal steps that were accepted. */
+  steps: number;
+  /** Digest of the delta weights alone (quantised): the body's policy hash. */
+  hash: string;
+  /** The simulated minute of the last accepted step. */
+  at: number;
+  /** Steps refused and rolled back to this body's last known-good weights. */
+  rollbacks: number;
+}
+
+/** A delta that has lived nothing: every weight zero, the shared network as it is. */
+export function newPolicyDelta(): PolicyDelta {
+  const { features, hidden, actions } = POLICY_SHAPE;
+  const delta: PolicyDelta = {
+    w1: new Array(hidden * features).fill(0),
+    b1: new Array(hidden).fill(0),
+    w2: new Array(actions * hidden).fill(0),
+    b2: new Array(actions).fill(0),
+    baseline: 0,
+    steps: 0,
+    hash: '',
+    at: 0,
+    rollbacks: 0,
+  };
+  delta.hash = policyHash(delta);
+  return delta;
+}
+
+/** A delta read back from a snapshot: the shape is a gate, never a repair. */
+export function normalizeDelta(raw: unknown): PolicyDelta {
+  const fresh = newPolicyDelta();
+  if (!raw || typeof raw !== 'object') return fresh;
+  const r = raw as Partial<PolicyDelta>;
+  const { features, hidden, actions } = POLICY_SHAPE;
+  const sizes: Array<[unknown, number]> = [
+    [r.w1, hidden * features],
+    [r.b1, hidden],
+    [r.w2, actions * hidden],
+    [r.b2, actions],
+  ];
+  for (const [arr, n] of sizes) {
+    if (!Array.isArray(arr) || arr.length !== n || !arr.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      return fresh;
+    }
+  }
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const delta: PolicyDelta = {
+    w1: (r.w1 as number[]).slice(),
+    b1: (r.b1 as number[]).slice(),
+    w2: (r.w2 as number[]).slice(),
+    b2: (r.b2 as number[]).slice(),
+    baseline: num(r.baseline),
+    steps: Math.max(0, Math.floor(num(r.steps))),
+    hash: '',
+    at: num(r.at),
+    rollbacks: Math.max(0, Math.floor(num(r.rollbacks))),
+  };
+  delta.hash = policyHash(delta);
+  return delta;
+}
+
+/** The weights a body decides with: the shared network plus its own delta. */
+export function effectiveWeights(
+  base: Pick<PolicyRecord, 'w1' | 'b1' | 'w2' | 'b2'>,
+  delta: Pick<PolicyDelta, 'w1' | 'b1' | 'w2' | 'b2'>,
+): PolicyWeights {
+  return {
+    w1: base.w1.map((v, i) => v + delta.w1[i]),
+    b1: base.b1.map((v, i) => v + delta.b1[i]),
+    w2: base.w2.map((v, i) => v + delta.w2[i]),
+    b2: base.b2.map((v, i) => v + delta.b2[i]),
+  };
+}
+
+/**
+ * One personal step: the same gradient as `train`, taken on the body's own
+ * effective weights (`base + delta`) and applied to its own delta alone.
+ *
+ * The step is computed on a copy; only if it is healthy is the difference from
+ * the shared network written back into the delta. A refused step leaves the
+ * delta exactly as it was — the body's last known-good weights — counts the
+ * refusal in `rollbacks` and returns the reason, so the caller can journal it.
+ */
+export function trainDelta(
+  base: Pick<PolicyRecord, 'w1' | 'b1' | 'w2' | 'b2'>,
+  delta: PolicyDelta,
+  samples: readonly TrainingExample[],
+  options: PolicyTrainOptions,
+): PolicyStep {
+  const merged = effectiveWeights(base, delta);
+  const before = policyHash(merged);
+  const rec: PolicyRecord = {
+    ...merged,
+    baseline: delta.baseline,
+    steps: delta.steps,
+    hash: before,
+    prevHash: before,
+    advantage: 0,
+    trainedAt: delta.at,
+    pool: [],
+    curation: null,
+  };
+  const step = train(rec, samples, options);
+  if (step.rejected) {
+    delta.rollbacks += 1;
+    return { ...step, before, after: before, rejected: true, reason: step.reason ?? 'non-finite' };
+  }
+  // `train` returns early on an empty or unweighted batch without touching the
+  // record: nothing was applied and nothing is written back.
+  if (rec.steps !== delta.steps + 1) {
+    return { ...step, before, after: before };
+  }
+  for (let i = 0; i < delta.w1.length; i++) delta.w1[i] = rec.w1[i] - base.w1[i];
+  for (let i = 0; i < delta.b1.length; i++) delta.b1[i] = rec.b1[i] - base.b1[i];
+  for (let i = 0; i < delta.w2.length; i++) delta.w2[i] = rec.w2[i] - base.w2[i];
+  for (let i = 0; i < delta.b2.length; i++) delta.b2[i] = rec.b2[i] - base.b2[i];
+  delta.baseline = rec.baseline;
+  delta.steps += 1;
+  delta.hash = policyHash(delta);
+  return { ...step, before, after: rec.hash };
+}
 
 /** What a batch is chosen by, every number supplied by the world's parameters. */
 export interface BatchLabelOptions {
