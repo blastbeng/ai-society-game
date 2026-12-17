@@ -11676,3 +11676,52 @@ remains open. The shared step still trains the shared record on the whole pool, 
 (**9**) and `apps/server/test/checkpoint.test.ts` (**2**). CI run **`50083168879`** on `913c2cf`: typecheck,
 secrecy, the four shards, build and images green. The measurement, red runs and audits are in `MEASURE.md`
 §"Session 158". Issue #15 is closed with this unit.
+
+## Decision D75 — what "two individuals diverge" means, and how it is measured (2026-12-17, session 159)
+
+Issue #16 asked for the S5 clause *two individuals with the same architecture and different histories
+diverge* to become a measured number instead of an argument. The decision fixes both the quantity and the
+verdict rule, so a later session cannot change the yardstick to suit a result.
+
+**1 — The quantity is the total variation distance at a common situation.** Two bodies are asked **the same
+situation vector** — never their own features — through `effectiveWeights(policy, body.delta)`
+(`forward(..., POLICY.EXPLORE).probs`), and their answers are compared by
+`totalVariation(p, q) = ½ Σ |p_i − q_i|` (`packages/policy/src/net.ts`), in [0, 1]: 0 means the two would
+take the same verb with the same probability, 1 means they never agree. The vector is asked of every living
+body with a personal step; the probe never carries the body's identity, so the difference between two
+answers is what their own measured outcomes added to the shared base and nothing else. Two probes are
+reported for one run: the **band probe** (mean of each living body's latest sample features — what the band
+is actually facing) and the **neutral probe** (`situationVector({ water: 0.5, energy: 0.5 })`, the rest 0 — a
+fixed situation no body's own features influence). The shared network against a zero delta is the control
+and has distance 0 by construction.
+
+**2 — The aggregate is the mean pair distance with a bootstrap interval over bodies.** For every unordered
+pair of the living bodies with a personal delta, the script records both distributions and the TVD; the
+summary reports mean / median / min / max over the pairs and a **95 % percentile interval of the mean pair
+TVD** obtained by resampling bodies (2000 resamples, deterministic mulberry32 seeded from the world seed) —
+bodies are the independent unit, not pairs.
+
+**3 — The verdict is mechanical.** `divergence demonstrated` when an interval of the mean pair distance
+excludes zero, otherwise `divergence not demonstrated` and the issue stays open with the collected data.
+The threshold is the interval, not an effect size chosen after the fact; the effect size is quoted beside it.
+
+**4 — What the first measurement says (run `50149990448`, 30 simulated days, seeds 1234 / 7 / 20260101,
+gateway off).** 18 living bodies per seed, all 18 with a personal step, **18 distinct delta hashes**,
+**153 pairs differing**: divergence is demonstrated (neutral probe mean pair TVD **0.016 / 0.019 / 0.030**,
+95 % CI excluding zero on every seed). At the band's own mean situation the mean TVD is **0.000014 /
+0.000003 / 0.000033** (interval still excludes zero) because the shared network already puts 0.924 of the
+distribution on `forage` there and the softmax is saturated, so the per-body deltas can move the answer only
+inside the exploration floor. The saturation is recorded as an **open question for S5**, not a feature
+request: what would make the divergence larger at the band's own situation is a less saturated shared
+policy or deeper histories.
+
+*What this is not.* Not a per-character code branch and not a second network: the architecture, features and
+actions stay one and shared; the distance measures what each body's own life wrote into its delta. Not a
+game metric: it is an exportable measure of the world's learning, shown in `MEASURE.md` and
+`docs/status.md`, never to the player as a goal. Not a cap: the script holds the living bodies and reads the
+policy's own bounded pool.
+
+*Verified.* `totalVariation` tests in `packages/policy/test/net.test.ts` (2) and
+`packages/world/test/divergence.test.ts` (3); CI run `50149937532` on `c3175b1` green in all eight jobs;
+measurement run `50149990448`. The numbers, the failed runs and the audits are in `MEASURE.md`
+§"Session 159". Issue #16 is closed with this unit.

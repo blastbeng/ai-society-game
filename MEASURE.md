@@ -9131,3 +9131,119 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   its own events. Bodies written before the field existed come back with a zero delta (`normalizeBodyPolicy`),
   and the `policy_steps` migration adds its columns in place, so the deploy needed no migration step and no
   reset. This final documentation commit changes no runtime file; no rebuild or restart is needed for it.
+
+## Session 159 — the divergence of two individuals, measured at one situation (2026-12-17, issue #16)
+
+- **The clause.** The S5 gate says *two individuals with the same architecture and different histories
+  diverge*. Session 158 gave each body a `PolicyDelta` over the one shared network and proved in tests that two
+  bodies on the same base move only their own deltas; it did not say how far apart their decisions are. Issue
+  #16 asked for a probe (the same question asked of everybody in one situation), a number (total variation
+  distance, TVD = ½ Σ |p_i − q_i| ∈ [0, 1], with a confidence interval) and an honest verdict —
+  `divergence demonstrated` only when the interval excludes zero.
+- **What was built.** `totalVariation(p, q)` in `packages/policy/src/net.ts` (exported from `@ais/policy`;
+  pure, length-checked, 0 for identical distributions, 1 for disjoint ones). `scripts/measure-divergence.ts`
+  steps the world exactly as the server does (`createRuntime` + `stepRuntime`), gateway off (no Deliberator),
+  with `--days` (30), `--seeds` (1234,7,20260101), `--step` (4 simulated minutes) and `--bootstrap` (2000),
+  and writes nothing into the tree. For each seed every living body with a personal delta (`delta.steps > 0`)
+  is asked **two situations, each one vector asked of everybody**: (a) the **band probe**, the mean of each
+  living body's latest sample features from the shared pool (what the band is actually facing) and (b) the
+  **neutral probe**, `situationVector({ water: 0.5, energy: 0.5 })` with the remaining features 0 — one fixed
+  situation no body's own features influence. A body answers with
+  `forward(effectiveWeights(policy, delta), probe, POLICY.EXPLORE).probs`; every unordered pair records both
+  TVDs, both distributions, the age gap, whether the two are in one camp, the reserve gap and the mean-gain
+  gap. The summary reports mean / median / min / max pair TVD, a **95 % percentile bootstrap interval of the
+  mean pair TVD** (resampling bodies, deterministic mulberry32, 2000 resamples) and the shared control
+  (`totalVariation(shared, shared) = 0`). Workflow `measure-divergence.yml` (dispatched by hand, one runner
+  per seed, clean-checkout check, log uploaded as artifact `policy-divergence-<seed>`).
+- **The run.** `measure-divergence.yml` run **`50149990448`** on tree `c3175b1`: 30 simulated days, 4-minute
+  steps, 2000 bootstrap resamples, seeds 1234 / 7 / 20260101, gateway off. Per seed **18 living bodies**,
+  **18 of 18** with a personal step, **18 distinct delta hashes**, **153 pairs**, **153 pairs that differ**;
+  the shared control is 0; actions in order `["idle", "wander", "forage", "shelter"]`. Summary JSON (the full
+  output with every pair is in the run's artifacts):
+
+  ```json
+  {"seed":1234,"days":30,"cpuSeconds":18.4,"peopleLiving":18,"peopleWithPersonalStep":18,
+   "summary":{"bodies":18,"pairs":153,"distinctDeltas":18,"pairsThatDiffer":153,"sameCampPairs":153,
+   "band":{"meanTvd":0.000014,"medianTvd":0.000009,"minTvd":0,"maxTvd":0.000049,"ci95":[0.000007,0.000019]},
+   "neutral":{"meanTvd":0.016102,"medianTvd":0.010857,"minTvd":0.000512,"maxTvd":0.058768,"ci95":[0.010132,0.021175]},
+   "verdict":"divergence demonstrated"}}
+  {"seed":7,"days":30,"cpuSeconds":14.2,"peopleLiving":18,"peopleWithPersonalStep":18,
+   "summary":{"bodies":18,"pairs":153,"distinctDeltas":18,"pairsThatDiffer":153,"sameCampPairs":153,
+   "band":{"meanTvd":0.000003,"medianTvd":0.000002,"minTvd":0,"maxTvd":0.000014,"ci95":[0.000002,0.000005]},
+   "neutral":{"meanTvd":0.01868,"medianTvd":0.015403,"minTvd":0.002559,"maxTvd":0.05973,"ci95":[0.013458,0.022953]},
+   "verdict":"divergence demonstrated"}}
+  {"seed":20260101,"days":30,"cpuSeconds":11.6,"peopleLiving":18,"peopleWithPersonalStep":18,
+   "summary":{"bodies":18,"pairs":153,"distinctDeltas":18,"pairsThatDiffer":153,"sameCampPairs":153,
+   "band":{"meanTvd":0.000033,"medianTvd":0.000026,"minTvd":0.000001,"maxTvd":0.000136,"ci95":[0.000021,0.000043]},
+   "neutral":{"meanTvd":0.029629,"medianTvd":0.018559,"minTvd":0.001144,"maxTvd":0.147893,"ci95":[0.014514,0.041183]},
+   "verdict":"divergence demonstrated"}}
+  ```
+
+  The shared network's own answer at the neutral probe: `[0.1118, 0.0805, 0.7063, 0.1014]` (seed 1234),
+  `[0.1073, 0.1324, 0.5935, 0.1668]` (seed 7), `[0.1252, 0.1134, 0.6104, 0.1511]` (seed 20260101); at the
+  band probe: `[0.0257, 0.0251, 0.9241, 0.0251]`, `[0.0255, 0.0253, 0.9241, 0.0252]`,
+  `[0.0251, 0.0251, 0.9246, 0.0252]`. A concrete pair (seed 1234, one camp `k-3168:-1632:0`): `ya-0` (21.26 y,
+  delta `b7673d85a55dc7b1`, 719 personal steps, 1 204 outcomes, mean gain −0.0892) and `ya-1` (8.23 y, delta
+  `ec27375e2b914eb2`, 718 steps, 1 488 outcomes, −0.0560) — band distributions `[0.025, 0.025, 0.925, 0.025]`
+  vs `[0.025, 0.025, 0.9249, 0.025]`, neutral distributions `[0.0614, 0.049, 0.8272, 0.0624]` vs
+  `[0.0677, 0.0546, 0.8042, 0.0735]`, neutral TVD **0.0229**; the widest neutral pair is `ya-10` vs `ya-15`
+  (24.73 years apart), TVD **0.0588**.
+- **The verdict.** At the fixed neutral situation the mean pair TVD is **0.016 / 0.019 / 0.030** (median
+  0.011 / 0.015 / 0.019, max 0.059 / 0.060 / 0.148) and its 95 % interval excludes zero on every seed
+  (`[0.010132, 0.021175]`, `[0.013458, 0.022953]`, `[0.014514, 0.041183]`): **divergence demonstrated**.
+  At the band's own mean situation the same comparison is positive but two orders of magnitude smaller:
+  mean TVD **0.000014 / 0.000003 / 0.000033** (interval excludes zero: `[0.000007, 0.000019]`,
+  `[0.000002, 0.000005]`, `[0.000021, 0.000043]`), because there the shared network already puts ~100 % of
+  its softmax on `forage` (0.924 of the distribution is the top of the 0.1 explore mixture) and the softmax
+  is saturated, so the deltas can move the answer only inside the floor. That is a finding and not a
+  failure: the per-body deltas are real and distinct (18/18 different hashes) and their decisions differ
+  measurably at a common situation; what would make the divergence larger *at the band's own situation* is a
+  less saturated shared policy (calibration or regularisation of the shared weights), or deeper histories —
+  not a new feature. Issue #16 is closed on the interval excluding zero, and the saturation is recorded as
+  the next thing worth measuring on S5.
+- **Tests.** `packages/policy/test/net.test.ts` (**2** new): the distance is 0 for identical distributions,
+  1 for disjoint, symmetric, 0.4 for the worked pair, in [0, 1] and throws on mismatched lengths; two deltas
+  trained on different actions at the same situation give TVD > 0 while the shared base and a zero delta
+  give exactly 0. `packages/world/test/divergence.test.ts` (**3**): two bodies of the same band with zero
+  deltas answer identically (distance 0); after each lived its own measured outcomes on a real band, their
+  distributions at one situation differ and their delta hashes differ while the shared hash is unchanged;
+  the same action with a positive and a negative outcome still diverges (`TVD > 1e-6`). The tests run in
+  CI (shard 4/4 for `net.test.ts` in run `50147859403`); all five are green in runs `50147859403` and
+  `50149937532`.
+- **Determinism and reload.** `totalVariation` is pure; the measure script's only randomness is the
+  bootstrap's deterministic mulberry32 seeded from the world seed; nothing is written to the tree (the
+  workflow fails if `git status --porcelain` is not empty); the same seed before and after the change gives
+  the same result on the two runs (`meanTvdNeutral` 0.0161 / 0.0187 / 0.0296 in run `50147873016` and
+  0.016102 / 0.018680 / 0.029629 in run `50149990448`).
+- **CI, and the red runs that preceded the green one.** Baseline run `50089269913` on `40b33d8`: success.
+  The unit's first CI run `50145935324` on `49c212c` was **red** on shard 4 because the new net test called
+  `forward(base, newPolicyDelta(), probe, EXPLORE)` where it meant `forward(effectiveWeights(base,
+  newPolicyDelta()), probe, EXPLORE)` (fixed in `a6bf29e`); the first measurement run `50146140941` on
+  `49c212c` failed on all three seeds because the script imported `POLICY` from `@ais/policy` instead of
+  `@ais/world` (fixed in `a6bf29e`). Run **`50147859403`** on `a6bf29e`: all eight jobs **success**, and
+  the measurement `50147873016` succeeded with the verdict rule reading the band probe only. Commit
+  `c3175b1` reports both probes at six decimals with a verdict each and `verdict` as the disjunction; CI run
+  **`50149937532`** on it: `typecheck`, `secrecy`, the four test shards, `build` and `images
+  (linux/amd64)` **success**, and the measurement `50149990448` quoted above.
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` over the diff): no bound added to the world.
+  The script holds arrays of at most the living bodies and the `latest` map of the policy pool (already
+  bounded by `POLICY.POOL`); the only `slice` is `bandProbe.splice(0, ...)` replacing the array contents and
+  `latest` reading the pool; `meanPairDistance` and `bootstrapMean` iterate the bodies sampled, not a
+  truncated set. `totalVariation` returns a distance in [0, 1], not a cap on anything.
+- **Sandbox audit** (`grep` over `apps/web`, `apps/server`, `packages/world`, `packages/policy`): no new
+  occurrence in the diff — the new workflow carries only `permissions: contents: read`, and the tree hits
+  are the previous sessions' (substring `quest` in `request`, `mission` in `permissions:`, prose). A
+  distance between two bodies' survival decisions assigns the player nothing; no state machine ends the
+  world, no UI asks for a goal. The idle-run check is the one of session 156 (same simulation, no new clock).
+- **Secrecy audit.** `scripts/secrecy-scan.sh` over the tree: **clean**. The diff carries no address, token,
+  password, hash or hostname — the only `@` matches are action references in the workflow YAML. Commit
+  author/committer: `blastbeng <owner@example.com>`.
+- **2D-isometric, scale and art gates: not exercised.** The diff touches no tile, sprite, sprite transform,
+  camera, asset, atlas or shadow.
+- **Purity.** `packages/world/test/purity.test.ts` unchanged and green in CI; `net.ts` has no clock, no
+  `Math.random` (the bootstrap PRNG lives in the script, seeded), no network and no cultural noun; the
+  script's only labels are the policy's own four verbs.
+- **Verdicts.** `totalVariation`: **created** (pure helper in `net.ts`, exported); `measure-divergence.ts`
+  and `measure-divergence.yml`: **created**; `divergence.test.ts`: **created**; `net.test.ts`: **extended**.
+  No known-wrong code kept. No deploy (D66): a pure library helper, a measurement script and tests — no
+  runtime behaviour of the world changed, so the images published by CI are unchanged in substance.
