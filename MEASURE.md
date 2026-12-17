@@ -9247,3 +9247,130 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   and `measure-divergence.yml`: **created**; `divergence.test.ts`: **created**; `net.test.ts`: **extended**.
   No known-wrong code kept. No deploy (D66): a pure library helper, a measurement script and tests — no
   runtime behaviour of the world changed, so the images published by CI are unchanged in substance.
+
+## Session 160 — the growth question: the nursing body's own cycle lifts the curve above its calendar control on three seeds (2026-12-17, issue #17)
+
+- **The question.** The real-world programme's unit 5 (`project_vision.md` §"The real-world
+  programme (canonical, 2026-12-07)") asks for growth to be *evidence*: a population curve
+  above its own control, on more than one seed, produced by a mechanism the world can name,
+  with **no fertility or birth-rate parameter added**. If no such mechanism exists, the
+  honest answer is naming what is missing and why the world sits at equilibrium. Issue #17
+  turned that into three acceptance criteria: an 8-arm × ≥ 1 000-day matrix with the gateway
+  off where at least one mechanism produces a population curve above its own control on more
+  than one seed; deaths attributed by cause in the chronicle; and the numbers in this file
+  and in `docs/status.md` S5. Session 140's first 8-arm matrix (mind × store, before the
+  store and the skill existed) found nothing above its quiet control (21.33 against 20.67)
+  and no heap raised on seed 7. Since then session 129 gave the nursing body her own cycle
+  (`amenorrhoeaOver`, `--old-cycle` as its control), session 156 the store (`--no-store`),
+  session 157 the skill (`--no-skill`), and the harness takes `--quiet` for the mind.
+- **What was built.** `.github/workflows/measure-demography-matrix.yml` (commits `a18681f`
+  and `3664e35`): one dispatch runs the 2×2×2 matrix — `mind` (ask|quiet) × `store`
+  (keep|control) × `skill` (keep|control) — as 8 arms × the three seeds 1234 / 7 / 20260101
+  = 24 parallel jobs, one artifact per arm and seed
+  (`demography-matrix-<arm>-<cycle>-seed-<seed>`), each job running
+  `scripts/measure-demography.ts` exactly as the server steps the world (gateway off,
+  `--step 4`) and refusing a dirty checkout (`git status --porcelain`). A fourth input,
+  `cycle` (body|fixed), dispatches the same 8 arms with the nursing cycle's control
+  (`--old-cycle`, the amenorrhoea put back on the weaning date), so the whole 2×2×2×2 is
+  covered by one workflow. **No source file of the world changed in this session**: the
+  mechanisms already existed and the controls are the ones their sessions built.
+- **The 1 000-day matrix (gateway off, `--days 1000 --sample 100 --step 4`).** Body-cycle
+  dispatch run **`50153445673`** on `a18681f` (24 jobs, success) and fixed-cycle control run
+  **`50159810782`** on `3664e35` (24 jobs, success); CPU 21 374 s for the 24 body jobs and
+  20 662 s for the 24 fixed jobs. Population held at day 1 000 (`bodiesHeld`), by arm and
+  seed, body cycle against its fixed-cycle control:
+
+  | arm (mind-store-skill) | seed 1234 body / fixed | seed 7 body / fixed | seed 20260101 body / fixed |
+  |---|---|---|---|
+  | ask-keep-keep | **25** / 23 | **24** / 22 | **24** / 21 |
+  | ask-keep-control | **25** / 23 | 22 / 22 | **24** / 21 |
+  | ask-control-keep | **26** / 23 | 22 / 22 | **24** / 21 |
+  | ask-control-control | **25** / 23 | **23** / 22 | **24** / 21 |
+  | quiet-keep-keep | **27** / 23 | **23** / 22 | **24** / 21 |
+  | quiet-keep-control | **25** / 23 | 22 / 22 | **24** / 21 |
+  | quiet-control-keep | 18 / 21 | 22 / 22 | **24** / 21 |
+  | quiet-control-control | 19 / 21 | **24** / 22 | **24** / 21 |
+
+  Pairing the same arm and seed, the body's own cycle is **above** its calendar control in
+  **18 of 24** pairs, **equal** in 4 and **below** in 2 (the two quiet-control arms on seed
+  1234, where the extra infants met a cold hour: 6 and 5 hypothermia deaths against 2 and
+  2 fixed); on seeds 7 and 20260101 it is never below (4 above / 4 equal and 8 above / 0
+  equal). Births run with it: the full arm `ask-keep-keep` has **7 / 6 / 6** born against
+  **5 / 4 / 3** fixed (died 0 in both), and the endpoint (25 / 24 / 24 against 23 / 22 / 21)
+  agrees with session 129's single-seed full arm (24 against 22 on seed 1234). **Main
+  effects at day 1 000**, mean over the four pairings of each mechanism in the body cycle:
+
+  | mechanism (held at day 1000, mean of 4 pairings) | seed 1234 | seed 7 | seed 20260101 |
+  |---|---|---|---|
+  | mind (ask − quiet) | +3.00 | 0.00 | 0.00 |
+  | store (keep − control) | +3.50 | 0.00 | 0.00 |
+  | skill (keep − control) | +0.50 | 0.00 | 0.00 |
+  | cycle (body − fixed) | +1.25 | +0.75 | +3.00 |
+
+  **Deaths by cause, and the honest shape of the matrix.** Across the 48 runs only **15
+  deaths** occurred, every one of them **hypothermia**, all on seed 1234 and all in the
+  quiet arms with the store destroyed: `quiet-control-keep` body **6**, `quiet-control-control`
+  body **5**, `quiet-control-keep` fixed **2**, `quiet-control-control` fixed **2**; every
+  other arm and seed had **0 deaths** (18 → 22–24 living, the growth of the first
+  generation only). That is why `mind`, `store` and `skill` show an effect on seed 1234
+  alone (the ask arms and the arms with the store lost no infant) and exactly zero on seeds
+  7 and 20260101, where nothing kills anyone in 1 000 days: **they are survival mechanisms
+  where there is a hazard, not growth mechanisms where there is none**. Every death carries
+  its cause (`deathEvent`, `packages/world/src/body.ts:5646`, `data.cause` and `ageYears`)
+  and the chronicle renders it (`apps/web/src/ui/chronicle.ts:708`), so "fewer deaths for a
+  reason" is checkable on the world's own record; the harness prints `deaths` and `died` by
+  cause and age band per window.
+- **The 2 000-day confirmation (`measure-demography.yml`, full arm ask-keep-keep, gateway
+  off, `--days 2000 --sample 100 --step 4`).** Run **`50165978890`** (body cycle) and
+  **`50165992769`** (fixed cycle), both on `3664e35`, three jobs each, both success. The
+  sampled rows at days 0–900 are identical to the 1 000-day runs of the same arm (same seed
+  → same world, checked field by field for all six logs), and what follows separates the
+  two curves:
+
+  | seed | held body / fixed | born body / fixed | died | alive day 1000 → 1900 body | fixed | mean diff days 1000–1900 (min) |
+  |---|---|---|---|---|---|---|
+  | 1234 | **34** / 29 | **16** / 11 | 0 / 0 | 25 → 34 | 23 → 29 | **+3.4** (+1) |
+  | 7 | **32** / 27 | **14** / 9 | 0 / 0 | 24 → 31 | 22 → 27 | **+2.3** (0) |
+  | 20260101 | **26** / 23 | **8** / 5 | 0 / 0 | 24 → 26 | 21 → 23 | **+2.4** (+1) |
+
+  At every sampled day from 1 000 to 1 900 the body's cycle is at or above its calendar
+  control on every seed (seed 7 ties once at day 1 600, 27 against 27); CPU 2 546 / 2 680 /
+  2 049 s body against 1 756 / 2 794 / 1 870 s fixed. The population **rises from 18** to
+  34 / 32 / 26 (**+89 % / +78 % / +44 %**) with the body's cycle, against 29 / 27 / 23
+  (+61 % / +50 % / +28 %) with the calendar's. That is a growth curve, not a constant.
+- **The verdict on issue #17.** *Criterion 1 is met by the nursing body's own cycle.* The
+  mechanism: `amenorrhoeaOver` (`packages/world/src/body.ts`, session 129) — a nursing mother
+  ovulates again when `AMENORRHOEA_MIN_DAYS` (**365**) of nursing are past **and** her own
+  reserve is back at `AMENORRHOEA_RESERVE` (**0.55**), instead of a fixed weaning date
+  (`WEAN_DAYS`, 730). Food security reaching a mother's own store is the reason, **no
+  fertility or birth-rate parameter was added or moved**, and the control (`--old-cycle`)
+  puts the old law back on the same tree, seed and band. Above its control on 3 of 3 seeds
+  at 1 000 days (18/24 paired arms above, never below on two seeds) and higher at every
+  sampled day from 1 000 to 1 900 at the 2 000-day horizon. *Criterion 2 is met by the
+  chronicle's existing cause attribution* (`deathEvent` + `chronicle.ts`), exercised here by
+  15 attributed hypothermia deaths. *Criterion 3:* this file, the `docs/status.md` S5 row and
+  `CHANGELOG.md`; no parameter added.
+- **What the matrix does not claim.** One band per seed is one sample, so no confidence
+  interval is quoted on a population difference (three seeds and the paired arms are the
+  evidence, not a distribution); the 2 000-day confirmation ran only the full arm (6 jobs);
+  and `mind`, `store` and `skill` do not raise the population on the two seeds where nobody
+  dies — their contribution to growth on this world is still unmeasured, and closing issue
+  #17 does not claim them as growth mechanisms.
+- **Audits and verification.** The diff since the previous closed session (`43dcf65`) is the
+  one workflow file. **Cap audit:** no cap added — the workflow only dispatches the harness,
+  and the harness's own holds are the living bodies; the `MAX_KCAL` in the workflow comment
+  is the `STORE.MAX_KCAL = 0` control of `--no-store`, not a new bound. **Sandbox audit:** no
+  new occurrence (`permissions: contents: read` is the only `mission` hit; the workflow
+  assigns the player nothing, no UI, no state machine). **Secrecy audit:**
+  `scripts/secrecy-scan.sh` and `--history`: **clean**; the diff carries no address, token,
+  password, hash or hostname; commit author `blastbeng <owner@example.com>`. **2D-isometric,
+  scale and art gates: not exercised** (no tile, sprite, camera, asset or pixel touched).
+  **Purity:** no source file changed; `purity.test.ts` green in CI run `50159793973` on
+  `3664e35` (all eight jobs green; baseline `50151470452` on `43dcf65` also green).
+  **Determinism:** the 1 000-day and 2 000-day runs of the same arm, seed and cycle agree
+  on every shared sampled row (all six logs, field by field — and the fixed-cycle logs of
+  the 1 000-day matrix agree with the fixed-cycle 2 000-day logs the same way: same seed,
+  same world). **Verdicts:** `measure-demography-matrix.yml` **created** (`a18681f`) and the
+  `cycle` input **added** (`3664e35`); no source, schema, test or rule changed; no known-wrong
+  code kept; no deploy (D66) — a measurement workflow and documentation only, the runtime
+  images are unchanged in substance. Issue #17 is closed with this unit.

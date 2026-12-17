@@ -11725,3 +11725,56 @@ policy's own bounded pool.
 `packages/world/test/divergence.test.ts` (3); CI run `50149937532` on `c3175b1` green in all eight jobs;
 measurement run `50149990448`. The numbers, the failed runs and the audits are in `MEASURE.md`
 §"Session 159". Issue #16 is closed with this unit.
+
+## Decision D76 — growth is a measured curve above its own control, and the mechanism that lifts it is food reaching a mother's own store (2026-12-17, session 160)
+
+Issue #17 asked for the S5 / real-world-programme unit 5 clause — *the population curve is the proof, not a
+constant* — to become a measurement, with the honest alternative if no mechanism produced it. This decision
+fixes the yardstick and records the first verdict, so a later session cannot move the target to suit a
+result.
+
+**1 — What counts as growth.** A mechanism produces growth when, on the same tree, the same seed and the same
+band, its arm holds **more living bodies** than its **own control arm** (the same world with that one
+mechanism removed by the harness flag) at the end of a run of ≥ 1 000 simulated days, **on more than one
+seed**, with the gateway off — and the control of each mechanism is a flag, not a mode of the game:
+`--quiet` (the world's own questions withheld), `--no-store` (`STORE.MAX_KCAL = 0`, the surplus destroyed),
+`--no-skill` (`SKILL.YIELD_GAIN = 0`), `--old-cycle` (the amenorrhoea put back on the weaning date).
+**No fertility or birth-rate parameter is added or moved to make a curve rise**; if a threshold is a food or
+survival law, its reason is a physical quantity the body already has.
+
+**2 — Deaths are read by cause.** A state change is checkable only when the chronicle names it: every death
+is a `death` record with `data.cause` and `ageYears` (`deathEvent`, `packages/world/src/body.ts`), rendered
+by the chronicle, and the demography harness prints deaths by cause and age band per window and per run.
+
+**3 — The matrix is one workflow.** `.github/workflows/measure-demography-matrix.yml` dispatches the
+2×2×2×2 (mind × store × skill × cycle) as 8 arms × three seeds (1234, 7, 20260101) = 24 parallel jobs per
+cycle, each with its artifact and clean-checkout check, gateway off, 4-minute steps, 1 000 simulated days.
+
+**4 — What the measurement says (session 160).** Runs `50153445673` (body cycle) and `50159810782` (fixed
+cycle) and the 2 000-day confirmation `50165978890` / `50165992769` (full arm ask-keep-keep). (a) The
+**nursing body's own cycle** (`amenorrhoeaOver`, session 129: 365 days of nursing and her own reserve back at
+0.55) is **above its calendar control on 3 of 3 seeds** at 1 000 days — 18 of 24 paired arms above, 4 equal,
+2 below (seed 1234 quiet-control arms, where the extra infants met hypothermia and the store was destroyed);
+full arm 25 / 24 / 24 against 23 / 22 / 21, born 7 / 6 / 6 against 5 / 4 / 3. At 2 000 days the separation is
+a curve: body ≥ fixed at every sampled day 1 000–1 900 on every seed (one tie, seed 7 day 1 600), final held
+**34 / 32 / 26** against **29 / 27 / 23**, born **16 / 14 / 8** against **11 / 9 / 5** — the band rises from
+18 (+89 % / +78 % / +44 % against +61 % / +50 % / +28 %). (b) `mind`, `store` and `skill` show **zero**
+population effect on seeds 7 and 20260101, where nobody dies in 1 000 days, and show survival on seed 1234
+only: 15 deaths in the 48 runs, all hypothermia, all on quiet arms with the store destroyed (`store=control`
+keeps 6 / 5 / 2 / 2 against 0 in the ask or stored arms). They are survival mechanisms where there is a
+hazard, not growth mechanisms where there is none — recorded as what S6/S7 can build on (shelter, scarcity),
+not claimed as growth now.
+
+**5 — What this decision does not claim.** One band per seed is one sample, so no confidence interval is
+quoted on a population difference; the 2 000-day run is the full arm only; and the growth above control is
+the *first generation's* return (the second cohort born when the cycle came back), not a proof of an
+unbounded carrying capacity. Those are the honest limits of the evidence, written where a later session
+will read them. The band's own-situation divergence saturation (D75) remains the recorded open question of
+S5.
+
+*Verified.* CI run `50159793973` on `3664e35` green in all eight jobs (baseline `50151470452` on `43dcf65`
+green); the two matrix runs and the two 2 000-day runs succeeded; determinism checked field by field across
+the 1 000-day and 2 000-day logs; secrecy scan (tree and `--history`) clean; cap, sandbox, purity audits
+clean (the only diff since `43dcf65` is the workflow); 2D-isometric, scale and art gates not exercised. The
+numbers, tables and audits are in `MEASURE.md` §"Session 160" and `docs/status.md`. Issue #17 is closed with
+this unit.
