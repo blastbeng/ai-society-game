@@ -612,6 +612,9 @@ behaviour:
 | `CURATE_RETRY_MINUTES` | `60` | how long a silence buys before the world asks again — a busy minute must not cost a day of curation |
 | `CURATE_MAX_TOKENS` | `1 500` | the room the answer is given on the call itself: a batch-ranked answer is several hundred tokens of JSON, and the deployment default (`LLM_MAX_TOKENS`, 700) cut every model off mid-answer (measured 2026-11-26) |
 | `JOURNAL_STEPS` | `24` | steps between two rows of `policy_steps` — the journal is a witness, never an input |
+| `PERSONAL_BATCH` | `8` | experiences one body's own personal step reads: that body's own samples in the pool only, never another's |
+| `PERSONAL_MIN_SAMPLES` | `4` | fewer of its own experiences than this in the pool and the personal step waits |
+| `PERSONAL_TRAIN_EVERY_MINUTES` | `60` | how often one body takes its personal step on its own delta, in simulated minutes |
 
 **The subject of a hypothesis is not a parameter, it is the body's state**
 (2026-11-13, session 26). `proposeFromHistory` conditions a rule on the most

@@ -11617,3 +11617,62 @@ the `normalizeSkills` heal, the paired yield difference within ±10 % of the exp
 determinism and reload, and the decision threshold at noon). CI run **`50041756519`** on the fix commit:
 `typecheck`, `secrecy`, the four shards and `images` green. The measurement, the audits and the run ids are in
 `MEASURE.md` §"Session 157". Issue #11 is closed with this unit.
+
+## Decision D74 — a checkpoint per body on the one shared network (2026-12-17, session 158)
+
+Issue #15 asked for *a checkpoint per body* on the S5 policy. The constitution keeps the network **one and
+shared** — "the network is one and shared; the individual features in input make the decision different from
+individual to individual: same architecture, distinct behaviors that evolve separately" — so the two readings
+had to be reconciled rather than one dropped: a **per-body checkpoint** as a separate network per body would
+break the shared architecture, and a single world record with no body in it does not say whose weights were
+rolled back.
+
+**1 — The delta is the body's part of the shared network.** `PolicyDelta { w1, b1, w2, b2, baseline, steps, hash,
+at, rollbacks }` (`packages/policy/src/net.ts`) starts at zero; a body decides with `effectiveWeights(base,
+delta) = base + delta`, so a body with a zero delta decides exactly as the shared network and every body is an
+overlay of its own measured life on the same base. The architecture, the features and the action set do not
+change: what changes is that a personal step writes its gradient into that body's delta and never into the
+shared record.
+
+**2 — A personal step reads only the body's own experiences.** `trainBodyPolicy` (`packages/world/src/policy.ts`)
+waits until the shared pool holds at least `POLICY.PERSONAL_MIN_SAMPLES` (**4**) samples carrying the body's id,
+runs at most once per `POLICY.PERSONAL_TRAIN_EVERY_MINUTES` (**60** simulated minutes), labels that body's own
+samples with the world's own label (`labelBatch`) and trains on at most `POLICY.PERSONAL_BATCH` (**8**) of them
+through `trainDelta`. The personal step marks the samples it read `used`, which is also how the shared label
+learns the world has already seen them. The step is a decision of the body layer's existing `trainIfDue`, after
+the shared step of the same tick; it is deterministic and does not read the clock or the network.
+
+**3 — Rollback is per body and journaled with the body's name.** A step whose arithmetic is refused
+(`non-finite`, `out-of-bounds`) leaves the body's delta at its last good weights; one that passes arithmetic but
+fails the decision watchdog (`decisionHealthy` on the effective weights) restores the delta, its baseline, its
+step count, its timestamp and its hash from the checkpoint kept before the step. Both increment
+`delta.rollbacks`. The shared network and every other body's delta are untouched; a rollback is queued on
+`BodyWorld.policyRollbacks`, drained by the server outside the tick, and written as a `policy_steps` row with
+`kind='rollback'`, `body_id`, `reason`, `batch`, `lr` and the weights hashes before and after
+(`apps/server/src/db.ts`, an in-place migration adding those columns to an existing table). `policySummary`
+reports the bodies with a personal step and the total rollbacks.
+
+**4 — Export, import and the state digest.** `exportBodyPolicy` writes a versioned JSON text of the delta,
+its baseline, steps, timestamp, rollbacks and hash; `importBodyPolicy` accepts only that shape — lengths of the
+four arrays checked against `POLICY_SHAPE`, finite numbers, non-negative integer counters, and a delta whose
+recomputed `normalizeDelta(d).hash` equals the declared hash — and returns null otherwise. Each body's
+`policy.delta` is part of the body in the snapshot and in the hot-state digest, `delta.hash` is the digest of
+the delta itself, `bodyPolicyHash(base, state)` the digest of the effective weights. A body written before the
+field existed heals to a zero delta (`normalizeBodyPolicy`), so reload needs no migration of its own. The
+`measure-checkpoint.ts` harness and its `measure-checkpoint.yml` workflow (run `50077275909`, seed 1234, 3 days)
+report the cost: **18/18** bodies with a personal step, **1 219** personal steps, **0** rollbacks, delta
+**5 527 B** mean over shared **7 974 B**, **1.975 µs** overlay per decision, **211.4 µs** per personal step,
+**1.8 s** CPU for 3 simulated days; the reviewed rollback demo (a NaN gain on `ya-0`) restored the same
+effective hash with the shared weights unchanged.
+
+*What this is not.* Not a second network per body and not a code branch per character: same architecture, same
+features, same action set; the divergence between two bodies is what their own lives added to a shared base.
+Not a cap: the delta is a fixed-size overlay (the same shape as the network), and a hundred bodies hold a
+hundred deltas. Not a claim that two individuals diverge *measurably* over a long run: the unit proves that two
+bodies on the same base move only their own deltas in the tests, and the long-run divergence measurement
+remains open. The shared step still trains the shared record on the whole pool, as before.
+
+*Verified.* `packages/policy/test/net.test.ts` (**6** new tests), `packages/world/test/checkpoint.test.ts`
+(**9**) and `apps/server/test/checkpoint.test.ts` (**2**). CI run **`50083168879`** on `913c2cf`: typecheck,
+secrecy, the four shards, build and images green. The measurement, red runs and audits are in `MEASURE.md`
+§"Session 158". Issue #15 is closed with this unit.

@@ -9022,3 +9022,102 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   producing its own events. Bodies written before the field existed come back with `skills: []` (`normalizeBody`),
   so the deploy needed no migration and no reset. This final documentation commit changes no runtime file; no
   rebuild or restart is needed for it.
+
+## Session 158 — a checkpoint per body on the shared network (2026-12-17, issue #15)
+
+- **The defect.** The S5 policy was one `PolicyRecord` for the whole band: one set of weights, one baseline, one
+  hash and one training step. A step that went wrong rolled back *the world's* weights, and the record could not
+  say which body's life had moved them; a body's own measured outcomes were indistinguishable from its
+  neighbour's inside the shared record. Issue #15 asked for a checkpoint per body, with per-body rollback,
+  journaling and export, inside the constitution's rule that the network is **one and shared**.
+- **The design.** `PolicyDelta` in `packages/policy/src/net.ts` (`{ w1, b1, w2, b2, baseline, steps, hash, at,
+  rollbacks }`, zero at birth): a body decides with `effectiveWeights(base, delta) = base + delta`, so a zero
+  delta decides exactly as the shared network and the architecture, the 28 features and the 4 verbs do not
+  change. `trainBodyPolicy` (`packages/world/src/policy.ts`) reads only that body's samples from the shared pool
+  (waits for `POLICY.PERSONAL_MIN_SAMPLES` **4**, at most once per `POLICY.PERSONAL_TRAIN_EVERY_MINUTES`
+  **60** simulated minutes, at most `POLICY.PERSONAL_BATCH` **8** per step), labels them with the same
+  `labelBatch` and applies `trainDelta`, which writes back only into the delta and marks the samples `used`. A
+  refused step (`non-finite`, `out-of-bounds`) leaves the delta at its last good weights; a step that passes
+  arithmetic but fails `decisionHealthy(effectiveWeights(base, delta), probe)` restores the delta's weights,
+  baseline, steps, `at` and hash from the pre-step checkpoint; both increment `delta.rollbacks` and touch no
+  other body. `delta.hash` is the delta's digest, `bodyPolicyHash` the effective weights' digest;
+  `exportBodyPolicy` / `importBodyPolicy` are a versioned strict text (array lengths against `POLICY_SHAPE`,
+  finite numbers, non-negative integer counters, recomputed `normalizeDelta(d).hash === d.hash`);
+  `normalizeBodyPolicy` heals a body written before the field existed to a zero delta.
+- **The journal.** Rollbacks are queued on `BodyWorld.policyRollbacks`, drained by the server outside the tick
+  and written as `policy_steps` rows with `kind='rollback'`, `body_id`, `reason`, `batch`, `lr` and the weights
+  hashes before/after; an in-place `PRAGMA table_info(policy_steps)` migration adds the columns to an existing
+  database (`apps/server/src/db.ts`). `policySummary` reports `personal` (bodies with `delta.steps > 0`) and
+  `rollbacks` (sum of `delta.rollbacks`).
+- **The measurement** (`scripts/measure-checkpoint.ts`, workflow `measure-checkpoint.yml`, run
+  **`50077275909`**, seed 1234, 3 simulated days):
+
+  ```json
+  {"seed":1234,"days":3,"cpuSeconds":1.8,"cpuSecondsPerDay":0.61,"people":18,
+   "peopleWithPersonalStep":18,"personalSteps":1219,"personalRollbacks":0,
+   "summaryPersonal":18,"summaryRollbacks":0,"deltaBytesMean":5527,"deltaBytesMax":5904,
+   "sharedWeightsBytes":7974,"deltaHashConsistent":true,"effectiveHashConsistent":true,
+   "decisionsHealthy":true,"decisionMicroseconds":{"shared":2.353,"withDelta":4.328,"overlay":1.975},
+   "personalStepMicroseconds":211.4,
+   "parameters":{"personalBatch":8,"personalMinSamples":4,"personalTrainEveryMinutes":60,"batch":32,"lr":0.05},
+   "rollbackDemo":{"body":"ya-0","reason":"non-finite","before":"d446ad0ddcdb74c1",
+   "after":"d446ad0ddcdb74c1","hashRestored":true,"weightsUnchanged":true,"sharedUntouched":true,"rollbackCount":1}}
+  ```
+
+  What it says: every body alive at the end took personal steps on its own samples, a delta costs ~5.5 kB
+  against ~8 kB of shared weights and ~2.0 µs of overlay per decision (a decision costs 4.3 µs with the overlay
+  against 2.4 µs shared), a personal step costs 211 µs, and three simulated days cost 1.8 s CPU (0.61 s/day);
+  the reviewed rollback restored the effective hash and left the shared weights untouched.
+- **Tests.** `packages/policy/test/net.test.ts` (**6** new): a zero delta decides exactly as the shared network
+  and hashes as zero weights; a personal step moves only the delta and leaves the shared network untouched; the
+  same base, delta and experiences give the same delta hash twice; a NaN gain is refused, delta left at its last
+  good weights and the rollback counted; a step pushing a weight past the bound is refused as `out-of-bounds`;
+  `normalizeDelta` keeps a valid delta and returns a fresh zero delta for a broken one.
+  `packages/world/test/checkpoint.test.ts` (**9**): a personal step moves only that body (shared and every other
+  body untouched); the body waits for its own experiences and its own cadence; two bodies of the same
+  architecture and different lives diverge in their own deltas; a bad arithmetic step rolls back only that
+  body's delta and queues it with the body's id; the queued rollback reaches the training journal and the world
+  keeps running; the watchdog refuses weights that no longer yield a usable decision (its corruption spent on
+  `w2[0]`, because ReLU masks a NaN in `w1`); export/import is strict and refuses anything that is not a
+  checkpoint (v2 version, wrong hash, shifted length, broken JSON); a snapshot round trip preserves the delta and
+  a legacy body without delta comes back with a zero one; the personal parameters are inside the documented
+  bounds. `apps/server/test/checkpoint.test.ts` (**2**): rollback rows carry whose policy, why, the batch, the
+  learning rate and the hashes; the list keeps the newest first and separates worlds.
+- **Determinism, reload and the digest.** The delta is `Body` state and its hash is `delta.hash`,
+  `bodyPolicyHash` is a pure function of `(base, state)`; the delta is written into the snapshot and the
+  hot-state digest, healed to zero on a legacy body, and the tests compare identical worlds after a JSON round
+  trip.
+- **CI, and the red runs that preceded the green one.** Baseline run `50045815469` on `47d0695`: success. Commit
+  `88680ee` pushed the unit and run `50077176727` was **red** on shard 1 with three failures: the watchdog test
+  corrupted `w1[0]` where ReLU masks the NaN (fixed to `w2[0]`, commit `9885c2f`), the journal-ordering
+  expectation listed the newest row first, and the camp split scenario (`apps/server/test/camp.test.ts`) had
+  never emitted a split in its prepared scenario. Runs `50079402688` (`9885c2f`), `50079968059` (`d13451d`),
+  `50080870484` (`88893ac`) and `50081976136` (`0aa49dc`) followed that scenario and its diagnostics: the
+  failing clause was the scenario's own preparation — bodies rehealed from kept meals, hand-picked food or work
+  in hand before the camp's regard ran — and not the camp mechanism, which is why the fixes were confined to the
+  test (empty every holder's bundles, stop work in hand, leave two grown holders fed so a split can leave
+  someone behind). Run **`50083168879`** on `913c2cf`: `typecheck` **success**, `secrecy` **success** (full
+  history), the four test shards **success** (shard 1 includes `checkpoint.test.ts` 9, `camp.test.ts` green,
+  server `checkpoint.test.ts` 2), `build` and `images (linux/amd64)` **success**.
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` over the diff): no cap added to the world. Every
+  `slice(` in the diff is a copy of a fixed-size weight array (weights, checkpoint, test fixtures), `mine.slice()`
+  is the view of that body's own samples handed to the personal step (bounded by the body's own pool samples),
+  and `campLog.slice(-12)` is a test diagnostic; `PERSONAL_BATCH` (8) and `PERSONAL_MIN_SAMPLES` (4) are
+  documented parameters of one step, not bounds on the simulated state.
+- **Sandbox audit** (`grep` over `apps/web`, `apps/server`, `packages/world`, `packages/policy`): the only new
+  hit in the diff is `permissions:` in the new workflow YAML; the tree hits are the previous sessions' (substring
+  `quest` in `request`, `mission` in `permissions:`, prose; `Memories.tsx` saying nothing is graded). A policy
+  delta is a body's own experience and assigns the player nothing; no state machine ends the world, no UI asks
+  for a goal. The idle-run check is the one of session 156 (same simulation, no new clock).
+- **Secrecy audit.** `scripts/secrecy-scan.sh` over the tree: **clean**. The diff carries no address, token,
+  password, hash or hostname — the only `@` matches are workflow action references. Commit author/committer:
+  `blastbeng <owner@example.com>`.
+- **2D-isometric, scale and art gates: not exercised.** The diff touches no tile, sprite, sprite transform,
+  camera, asset, atlas or shadow.
+- **Purity.** `packages/world/test/purity.test.ts` unchanged and green in CI; `policy.ts` and `net.ts` have no
+  clock, no `Math.random`, no network and no cultural noun.
+- **Verdicts.** `PolicyRecord` per world / per body: **kept shared** (constitution) and **extended** with a
+  per-body `PolicyDelta` on the body; `trainIfDue`: **extended** to train each body after the shared step;
+  `policy_steps`: **extended** with in-place migration; `policySummary`: **extended**; `measure-checkpoint.ts`
+  and `measure-checkpoint.yml`: **created**. `apps/server/test/camp.test.ts` scenario: **fixed** (its preparation,
+  not the mechanism). No known-wrong code kept.
