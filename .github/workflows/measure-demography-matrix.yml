@@ -17,6 +17,8 @@ name: Measure demography matrix
 #           destroyed (control)
 #   skill — practice pays for the yield of gathering (keep) or the yield is a
 #           novice's (control)
+# and a fourth input, `cycle`, chooses the body's own nursing cycle or the
+# calendar's as its control (fixed), so the same workflow covers the 2x2x2x2.
 # and the same three seeds as `measure-demography.yml` (1234, 7, 20260101) so
 # every arm is read on three different grounds.
 
@@ -35,13 +37,21 @@ on:
         description: 'Simulated minutes per step'
         required: true
         default: '4'
+      cycle:
+        description: "The nursing body's own cycle (body) or the calendar's as the control (fixed)"
+        required: true
+        default: 'body'
+        type: choice
+        options:
+          - body
+          - fixed
 
 permissions:
   contents: read
 
 jobs:
   demography:
-    name: demography (${{ matrix.arm }}, seed ${{ matrix.seed }})
+    name: demography (${{ matrix.arm }}, ${{ inputs.cycle }}, seed ${{ matrix.seed }})
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -80,8 +90,11 @@ jobs:
           # `skill=control` sets `SKILL.YIELD_GAIN` to zero, so the practice
           # still records but pays nothing for the yield.
           if [ "$skill" = "control" ]; then args+=(--no-skill); fi
+          # `cycle=fixed` is the control of session 129: the same tree, seed
+          # and band with the amenorrhoea put back on the weaning date.
+          if [ "${{ inputs.cycle }}" = "fixed" ]; then args+=(--old-cycle); fi
           npx tsx scripts/measure-demography.ts "${args[@]}" \
-            | tee "demography-matrix-${{ matrix.arm }}-${{ matrix.seed }}.log"
+            | tee "demography-matrix-${{ matrix.arm }}-${{ inputs.cycle }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |
           set -euo pipefail
@@ -93,6 +106,6 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: demography-matrix-${{ matrix.arm }}-seed-${{ matrix.seed }}
-          path: demography-matrix-${{ matrix.arm }}-${{ matrix.seed }}.log
+          name: demography-matrix-${{ matrix.arm }}-${{ inputs.cycle }}-seed-${{ matrix.seed }}
+          path: demography-matrix-${{ matrix.arm }}-${{ inputs.cycle }}-${{ matrix.seed }}.log
           retention-days: 30
