@@ -422,6 +422,38 @@ describe('a body sent to a place walks there and the world is told once', () => 
   });
 });
 
+describe('a carried body holds the place of whoever carries it', () => {
+  it('follows its carrier into another place, so the camp it names and its anchor agree', () => {
+    const { world, bodies, camp } = bandOnItsGround();
+    const mother = bodies.find((b) => b.sex === 'female')!;
+    const child = {
+      ...mother,
+      id: `${mother.id}.carried`,
+      bornAt: -60,
+      motherId: mother.id,
+      carriedBy: mother.id,
+      campId: camp.id,
+      homeX: camp.x,
+      homeY: camp.y,
+      massKg: BODY.MASS_AT_BIRTH_KG,
+      heightM: BODY.HEIGHT_AT_BIRTH_M,
+      pregnant: null,
+      nursingUntil: null,
+    };
+    bodies.push(child);
+    // The carrier is handed a ground already held by another place: the world
+    // rehomes the body that took it, and the child she carries must not stay
+    // behind naming the old camp while its anchor walks with her.
+    const other = foundedCamp(camp.x + 60, camp.y - 40, 500);
+    rehome([mother], other);
+    stepBodies(world, bodies, 1, 1);
+    expect(child.carriedBy).toBe(mother.id);
+    expect(child.campId).toBe(other.id);
+    expect(child.homeX).toBe(other.x);
+    expect(child.homeY).toBe(other.y);
+  });
+});
+
 describe('the place is what the world says it is, never a name', () => {
   it('carries no label of its own: a camp is ground, people and no words', () => {
     const { camp } = bandOnItsGround();

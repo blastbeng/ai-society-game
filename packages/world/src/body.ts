@@ -6204,8 +6204,16 @@ function carry(bodies: Body[], tick: number): void {
     body.y = holder.y + Math.sin(angle) * BODY.CARRY_OFFSET_TILES;
     body.level = holder.level;
     body.bearing = holder.bearing;
+    // A carried child stands where the carrier stands, and holds the carrier's
+    // place: when the carrier is rehomed — a split, a whole move, or a ground
+    // already held by another place — the child's camp follows with its anchor.
+    // Without it the anchor moved with the mother while `campId` named the old
+    // place, and a reload, which reads every body's anchor from the camp it
+    // names, put the anchor back: the live world and its reload disagreed
+    // (measured, seed 7, day 371, issue #12).
     body.homeX = holder.homeX;
     body.homeY = holder.homeY;
+    body.campId = holder.campId;
     body.action = 'idle';
     body.engaged = false;
     body.goalX = null;

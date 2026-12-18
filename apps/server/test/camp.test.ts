@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, heldGround, nextPlace, noteStrain, openCamps } from '@ais/world';
+import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, foundedCamp, heldGround, nextPlace, noteStrain, openCamps, rehome, type Body } from '@ais/world';
 import {
   createRuntime, placeView, prepareSave, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
@@ -369,6 +369,52 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
       expect(body.homeX).toBe(before.homeX);
       expect(body.homeY).toBe(before.homeY);
     }
+  });
+});
+
+describe('a carried child does not break the save and its reload', () => {
+  it('reloads to the same bodies and the same digest after its carrier is rehomed to another place', () => {
+    // Measured on seed 7, day 371 (run 50242681722): the carrier was handed a
+    // ground another place already held, the child's anchor moved with her
+    // while its `campId` named the old place, and the reload — which reads every
+    // body's anchor from the camp it names — put the anchor back. The live
+    // world and its reload had two digests. This is that scenario, on the real
+    // runtime.
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const mother = rt.sim.bodies.find((b) => b.sex === 'female' && !b.cause)!;
+    const tick = rt.row.tick;
+    const child = JSON.parse(JSON.stringify({
+      ...mother,
+      id: `${mother.id}.carried`,
+      bornAt: tick - 60,
+      motherId: mother.id,
+      carriedBy: mother.id,
+      campId: camp.id,
+      homeX: camp.x,
+      homeY: camp.y,
+      massKg: BODY.MASS_AT_BIRTH_KG,
+      heightM: BODY.HEIGHT_AT_BIRTH_M,
+      pregnant: null,
+      nursingUntil: null,
+    })) as Body;
+    rt.sim.bodies.push(child);
+    const other = foundedCamp(camp.x + 60, camp.y - 40, tick + 10);
+    rt.sim.camps.push(other);
+    rehome([mother], other);
+    stepFrom(rt, tick, 16);
+    expect(child.carriedBy).toBe(mother.id);
+    expect(child.campId).toBe(other.id);
+    expect(child.homeX).toBe(other.x);
+    expect(child.homeY).toBe(other.y);
+    const digest = stateDigest(rt.row, rt.sim, 0);
+    const restored = createRuntime(prepareSave(rt));
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
+    const back = restored.sim.bodies.find((b) => b.id === child.id)!;
+    expect(back.campId).toBe(child.campId);
+    expect(back.homeX).toBe(child.homeX);
+    expect(back.homeY).toBe(child.homeY);
   });
 });
 
