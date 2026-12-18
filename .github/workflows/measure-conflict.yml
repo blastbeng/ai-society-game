@@ -17,6 +17,10 @@ on:
         description: 'Simulated days the band lives'
         required: true
         default: '600'
+      probe:
+        description: 'Reload-probe every N simulated days (0 = off, mismatches stop the run)'
+        required: false
+        default: '0'
 
 permissions:
   contents: read
@@ -40,7 +44,7 @@ jobs:
       - name: measure
         run: |
           set -euo pipefail
-          npx tsx scripts/measure-conflict.ts --days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" \
+          npx tsx scripts/measure-conflict.ts --days "${{ inputs.days }}" --probe "${{ inputs.probe }}" --seeds "${{ matrix.seed }}" \
             | tee "conflict-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |

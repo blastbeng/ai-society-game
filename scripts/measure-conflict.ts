@@ -34,6 +34,7 @@ const DAYS = Number(arg('days', '600'));
 const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
 const STEP_MINUTES = Number(arg('step', '4'));
 const SAMPLE_DAYS = Number(arg('sample', '50'));
+const PROBE_DAYS = Number(arg('probe', '0'));
 
 interface Run {
   conflicts: number;
@@ -54,6 +55,60 @@ interface Run {
 }
 
 const flush = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Up to `max` leaf paths where two parsed values differ, with a short reading of each side. */
+function diffPaths(a: unknown, b: unknown, path: string, out: string[], max: number): void {
+  if (out.length >= max || a === b) return;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    const show = (v: unknown): string => {
+      const s = JSON.stringify(v);
+      return s === undefined ? 'undefined' : s.length > 70 ? `${s.slice(0, 67)}...` : s;
+    };
+    out.push(`${path}: ${show(a)} -> ${show(b)}`);
+    return;
+  }
+  const arrA = Array.isArray(a) ? a : null;
+  const arrB = Array.isArray(b) ? b : null;
+  if (arrA !== null || arrB !== null) {
+    if (arrA === null || arrB === null) { out.push(`${path}: array/object changed`); return; }
+    if (arrA.length !== arrB.length) out.push(`${path}.length: ${arrA.length} -> ${arrB.length}`);
+    const n = Math.max(arrA.length, arrB.length);
+    for (let i = 0; i < n && out.length < max; i++) diffPaths(arrA[i], arrB[i], `${path}[${i}]`, out, max);
+    return;
+  }
+  const oa = a as Record<string, unknown>;
+  const ob = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(oa), ...Object.keys(ob)]);
+  for (const k of keys) {
+    if (out.length >= max) return;
+    if (!(k in oa)) { out.push(`${path}.${k}: added`); continue; }
+    if (!(k in ob)) { out.push(`${path}.${k}: removed`); continue; }
+    diffPaths(oa[k], ob[k], `${path}.${k}`, out, max);
+  }
+}
+
+/** Reload the state from its own snapshot and name every field that did not come back identical. */
+function reloadCheck(rt: WorldRuntime): { mismatch: number; digestMismatch: number; detail: string[] } {
+  const beforeState = JSON.stringify(hotState(rt.sim));
+  const beforeDigest = stateDigest(rt.row, rt.sim, 0);
+  const restored = createRuntime(prepareSave(rt));
+  let mismatch = 0;
+  const detail: string[] = [];
+  if (JSON.stringify(restored.sim.claims) !== JSON.stringify(rt.sim.claims)) {
+    mismatch += 1;
+    diffPaths(JSON.parse(JSON.stringify(rt.sim.claims)), JSON.parse(JSON.stringify(restored.sim.claims)), 'claims', detail, 4);
+  }
+  if (JSON.stringify(restored.sim.conflicts) !== JSON.stringify(rt.sim.conflicts)) {
+    mismatch += 1;
+    diffPaths(JSON.parse(JSON.stringify(rt.sim.conflicts)), JSON.parse(JSON.stringify(restored.sim.conflicts)), 'conflicts', detail, 4);
+  }
+  if (JSON.stringify(hotState(restored.sim)) !== beforeState) {
+    mismatch += 1;
+    diffPaths(JSON.parse(beforeState), JSON.parse(JSON.stringify(hotState(restored.sim))), 'state', detail, 6);
+  }
+  const digestMismatch = stateDigest(restored.row, restored.sim, 0) !== beforeDigest ? 1 : 0;
+  return { mismatch, digestMismatch, detail };
+}
 
 async function run(seed: number): Promise<Run> {
   const rt: WorldRuntime = createRuntime({
@@ -124,6 +179,16 @@ async function run(seed: number): Promise<Run> {
     }
     deliberator.turn(rt, ++asked % 2 === 0);
     await flush();
+    if (PROBE_DAYS > 0 && tick > 0 && tick % (WORLD.MINUTES_PER_DAY * PROBE_DAYS) === 0) {
+      const probe = reloadCheck(rt);
+      if (probe.mismatch > 0 || probe.digestMismatch > 0) {
+        console.log(JSON.stringify({
+          seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'probe',
+          reloadMismatch: probe.mismatch, digestMismatch: probe.digestMismatch, detail: probe.detail,
+        }));
+        break;
+      }
+    }
     if (!rt.sim.bodies.some((b) => !b.cause)) {
       console.log(JSON.stringify({ seed, extinctAtDay: Math.round(tick / WORLD.MINUTES_PER_DAY) }));
       break;
@@ -141,13 +206,9 @@ async function run(seed: number): Promise<Run> {
 
   // Reload from the world's own snapshot: the claims and the grievances are the
   // state, so they come back byte for byte and the digest covers them.
-  const beforeState = JSON.stringify(hotState(rt.sim));
-  const beforeDigest = stateDigest(rt.row, rt.sim, 0);
-  const restored = createRuntime(prepareSave(rt));
-  if (JSON.stringify(restored.sim.claims) !== JSON.stringify(rt.sim.claims)) count.reloadMismatch += 1;
-  if (JSON.stringify(restored.sim.conflicts) !== JSON.stringify(rt.sim.conflicts)) count.reloadMismatch += 1;
-  if (JSON.stringify(hotState(restored.sim)) !== beforeState) count.reloadMismatch += 1;
-  if (stateDigest(restored.row, restored.sim, 0) !== beforeDigest) count.digestMismatch += 1;
+  const reload = reloadCheck(rt);
+  count.reloadMismatch = reload.mismatch;
+  count.digestMismatch = reload.digestMismatch;
 
   console.log(JSON.stringify({
     seed, days: Math.round(rt.row.tick / WORLD.MINUTES_PER_DAY),
@@ -155,6 +216,7 @@ async function run(seed: number): Promise<Run> {
     conflictsTotal: rt.sim.conflicts.length,
     ...count,
     sameAfterReload: count.reloadMismatch === 0 && count.digestMismatch === 0,
+    ...(reload.detail.length ? { mismatchDetail: reload.detail } : {}),
     cpuSeconds: Math.round((Date.now() - started) / 1000),
   }));
   return count;
