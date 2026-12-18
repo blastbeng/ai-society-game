@@ -47,6 +47,33 @@ function overlapping(): { a: ReturnType<typeof claim>; b: ReturnType<typeof clai
   throw new Error('no workable overlap near the spawn');
 }
 
+/**
+ * The dry walkable tiles inside both claims, read every `step` tiles (`1` =
+ * every tile). The oracle the world's own measurement is checked against, and
+ * the old 4-tile grid that read a thin lens as empty.
+ */
+function lensTiles(
+  world: BodyWorld,
+  a: ReturnType<typeof claim>,
+  b: ReturnType<typeof claim>,
+  step: number,
+): number {
+  const x0 = Math.max(a.x - a.radius, b.x - b.radius);
+  const x1 = Math.min(a.x + a.radius, b.x + b.radius);
+  const y0 = Math.max(a.y - a.radius, b.y - b.radius);
+  const y1 = Math.min(a.y + a.radius, b.y + b.radius);
+  let count = 0;
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      if (!claimCovers(a, x, y) || !claimCovers(b, x, y)) continue;
+      const sense = world.local(x, y);
+      if (!sense.walkable || sense.water) continue;
+      count++;
+    }
+  }
+  return count;
+}
+
 describe('a claim is the ground a held place answers for', () => {
   it('is laid around the place with the camp\'s own radius and a stable id', () => {
     const c = claim('k10:20:30', 10.4, 20.6, 900);
@@ -141,6 +168,38 @@ describe('the overlap of two claims is measured on the ground the bodies read', 
     expect(overlap.workable).toBeNull();
   });
 
+  it('counts every dry walkable tile of the lens, not a stride through it', () => {
+    const { a, b, world, overlap } = overlapping();
+    expect(overlap.tiles).toBe(lensTiles(world, a, b, 1));
+  });
+
+  it('reads a lens thinner than the old 4-tile grid as the real overlap it is', () => {
+    const world = new BodyWorld(SEED);
+    let found: { a: ReturnType<typeof claim>; b: ReturnType<typeof claim> } | null = null;
+    for (let ax = -2; ax <= 2 && !found; ax++) {
+      for (let ay = -2; ay <= 2 && !found; ay++) {
+        for (let dist = 39; dist >= 36 && !found; dist--) {
+          for (let dy = -12; dy <= 12 && !found; dy++) {
+            const dx = Math.round(Math.sqrt(dist * dist - dy * dy));
+            const a = claim('a', at.x + ax, at.y + ay);
+            const b = claim('b', a.x + dx, a.y + dy);
+            // The lens holds dry walkable ground, and the 4-tile grid the
+            // world used to sample on reads none of it.
+            if (lensTiles(world, a, b, 1) > 0 && lensTiles(world, a, b, 4) === 0) found = { a, b };
+          }
+        }
+      }
+    }
+    expect(found, 'a thin lens with a dry walkable tile near the spawn').not.toBeNull();
+    const { a, b } = found!;
+    const overlap = overlapOf(world, a, b);
+    expect(overlap.tiles).toBe(lensTiles(world, a, b, 1));
+    expect(overlap.tiles).toBeGreaterThan(0);
+    // The reported centre is one of the measured tiles, in both claims.
+    expect(claimCovers(a, overlap.x, overlap.y)).toBe(true);
+    expect(claimCovers(b, overlap.x, overlap.y)).toBe(true);
+  });
+
   it('reads whether a tile stands in another place\'s claim through the body layer', () => {
     const { a, b, world, overlap } = overlapping();
     world.setClaims([a, b]);
@@ -152,6 +211,25 @@ describe('the overlap of two claims is measured on the ground the bodies read', 
     // Without any claim handed in, no tile belongs to anybody.
     world.setClaims([]);
     expect(world.claimOfOther(own, p.x, p.y)).toBeNull();
+  });
+
+  it('treats only shared ground as a press: a tile in the other claim alone is not one', () => {
+    const world = new BodyWorld(SEED);
+    const a = claim('a', 0, 0);
+    const b = claim('b', 28, 0);
+    world.setClaims([a, b]);
+    // A place's own centre is its ground alone: a body of the other place
+    // stands outside its own claim there, so there is no overlap to resent.
+    expect(world.claimOfOther('b', 0, 0)).toBeNull();
+    expect(world.claimOfOther('a', 28, 0)).toBeNull();
+    // A tile both claims cover is shared ground and names the other place.
+    expect(world.claimOfOther('b', 14, 0)?.campId).toBe('a');
+    expect(world.claimOfOther('a', 14, 0)?.campId).toBe('b');
+    // A body with no place has no shared ground with anybody.
+    expect(world.claimOfOther(null, 14, 0)).toBeNull();
+    expect(world.claimOfOther(undefined, 14, 0)).toBeNull();
+    // A place that holds no claim answers for no ground.
+    expect(world.claimOfOther('stranger', 14, 0)).toBeNull();
   });
 });
 

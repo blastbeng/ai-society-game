@@ -2469,29 +2469,34 @@ export const SETTLE = {
  * and the record says only who holds it, where its centre is and since when.
  * Nothing forbids entry: the claim is a fact the world compares another take
  * against, and what the world does about it is `PRESS`.
+ *
+ * The overlap of two claims is measured on the tiles themselves — every integer
+ * tile inside both discs — because a sampled grid can read a thin lens as empty
+ * (session 163). There is no stride parameter to get wrong.
  */
 export const CLAIM = {
   /** Radius of the ground a place answers for, in tiles. */
   RADIUS_TILES: CAMP.GROUND_RADIUS_TILES,
-  /** Tiles between two samples when two claims are overlapped and measured. */
-  SAMPLE_STEP_TILES: 4,
 } as const;
 
 /**
- * The grievance and the press: how a take on another place's claim becomes a
- * relation between two places (S6, issue #12).
+ * The grievance and the press: how a take on ground two places both claim
+ * becomes a relation between two places (S6, issue #12).
  *
- * Two places whose claims overlap are a relation with a measured cause. The
- * injury is a fact of the ground — a body took food from a claim another place
- * answers for, and the take is recorded to the calorie on the pick mark
- * (`PickMark.camp`). A wronged body resents the taker; the place watches the
- * overlap on its own clock; the relation ends when the overlap has been picked
- * out (`exhausted`), or when it stays quiet for a season (`quiet`), or when one
- * of the two places closes (`yielded`). While it lasts, a place sends its own
- * people back to work the overlap (`sendPresser`): never to fight — no body is
- * moved or hurt by this mechanism, only given the gathering errand its own camp
- * would give for food, and what follows is whatever the bodies do themselves.
- * The numbers are cadence and geometry; the world names none of it.
+ * Two places whose claims overlap are a relation with a measured cause. Shared
+ * ground is what the relation is about: a press is a meal a body takes on a
+ * tile its own place and another place both claim — ground that only the other
+ * place claims is a take outside the taker's place, not an overlap, and opens
+ * nothing between the two places (session 163). The injury is a fact of the
+ * ground, recorded to the calorie on the pick mark (`PickMark.camp`). A wronged
+ * body resents the taker; the place watches the overlap on its own clock; the
+ * relation ends when the overlap has been picked out (`exhausted`), or when it
+ * stays quiet for a season (`quiet`), or when one of the two places closes
+ * (`yielded`). While it lasts, a place sends its own people back to work the
+ * overlap (`sendPresser`): never to fight — no body is moved or hurt by this
+ * mechanism, only given the gathering errand its own camp would give for food,
+ * and what follows is whatever the bodies do themselves. The numbers are cadence
+ * and geometry; the world names none of it.
  */
 export const PRESS = {
   /** How often a place looks at the overlap it is in a grievance over. */

@@ -38,8 +38,12 @@ const PROBE_DAYS = Number(arg('probe', '0'));
 
 interface Run {
   conflicts: number;
+  /** Grievances opened with no dry walkable tile in the overlap (`tiles: 0`). */
+  grievanceZero: number;
   resolved: number;
   quiet: number;
+  /** Quiet resolutions with no dry walkable tile in the overlap (`tiles: 0`). */
+  quietZero: number;
   exhausted: number;
   yielded: number;
   withLoss: number;
@@ -117,7 +121,7 @@ async function run(seed: number): Promise<Run> {
   });
   const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
   const count: Run = {
-    conflicts: 0, resolved: 0, quiet: 0, exhausted: 0, yielded: 0, withLoss: 0,
+    conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
@@ -132,6 +136,7 @@ async function run(seed: number): Promise<Run> {
       const d = e.data as Record<string, unknown>;
       if (d.phase === 'grievance') {
         count.conflicts += 1;
+        if (typeof d.tiles === 'number' && d.tiles === 0) count.grievanceZero += 1;
         console.log(JSON.stringify({
           seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'grievance',
           conflict: d.conflict, campA: d.campA, campB: d.campB,
@@ -143,6 +148,7 @@ async function run(seed: number): Promise<Run> {
       if (d.phase !== 'resolved') continue;
       count.resolved += 1;
       if (d.how === 'quiet') count.quiet += 1;
+      if (d.how === 'quiet' && typeof d.tiles === 'number' && d.tiles === 0) count.quietZero += 1;
       if (d.how === 'exhausted') count.exhausted += 1;
       if (d.how === 'yielded') count.yielded += 1;
       const lossA = typeof d.lossA === 'number' ? d.lossA : 0;
@@ -224,15 +230,17 @@ async function run(seed: number): Promise<Run> {
 
 async function main(): Promise<void> {
   const totals = {
-    conflicts: 0, resolved: 0, quiet: 0, exhausted: 0, yielded: 0, withLoss: 0,
+    conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   for (const seed of SEEDS) {
     const r = await run(seed);
     totals.conflicts += r.conflicts;
+    totals.grievanceZero += r.grievanceZero;
     totals.resolved += r.resolved;
     totals.quiet += r.quiet;
+    totals.quietZero += r.quietZero;
     totals.exhausted += r.exhausted;
     totals.yielded += r.yielded;
     totals.withLoss += r.withLoss;

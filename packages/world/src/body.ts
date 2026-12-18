@@ -13,7 +13,7 @@ import { groundFood } from './biomes';
 import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
-import { claimAtPoint, type Claim } from './claim';
+import { claimAtPoint, claimCovers, claimOfCamp, type Claim } from './claim';
 import { spoilKcal } from './store';
 import { normalizeSkills, noteSkill, skillFactor, skillLevel, skillViews, type Skill, type SkillView } from './skill';
 import {
@@ -1107,10 +1107,20 @@ export class BodyWorld {
     this.claims = claims ?? [];
   }
 
-  /** The claim of another place covering this tile, or null when none does. */
+  /**
+   * The claim of another place covering this tile, or null when none does — and
+   * only on shared ground: the tile must also stand in the open claim of the
+   * asker's own place. A take beyond the taker's own place's claim is not an
+   * overlap of two claims, and is not a press between the two places (session
+   * 163: opening a grievance on it measured an overlap of zero tiles and ended
+   * it quiet at the first regard, with the two places more than two radii
+   * apart).
+   */
   claimOfOther(campId: string | null | undefined, x: number, y: number): Claim | null {
-    if (!this.claims.length) return null;
-    return claimAtPoint(this.claims, x, y, campId ?? null);
+    if (!campId || !this.claims.length) return null;
+    const own = claimOfCamp(this.claims, campId);
+    if (!own || !claimCovers(own, x, y)) return null;
+    return claimAtPoint(this.claims, x, y, campId);
   }
 
   /**
@@ -4560,9 +4570,10 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
     // The ground gave what grew on it, and taking it costs the ground: the patch
     // a body has just eaten from is thinner the next time (S0/S4). The taker's
-    // place is written on the mark, and a tile that stands in another place's
-    // claim is a wrong the world can count (S6, issue #12): the event is the
-    // occasion, and the server turns it into the grievance between the places.
+    // place is written on the mark, and a tile that stands in both the taker's
+    // place and another place's claim is a wrong the world can count (S6, issue
+    // #12): the event is the occasion, and the server turns it into the
+    // grievance between the places over the shared ground they overlap on.
     const px = Math.round(body.x);
     const py = Math.round(body.y);
     world.takeFrom(px, py, tick, body.campId);

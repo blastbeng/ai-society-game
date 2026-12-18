@@ -3,10 +3,11 @@
  *
  * A place answers for the ground around it (`claim.ts`); two places close
  * enough to each other answer for the same ground, and the overlap is a real
- * thing of the world — tiles both claims cover, measured on the same ground the
- * bodies eat from. This module is the record of that overlap once somebody has
- * taken from it: who took, which place was taken from, how much the ground gave,
- * how many times each side has come back to work it, and how it ended.
+ * thing of the world — the tiles both claims cover, counted tile by tile on the
+ * same ground the bodies eat from. This module is the record of that overlap
+ * once somebody has taken from it: who took, which place was taken from, how
+ * much the ground gave, how many times each side has come back to work it, and
+ * how it ended.
  *
  * Nothing here is a nation, a border, a war or an alliance, and the engine has
  * no word for any of them: a grievance is an *occasion* between places with a
@@ -17,17 +18,17 @@
  * (`wronged` in `relation.ts`). Whatever a society makes of it is the society's.
  */
 import { type BodyWorld, workable } from './body';
-import { CLAIM, PRESS } from './params';
+import { PRESS } from './params';
 import { claimCovers, type Claim } from './claim';
 
 /** What the overlap of two claims looks like on the ground, measured now. */
 export interface ConflictOverlap {
-  /** Centroid of the dry walkable samples, rounded to the tile. */
+  /** The measured tile nearest the mean of the dry walkable tiles, in both claims. */
   x: number;
   y: number;
-  /** Dry walkable samples inside both claims. */
+  /** Dry walkable tiles inside both claims. */
   tiles: number;
-  /** Mean share of those samples already picked out, 0..1. */
+  /** Mean share of those tiles already picked out, 0..1. */
   picked: number;
   /** The best point inside the overlap to gather at, or null when none can be worked. */
   workable: { x: number; y: number } | null;
@@ -61,7 +62,7 @@ export interface Conflict {
   /** Last measured centre of the overlap. */
   x: number;
   y: number;
-  /** Last measured dry walkable samples in the overlap. */
+  /** Last measured dry walkable tiles in the overlap. */
   tiles: number;
   /** The minute the overlap was last measured. */
   regardedAt: number;
@@ -133,15 +134,19 @@ export function newConflict(
 /**
  * Measure the overlap of two claims on the ground.
  *
- * Samples the bounding box of the two discs on `CLAIM.SAMPLE_STEP_TILES` and
- * keeps the tiles both claims cover that are dry and walkable. The mean picked
- * share is the same `pickedHere` the body layer reads, so the world's account
- * of how spent the overlap is and a body's own feet cannot disagree; the best
- * workable point is read with the body's own rule (`workable`), so an errand
- * sent there is one the body would accept anywhere.
+ * Every integer tile inside both discs is read — no sampling stride — and the
+ * dry walkable ones are kept: a lens only one or two tiles wide is a real
+ * overlap, and a coarser grid read it as empty (session 163; the measured
+ * `tiles: 0` grievances of session 162 were takes outside the taker's own
+ * claim, and a tile grid would have missed a thin lens as well). The mean
+ * picked share is the same `pickedHere` the body layer reads, so the world's
+ * account of how spent the overlap is and a body's own feet cannot disagree;
+ * the best workable point is read with the body's own rule (`workable`), so an
+ * errand sent there is one the body would accept anywhere. The reported centre
+ * is the measured tile nearest the mean of them, so a thin lens reports a tile
+ * that is really in both claims.
  */
 export function overlapOf(world: BodyWorld, claimA: Claim, claimB: Claim): ConflictOverlap {
-  const step = CLAIM.SAMPLE_STEP_TILES;
   const x0 = Math.max(claimA.x - claimA.radius, claimB.x - claimB.radius);
   const x1 = Math.min(claimA.x + claimA.radius, claimB.x + claimB.radius);
   const y0 = Math.max(claimA.y - claimA.radius, claimB.y - claimB.radius);
@@ -151,15 +156,17 @@ export function overlapOf(world: BodyWorld, claimA: Claim, claimB: Claim): Confl
   let sx = 0;
   let sy = 0;
   let best: { x: number; y: number; food: number } | null = null;
+  const measured: Array<{ x: number; y: number }> = [];
   if (x1 >= x0 && y1 >= y0) {
-    for (let y = y0; y <= y1; y += step) {
-      for (let x = x0; x <= x1; x += step) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
         const sense = world.local(x, y);
         if (!sense.walkable || sense.water) continue;
         tiles++;
         sx += x;
         sy += y;
+        measured.push({ x, y });
         pickSum += world.pickedHere(x, y);
         if (workable(sense) && (!best || sense.food > best.food)) {
           best = { x, y, food: sense.food };
@@ -176,9 +183,21 @@ export function overlapOf(world: BodyWorld, claimA: Claim, claimB: Claim): Confl
       workable: null,
     };
   }
+  const cx = sx / tiles;
+  const cy = sy / tiles;
+  let centre = measured[0]!;
+  let centreD2 = (centre.x - cx) * (centre.x - cx) + (centre.y - cy) * (centre.y - cy);
+  for (let i = 1; i < measured.length; i++) {
+    const m = measured[i]!;
+    const d2 = (m.x - cx) * (m.x - cx) + (m.y - cy) * (m.y - cy);
+    if (d2 < centreD2) {
+      centre = m;
+      centreD2 = d2;
+    }
+  }
   return {
-    x: Math.round(sx / tiles),
-    y: Math.round(sy / tiles),
+    x: centre.x,
+    y: centre.y,
     tiles,
     picked: pickSum / tiles,
     workable: best ? { x: best.x, y: best.y } : null,

@@ -259,23 +259,98 @@ describe('a take on another place\'s ground opens a grievance with its cause on 
   });
 });
 
+describe('a take outside the taker\'s own place opens nothing between places', () => {
+  it('does not open a grievance when the two claims share no ground', () => {
+    const rt = createRuntime(row(1234));
+    const tick = rt.sim.lastBodyTick;
+    const campA = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const claimA = claimOfCamp(rt.sim.claims, campA.id) ?? (() => {
+      const c = claimAt(campA, tick);
+      rt.sim.claims.push(c);
+      return c;
+    })();
+    // A second place far enough that the two claims do not reach each other.
+    const campB = foundedCamp(campA.x + 2 * CLAIM.RADIUS_TILES + 8, campA.y, tick);
+    const claimB = claimAt(campB, tick);
+    rt.sim.camps.push(campB);
+    rt.sim.claims.push(claimB);
+
+    // A workable tile on A's ground that B's claim does not cover.
+    let p: { x: number; y: number } | null = null;
+    for (let dy = -8; dy <= 8 && !p; dy++) {
+      for (let dx = -8; dx <= 8 && !p; dx++) {
+        const x = Math.round(campA.x) + dx;
+        const y = Math.round(campA.y) + dy;
+        if (!claimCovers(claimA, x, y) || claimCovers(claimB, x, y)) continue;
+        const sense = rt.bodyWorld.local(x, y);
+        if (sense.walkable && !sense.water && sense.food > BODY.EDIBLE_FOOD) p = { x, y };
+      }
+    }
+    expect(p, 'a workable tile on A\'s ground outside B\'s claim').not.toBeNull();
+
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    for (const b of living) {
+      b.intent = null;
+      b.action = 'forage';
+      b.engaged = true;
+      b.goalX = b.x;
+      b.goalY = b.y;
+      b.actionUntil = tick + WAIT_MINUTES;
+      b.lastDecision = tick;
+      b.lastMoved = tick;
+      b.shareOf = null;
+      b.handFor = null;
+    }
+    const taker = living.find((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS
+      && energyFraction(b) > PRESS.MIN_ENERGY
+      && !rt.sim.talks.some((t) => t.a === b.id || t.b === b.id))!;
+    expect(taker).toBeDefined();
+    rehome([taker], campB);
+    taker.x = p!.x;
+    taker.y = p!.y;
+    taker.goalX = p!.x;
+    taker.goalY = p!.y;
+    taker.action = 'forage';
+    taker.engaged = true;
+    taker.actionUntil = tick + BODY.FORAGE_MINUTES;
+    taker.lastDecision = tick;
+    taker.lastMoved = tick;
+    taker.intent = null;
+    taker.shareOf = null;
+    taker.handFor = null;
+
+    const events: SimEvent[] = [];
+    for (let minute = 0; minute < WAIT_MINUTES; minute += 4) {
+      rt.row.tick = tick + minute;
+      events.push(...stepRuntime(rt));
+    }
+    // The meal really happened — it is on the pick mark with the taker's place —
+    // and there is no shared ground for a grievance to be about.
+    expect(rt.sim.foraged.some((m) => m.x === p!.x && m.y === p!.y && m.camp === campB.id)).toBe(true);
+    expect(events.filter((e) => e.kind === 'conflict')).toEqual([]);
+    expect(rt.sim.conflicts).toEqual([]);
+  });
+});
+
 describe('a grievance ends by the ground, by time or by a place leaving — never by a script', () => {
   it('ends exhausted when the shared ground has been picked out', () => {
     const { rt } = openGrievance();
     const conflict = rt.sim.conflicts[0]!;
     const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
     const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
-    // Strip every sample of the overlap on the same grid the world measures it
-    // on, writing the marks where the state keeps them (`sim.foraged`).
-    const step = CLAIM.SAMPLE_STEP_TILES;
+    // Strip every tile of the overlap the world measures — every integer tile
+    // in both claims, the same resolution `overlapOf` reads — writing the marks
+    // where the state keeps them (`sim.foraged`).
     const x0 = Math.max(claimA.x - claimA.radius, claimB.x - claimB.radius);
     const x1 = Math.min(claimA.x + claimA.radius, claimB.x + claimB.radius);
     const y0 = Math.max(claimA.y - claimA.radius, claimB.y - claimB.radius);
     const y1 = Math.min(claimA.y + claimA.radius, claimB.y + claimB.radius);
     const now = rt.sim.lastBodyTick;
-    for (let y = y0; y <= y1; y += step) {
-      for (let x = x0; x <= x1; x += step) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
+        const sense = rt.bodyWorld.local(x, y);
+        if (!sense.walkable || sense.water) continue;
         // Pick the tile out through the body layer's own take, so the mark is
         // written into the very list and index the world measures. Pushing a
         // mark straight into the state list would not be seen: the body layer
