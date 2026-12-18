@@ -333,7 +333,7 @@ export function normalizeSettlement(raw: unknown): Settlement | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === 'string' && r.id ? r.id : null;
-  const campId = typeof r.campId === 'string' && r.campId ? r.campId : id;
+  const campId = typeof r.campId === 'string' && r.campId ? r.campId : null;
   const x = finite(r.x);
   const y = finite(r.y);
   const since = finite(r.since);

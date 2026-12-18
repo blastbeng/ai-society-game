@@ -68,8 +68,9 @@ describe('the site is what the ground already measures', () => {
     }
     if (wet) {
       const survey = surveySite(world, wet.x, wet.y, 0);
-      expect(survey.water).toBe(true);
+      expect(survey.samples).toBeGreaterThan(0);
       expect(survey.workable).toBe(0);
+      expect(survey.ford).toBe(false);
     }
   });
 });
