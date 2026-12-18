@@ -29,7 +29,11 @@ jobs:
   conflict:
     name: measure conflict (seed ${{ matrix.seed }})
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    # Session 162 (sampled overlap, 4-tile stride) ran seed 7 for 68 CPU minutes.
+    # Session 163 measures the overlap on every tile and the shared-ground rule
+    # changes the trajectory: seed 7 spent ~40 s per simulated day after the
+    # split (day 350 on), so 600 days need more than the old 80-minute ceiling.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
