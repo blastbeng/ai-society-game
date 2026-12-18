@@ -73,6 +73,15 @@ const T = {
     fire: 'Fire', fall: 'A fall from the sky',
     arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
     campSetOut: 'Set out for another ground', campTaken: 'Took another ground', campLeft: 'Left a ground',
+    conflict: 'Conflict',
+    conflictGrievance: 'Took food from another place’s ground',
+    conflictQuiet: 'A grievance fell quiet',
+    conflictExhausted: 'A grievance ended on spent ground',
+    conflictYielded: 'A grievance ended as a place let go',
+    conflictShared: '{n} tiles both places answer for',
+    conflictLoss: 'lost {a} kcal and {b} kcal',
+    conflictPresses: '{a} takes and {b} takes',
+    conflictStays: 'one place left the ground to the other',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     talk: 'A conversation', mourn: 'Mourning',
     norm: 'A practice', share: 'A meal handed over', weather: 'Weather',
@@ -210,6 +219,15 @@ const T = {
     frost: 'Gelo', heat: 'Caldo', drought: 'Siccità', wind: 'Vento', flood: 'Allagamento',
     fire: 'Incendio', fall: 'Una caduta dal cielo', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte',
     campSetOut: 'Partiti per un’altra terra', campTaken: 'Presa un’altra terra', campLeft: 'Lasciata una terra',
+    conflict: 'Contesa',
+    conflictGrievance: 'Preso cibo dalla terra di un altro luogo',
+    conflictQuiet: 'Una contesa si è spenta nel silenzio',
+    conflictExhausted: 'Una contesa è finita sulla terra esaurita',
+    conflictYielded: 'Una contesa è finita con un luogo che ha lasciato',
+    conflictShared: '{n} tessere a cui rispondono entrambi i luoghi',
+    conflictLoss: 'persi {a} kcal e {b} kcal',
+    conflictPresses: '{a} prese e {b} prese',
+    conflictStays: 'un luogo ha lasciato la terra all’altro',
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     talk: 'Una conversazione', mourn: 'Lutto',
@@ -966,6 +984,40 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         times != null ? (lang === 'it' ? `per la ${times}ª volta` : `${times} times running`) : null,
         where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
       ]);
+    }
+    case 'conflict': {
+      // A grievance between two places over ground both answer for. The cause
+      // is the take (who, how many calories), the ground is the overlap (where,
+      // how many tiles), and how it ended is the world's own reason: the
+      // overlap picked out, the grievance gone quiet, or one place leaving.
+      // Nobody is called an enemy and nothing is called a war: the record only
+      // holds what the world measured.
+      const a = d.a as { x?: unknown; y?: unknown } | undefined;
+      const b = d.b as { x?: unknown; y?: unknown } | undefined;
+      const sides = a && b && typeof a.x === 'number' && typeof a.y === 'number'
+        && typeof b.x === 'number' && typeof b.y === 'number'
+        ? `${num(a.x)}, ${num(a.y)} ↔ ${num(b.x)}, ${num(b.y)}`
+        : null;
+      const tiles = typeof d.tiles === 'number' ? t.conflictShared.replace('{n}', String(d.tiles)) : null;
+      if (d.phase === 'grievance') {
+        const taker = typeof d.by === 'string' ? person(d.by) : null;
+        const kcal = typeof d.kcal === 'number' ? `${num(d.kcal, 0)} kcal` : null;
+        return story(t.conflictGrievance, [[taker, kcal].filter(Boolean).join(' · '), tiles, sides]);
+      }
+      const how = d.how === 'exhausted' ? t.conflictExhausted
+        : d.how === 'yielded' ? t.conflictYielded
+          : t.conflictQuiet;
+      const loss = typeof d.lossA === 'number' && typeof d.lossB === 'number'
+        ? t.conflictLoss.replace('{a}', String(d.lossA)).replace('{b}', String(d.lossB))
+        : null;
+      const presses = typeof d.pressesA === 'number' && typeof d.pressesB === 'number'
+        ? t.conflictPresses.replace('{a}', String(d.pressesA)).replace('{b}', String(d.pressesB))
+        : null;
+      const days = typeof d.duration === 'number' && d.duration > 0
+        ? `${Math.max(1, Math.round(d.duration / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
+        : null;
+      const stays = d.how === 'yielded' ? t.conflictStays : null;
+      return story(how, [[loss, presses, days].filter(Boolean).join(' · '), stays, tiles, sides]);
     }
     default:
       // A kind this file has never seen: the headline is the kind, read as words,

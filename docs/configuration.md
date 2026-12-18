@@ -344,6 +344,28 @@ judgement of what a good place is.
 | `SETTLE.SITE_STEP_TILES` | `4` | tiles between two survey samples; finer than the camp's step because the survey is what the founding records |
 | `SETTLE.FOOTPRINT_RADIUS_TILES` | `6` | radius of the ground the settlement occupies: its footprint is the dry walkable tiles within it, each carrying the level the terrain gives it |
 
+**Claims and grievances** (`packages/world/src/claim.ts`, `packages/world/src/conflict.ts` →
+`CLAIM`, `PRESS`, session 162, S6 issue #12). The ground a held place answers for, and
+how a take on another place's ground becomes a relation between two places: an occasion
+with a measured cause (the take, its calories on the pick mark) and a loss, resolved by
+the ground itself (`exhausted`), by time (`quiet`) or by a place leaving (`yielded`). No
+word for war, treaty or enemy exists in the engine, and no body is moved or hurt by the
+mechanism — only given the gathering errand its own camp would give for food.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `CLAIM.RADIUS_TILES` | `20` (`CAMP.GROUND_RADIUS_TILES`) | radius of the disc a held place answers for, in tiles; the same leash the camp gives its own gatherers |
+| `CLAIM.SAMPLE_STEP_TILES` | `4` | tiles between two samples when the overlap of two claims is measured on the ground |
+| `PRESS.REGARD_MINUTES` | `60` | how often a place in a grievance looks at the overlap it is over |
+| `PRESS.SEND_EVERY_MINUTES` | `120` | how often each side is sent to work the overlap while the grievance lasts |
+| `PRESS.ERRAND_MINUTES` | `180` | how long the errand to work the overlap lasts |
+| `PRESS.QUIET_MINUTES` | `10 080` (7 days) | how long an overlap may go without a take before the grievance ends quietly |
+| `PRESS.SPENT_PICKED` | `0.55` (`CAMP.SPENT_PICKED`) | share of the overlap picked out at which the grievance ends `exhausted` |
+| `PRESS.MIN_ENERGY` | `0.45` (`CAMP.HUNGRY_RESERVE`) | least glycogen fraction a body must have before it is sent to work the overlap |
+| `PRESS.WITNESS_TILES` | `8` | tiles from a take within which the wronged bodies of the other place feel it on their bond |
+| `PRESS.WRONG_RESENTMENT` | `BODY.BOND_BLOCK_RESENTMENT × 0.5` | resentment raised in a wronged body by a full wrong, 0..1 |
+| `PRESS.WRONG_TRUST` | `0.05` | share of trust a wronged body withdraws at a full wrong |
+
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
 | Parameter | Default | Meaning |

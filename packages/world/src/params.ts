@@ -2460,6 +2460,64 @@ export const SETTLE = {
 } as const;
 
 /**
+ * The claim: the ground a held place answers for (S6, issue #12).
+ *
+ * A claim is the first relation between two places that is not a migration: the
+ * disc a camp feeds from, written as a record so a take on it can be attributed
+ * to the place that took. It is not territory, not a border and not a law — it
+ * is the same radius the camp's own leash gives (`CAMP.GROUND_RADIUS_TILES`),
+ * and the record says only who holds it, where its centre is and since when.
+ * Nothing forbids entry: the claim is a fact the world compares another take
+ * against, and what the world does about it is `PRESS`.
+ */
+export const CLAIM = {
+  /** Radius of the ground a place answers for, in tiles. */
+  RADIUS_TILES: CAMP.GROUND_RADIUS_TILES,
+  /** Tiles between two samples when two claims are overlapped and measured. */
+  SAMPLE_STEP_TILES: 4,
+} as const;
+
+/**
+ * The grievance and the press: how a take on another place's claim becomes a
+ * relation between two places (S6, issue #12).
+ *
+ * Two places whose claims overlap are a relation with a measured cause. The
+ * injury is a fact of the ground — a body took food from a claim another place
+ * answers for, and the take is recorded to the calorie on the pick mark
+ * (`PickMark.camp`). A wronged body resents the taker; the place watches the
+ * overlap on its own clock; the relation ends when the overlap has been picked
+ * out (`exhausted`), or when it stays quiet for a season (`quiet`), or when one
+ * of the two places closes (`yielded`). While it lasts, a place sends its own
+ * people back to work the overlap (`sendPresser`): never to fight — no body is
+ * moved or hurt by this mechanism, only given the gathering errand its own camp
+ * would give for food, and what follows is whatever the bodies do themselves.
+ * The numbers are cadence and geometry; the world names none of it.
+ */
+export const PRESS = {
+  /** How often a place looks at the overlap it is in a grievance over. */
+  REGARD_MINUTES: 60,
+  /** How often a place sends somebody to work the overlap while it lasts. */
+  SEND_EVERY_MINUTES: 120,
+  /** How long the errand to work the overlap lasts. */
+  ERRAND_MINUTES: 180,
+  /** How long an overlap may go without a take before the grievance ends quietly. */
+  QUIET_MINUTES: 7 * WORLD.MINUTES_PER_DAY,
+  /** Share of the overlap picked out at which the grievance ends exhausted. */
+  SPENT_PICKED: CAMP.SPENT_PICKED,
+  /**
+   * The least glycogen fraction a body must have before it is sent to work the
+   * overlap: a body that is failing eats where it stands.
+   */
+  MIN_ENERGY: CAMP.HUNGRY_RESERVE,
+  /** Tiles from a take within which the wronged bodies of the other place feel it. */
+  WITNESS_TILES: 8,
+  /** Resentment raised in a wronged body by a full wrong (0..1). */
+  WRONG_RESENTMENT: BODY.BOND_BLOCK_RESENTMENT * 0.5,
+  /** Share of trust lost by a wronged body at a full wrong. */
+  WRONG_TRUST: 0.05,
+} as const;
+
+/**
  * Naming: how a world gets the sounds its people call each other and its ideas.
  *
  * Nothing here is a language and nothing here is a name. These are the bounds of

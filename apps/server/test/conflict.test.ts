@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
+  foundedCamp, overlapOf, rehome, type Body, type Camp, type Claim,
+} from '@ais/world';
+import {
+  createRuntime, prepareSave, stateDigest, stepRuntime,
+  type SimEvent, type WorldRow,
+} from '../src/sim';
+
+/**
+ * Claims and grievances between places, on the real runtime (S6, issue #12).
+ *
+ * The rules of the claim and the overlap live in
+ * `packages/world/test/conflict.test.ts`; what is proved here is the wiring the
+ * world cannot prove alone:
+ *
+ * 1. a take by a body on ground another place answers for opens a grievance on
+ *    the chronicle whose cause is the take itself (who took, from which place,
+ *    how many calories, on which ground), and the bodies of the wronged place
+ *    that stood close enough feel it on their own bonds;
+ * 2. the grievance and the claims survive the save and the digest covers them;
+ * 3. a grievance ends by the ground's own state (`exhausted`), by time
+ *    (`quiet`) or by one place leaving (`yielded`) — always without a blow, and
+ *    always with a record of what it cost;
+ * 4. the same prepared state stepped twice produces the same events, the same
+ *    grievances and the same digest.
+ */
+
+function row(seed: number): WorldRow {
+  return {
+    id: 'conflict', name: 'conflict', seed, owner_id: 'u', tick: 0, speed: 1, paused: 0,
+    sim_state: '{}', created_at: 0, updated_at: 0,
+  };
+}
+
+/** Step the runtime in its own slices from a given minute. */
+function stepFrom(rt: ReturnType<typeof createRuntime>, from: number, minutes: number): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let minute = 0; minute < minutes; minute += 4) {
+    rt.row.tick = from + minute;
+    events.push(...stepRuntime(rt));
+  }
+  return events;
+}
+
+/** How many minutes the helper is willing to step before giving up on a grievance. */
+const WAIT_MINUTES = WORLD.MINUTES_PER_DAY;
+
+interface Opened {
+  rt: ReturnType<typeof createRuntime>;
+  campA: Camp;
+  campB: Camp;
+  taker: Body;
+  witness: Body;
+  p: { x: number; y: number };
+  grievance: SimEvent;
+  events: SimEvent[];
+}
+
+/**
+ * A take by one place's body on ground another place answers for, lived through
+ * the real tick.
+ *
+ * The ground is the world's own: a second place is founded on the nearest offset
+ * whose overlap with the first has a tile a body can gather on, one of the
+ * second place's people is put to work that tile, and the runtime does the
+ * rest — walking is not simulated here, the work is the body layer's own
+ * `completeAction`, and the grievance is opened by the server from the `press`
+ * event it leaves.
+ */
+function openGrievance(seed = 1234): Opened {
+  const rt = createRuntime(row(seed));
+  const tick = rt.sim.lastBodyTick;
+  const campA = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+  const claimA = claimOfCamp(rt.sim.claims, campA.id) ?? (() => {
+    const c = claimAt(campA, tick);
+    rt.sim.claims.push(c);
+    return c;
+  })();
+
+  // Two places far enough that one does not cover the other's own ground, yet
+  // close enough that their claims overlap; if the country gives no such lens,
+  // the nearer offsets are tried too.
+  const offsets: Array<[number, number]> = [];
+  for (let dx = 28; dx >= 20; dx -= 2) {
+    for (const dy of [0, 4, -4, 8, -8]) offsets.push([dx, dy]);
+  }
+  for (let dx = 16; dx >= 8; dx -= 2) {
+    for (const dy of [0, 4, -4, 8, -8]) offsets.push([dx, dy]);
+  }
+  let setup: { campB: Camp; claimB: Claim; p: { x: number; y: number } } | null = null;
+  for (const [dx, dy] of offsets) {
+    if (setup) break;
+    if (dx * dx + dy * dy >= 4 * CLAIM.RADIUS_TILES * CLAIM.RADIUS_TILES) continue;
+    const campB = foundedCamp(campA.x + dx, campA.y + dy, tick);
+    const claimB = claimAt(campB, tick);
+    const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
+    if (overlap.tiles <= 0 || !overlap.workable) continue;
+    // The take must really feed: a tile whose only worth is game would need a
+    // catch, and the test is about the claim and not about the hunt.
+    const p = overlap.workable;
+    if (rt.bodyWorld.local(p.x, p.y).food <= BODY.EDIBLE_FOOD) continue;
+    setup = { campB, claimB, p };
+  }
+  expect(setup, 'a workable overlap must exist near the spawn').not.toBeNull();
+  const { campB, claimB, p } = setup!;
+  rt.sim.camps.push(campB);
+  rt.sim.claims.push(claimB);
+
+  const living = rt.sim.bodies.filter((b) => !b.cause);
+  // The rest of the band is held in work that cannot finish inside this short
+  // window: the test is about one take on another place's ground, and a band
+  // foraging on its own account must not open a second grievance beside it.
+  for (const b of living) {
+    b.intent = null;
+    b.action = 'forage';
+    b.engaged = true;
+    b.goalX = b.x;
+    b.goalY = b.y;
+    b.actionUntil = tick + WAIT_MINUTES;
+    b.lastDecision = tick;
+    b.lastMoved = tick;
+    b.shareOf = null;
+    b.handFor = null;
+  }
+  const taker = living.find((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS
+    && energyFraction(b) > PRESS.MIN_ENERGY
+    && !rt.sim.talks.some((t) => t.a === b.id || t.b === b.id))!;
+  expect(taker).toBeDefined();
+  rehome([taker], campB);
+  // Put the taker on the contested tile, gathering: the same state an errand
+  // to that tile leaves a body in once it has arrived there.
+  taker.x = p.x;
+  taker.y = p.y;
+  taker.goalX = p.x;
+  taker.goalY = p.y;
+  taker.action = 'forage';
+  taker.engaged = true;
+  taker.actionUntil = tick + BODY.FORAGE_MINUTES;
+  taker.lastDecision = tick;
+  taker.lastMoved = tick;
+  taker.intent = null;
+  taker.shareOf = null;
+  taker.handFor = null;
+
+  // One person of the wronged place close enough to see the take: the bond is
+  // the body's own, so the witness must not be the taker. It is held in work
+  // that outlasts the window, so it stays where it was put.
+  const witness = living.find((b) => b.id !== taker.id && b.campId === campA.id
+    && ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS)!;
+  expect(witness).toBeDefined();
+  witness.x = p.x;
+  witness.y = p.y + 1;
+  witness.goalX = witness.x;
+  witness.goalY = witness.y;
+  witness.action = 'forage';
+  witness.engaged = true;
+  witness.actionUntil = tick + WAIT_MINUTES;
+  witness.lastDecision = tick;
+  witness.lastMoved = tick;
+  witness.intent = null;
+
+  const events: SimEvent[] = [];
+  let grievance: SimEvent | undefined;
+  for (let minute = 0; minute < WAIT_MINUTES && !grievance; minute += 4) {
+    rt.row.tick = tick + minute;
+    for (const e of stepRuntime(rt)) {
+      events.push(e);
+      if (e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'grievance') grievance = e;
+    }
+  }
+  expect(grievance, 'the take on another place\'s ground must open a grievance').toBeDefined();
+  return { rt, campA, campB, taker, witness, p, grievance: grievance!, events };
+}
+
+describe('a take on another place\'s ground opens a grievance with its cause on the record', () => {
+  it('says who took, from which place, how much, on which shared ground', () => {
+    const { rt, campA, campB, taker, grievance } = openGrievance();
+    const d = grievance.data as Record<string, unknown>;
+    expect(d.conflict).toBe(rt.sim.conflicts[0]!.id);
+    expect(d.campA).toBe(campA.id);
+    expect(d.campB).toBe(campB.id);
+    expect(d.claimA).toBe(claimOfCamp(rt.sim.claims, campA.id)!.id);
+    expect(d.claimB).toBe(claimOfCamp(rt.sim.claims, campB.id)!.id);
+    expect(d.by).toBe(taker.id);
+    expect(typeof d.kcal).toBe('number');
+    expect(d.kcal as number).toBeGreaterThan(0);
+    expect(typeof d.x).toBe('number');
+    expect(typeof d.y).toBe('number');
+    expect(typeof d.tiles).toBe('number');
+    expect(d.tiles as number).toBeGreaterThan(0);
+    expect(d.a).toEqual({ x: Math.round(campA.x), y: Math.round(campA.y) });
+    expect(d.b).toEqual({ x: Math.round(campB.x), y: Math.round(campB.y) });
+    expect((d.clock as { tick?: number } | undefined)?.tick ?? d.clock).toBeDefined();
+  });
+
+  it('keeps the grievance in the state: two claims, the taker counted, the loss measured, the overlap known', () => {
+    const { rt, campA, campB, taker, grievance } = openGrievance();
+    const d = grievance.data as { kcal: number };
+    expect(rt.sim.conflicts).toHaveLength(1);
+    const conflict = rt.sim.conflicts[0]!;
+    expect(conflict.a).toBe(campA.id);
+    expect(conflict.b).toBe(campB.id);
+    expect(conflict.until).toBeNull();
+    expect(conflict.resolved).toBeNull();
+    expect(conflict.pressesB).toBe(1);
+    expect(conflict.pressesA).toBe(0);
+    expect(Math.round(conflict.lossA)).toBe(d.kcal);
+    expect(conflict.lossB).toBe(0);
+    expect(conflict.involved).toEqual([taker.id]);
+    expect(conflict.tiles).toBeGreaterThan(0);
+    expect(conflict.since).toBeLessThanOrEqual(rt.sim.lastBodyTick);
+    // The claims of both places are in the state, open and on the ground they name.
+    expect(claimOfCamp(rt.sim.claims, campA.id)?.until).toBeNull();
+    expect(claimOfCamp(rt.sim.claims, campB.id)?.until).toBeNull();
+    expect(claimOfCamp(rt.sim.claims, campB.id)!.x).toBe(campB.x);
+  });
+
+  it('leaves the wrong felt on the witness\'s own bond — by the measured share and nothing else', () => {
+    const { rt, taker, witness } = openGrievance();
+    const live = rt.sim.bodies.find((b) => b.id === witness.id)!;
+    const bond = live.bonds[taker.id];
+    expect(bond, 'the witness must hold a bond toward the taker').toBeDefined();
+    expect(bond!.resentment).toBeGreaterThan(0);
+    expect(bond!.resentment).toBeLessThanOrEqual(PRESS.WRONG_RESENTMENT);
+    // Nobody in the wronged place was moved or hurt by the grievance itself.
+    expect(live.cause).toBeNull();
+  });
+
+  it('survives the save with the same claims, the same grievance and the same digest', () => {
+    const { rt, campB, taker } = openGrievance();
+    const digest = stateDigest(rt.row, rt.sim, 0);
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.claims).toEqual(rt.sim.claims);
+    expect(restored.sim.conflicts).toEqual(rt.sim.conflicts);
+    expect(claimOfCamp(restored.sim.claims, campB.id)?.campId).toBe(campB.id);
+    expect(restored.sim.conflicts[0]!.involved).toContain(taker.id);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
+  });
+
+  it('is deterministic: the same prepared state stepped twice gives the same grievance and digest', () => {
+    const { rt } = openGrievance();
+    // Rewind to the state before the grievance opened is not possible, so the
+    // determinism is proved on the state the grievance lives in: two runtimes
+    // opened from the same snapshot step the same minutes and agree on
+    // everything the digest covers.
+    const a = createRuntime(prepareSave(rt));
+    const b = createRuntime(prepareSave(rt));
+    const tick = a.row.tick;
+    const eventsA = stepFrom(a, tick, 120);
+    const eventsB = stepFrom(b, tick, 120);
+    const conflictsA = eventsA.filter((e) => e.kind === 'conflict').map((e) => e.data);
+    const conflictsB = eventsB.filter((e) => e.kind === 'conflict').map((e) => e.data);
+    expect(conflictsA).toEqual(conflictsB);
+    expect(a.sim.conflicts).toEqual(b.sim.conflicts);
+    expect(a.sim.claims).toEqual(b.sim.claims);
+    expect(stateDigest(a.row, a.sim, 0)).toBe(stateDigest(b.row, b.sim, 0));
+  });
+});
+
+describe('a grievance ends by the ground, by time or by a place leaving — never by a script', () => {
+  it('ends exhausted when the shared ground has been picked out', () => {
+    const { rt } = openGrievance();
+    const conflict = rt.sim.conflicts[0]!;
+    const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
+    const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
+    // Strip every sample of the overlap on the same grid the world measures it
+    // on, writing the marks where the state keeps them (`sim.foraged`).
+    const step = CLAIM.SAMPLE_STEP_TILES;
+    const x0 = Math.max(claimA.x - claimA.radius, claimB.x - claimB.radius);
+    const x1 = Math.min(claimA.x + claimA.radius, claimB.x + claimB.radius);
+    const y0 = Math.max(claimA.y - claimA.radius, claimB.y - claimB.radius);
+    const y1 = Math.min(claimA.y + claimA.radius, claimB.y + claimB.radius);
+    const now = rt.sim.lastBodyTick;
+    for (let y = y0; y <= y1; y += step) {
+      for (let x = x0; x <= x1; x += step) {
+        if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
+        rt.sim.foraged.push({ x, y, at: now, picked: 0.9, camp: null });
+      }
+    }
+    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    const events = stepFrom(rt, now, 16);
+    const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
+    expect(resolved).toBeDefined();
+    const d = resolved!.data as Record<string, unknown>;
+    expect(d.how).toBe('exhausted');
+    expect(d.lossA).toBe(Math.round(conflict.lossA));
+    expect(d.pressesB).toBe(conflict.pressesB);
+    expect(d.involved).toBe(conflict.involved.length);
+    expect(conflict.until).not.toBeNull();
+    expect(conflict.resolved?.kind).toBe('exhausted');
+    expect(conflict.resolved?.by).toBeNull();
+  });
+
+  it('ends quiet when nobody has worked the shared ground for a season', () => {
+    const { rt } = openGrievance();
+    const conflict = rt.sim.conflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    conflict.lastPressAt = now - PRESS.QUIET_MINUTES - 1;
+    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    const events = stepFrom(rt, now, 16);
+    const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
+    expect(resolved).toBeDefined();
+    const d = resolved!.data as Record<string, unknown>;
+    expect(d.how).toBe('quiet');
+    expect(d.lossA).toBeGreaterThan(0);
+    expect(conflict.resolved?.kind).toBe('quiet');
+    expect(conflict.until).not.toBeNull();
+  });
+
+  it('ends yielded without a blow when one of the two places closes', () => {
+    const { rt, campA, campB } = openGrievance();
+    const conflict = rt.sim.conflicts[0]!;
+    // The taker's place is left empty/closed by its own record, as a place that
+    // moved or died out closes: the grievance is ended by that fact alone.
+    campB.until = rt.sim.lastBodyTick;
+    const events = stepFrom(rt, rt.sim.lastBodyTick, 16);
+    const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
+    expect(resolved).toBeDefined();
+    const d = resolved!.data as Record<string, unknown>;
+    expect(d.how).toBe('yielded');
+    expect(d.stays).toBe(campA.id);
+    expect(conflict.resolved?.kind).toBe('yielded');
+    expect(conflict.resolved?.by).toBe(campA.id);
+    // The closed place gave up its claim with the place.
+    expect(claimOfCamp(rt.sim.claims, campB.id)).toBeNull();
+    expect(claimOfCamp(rt.sim.claims, campA.id)).not.toBeNull();
+  });
+});

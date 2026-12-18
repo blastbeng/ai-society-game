@@ -1,0 +1,58 @@
+name: Measure conflict
+
+# The measurement of issue #12 (S6): a place answers for the ground it feeds
+# from (`Claim`), a take by another place's body on that ground opens a
+# grievance whose cause is the take itself, and the grievance ends by the ground
+# (`exhausted`), by time (`quiet`) or by a place leaving (`yielded`) — never by
+# a script, with the loss recorded on both sides. The world runs with the
+# gateway off on CI (never on a project host), one runner per seed, and the
+# output is kept as an artifact beside the job log.
+#
+#   gh workflow run measure-conflict.yml -f days=600
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days the band lives'
+        required: true
+        default: '600'
+
+permissions:
+  contents: read
+
+jobs:
+  conflict:
+    name: measure conflict (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1234, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: measure
+        run: |
+          set -euo pipefail
+          npx tsx scripts/measure-conflict.ts --days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" \
+            | tee "conflict-${{ matrix.seed }}.log"
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conflict-${{ matrix.seed }}
+          path: conflict-${{ matrix.seed }}.log
+          retention-days: 30

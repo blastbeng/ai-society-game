@@ -38,5 +38,7 @@ export * from './waterreach';
 export * from './naming';
 export * from './camp';
 export * from './settle';
+export * from './claim';
+export * from './conflict';
 export * from './structure';
 export * from './orders';

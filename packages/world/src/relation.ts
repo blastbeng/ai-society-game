@@ -1,4 +1,4 @@
-import { BODY, NORM, WORLD } from './params';
+import { BODY, NORM, PRESS, WORLD } from './params';
 import { clamp } from './noise';
 
 /**
@@ -304,6 +304,30 @@ export function blocked(
   bond.fear = close(bond.fear, share * BODY.BOND_BLOCK_FEAR);
   bond.resentment = close(bond.resentment, share * BODY.BOND_BLOCK_RESENTMENT);
   bond.trust = Math.max(0, bond.trust * (1 - share * 0.1));
+  touch(bond, tick);
+}
+
+/**
+ * A body's own place had its ground taken by somebody of another place.
+ *
+ * The harm is the take itself: the ground the body's own place answers for gave
+ * fewer calories because another place's hands were on it. The bond moves as it
+ * moves for a blocked way — no fear, resentment the size of the share, trust
+ * withdrawn in proportion — and it moves only because the world measured a
+ * loss (`PickMark.camp`), never because a mind declared somebody an adversary.
+ */
+export function wronged(
+  body: { bonds: Record<string, Bond> },
+  otherId: string,
+  share: number,
+  tick: number,
+): void {
+  const s = clamp(share, 0, 1);
+  if (s <= 0) return;
+  const bond = bondOf(body, otherId, tick);
+  if (bond.dead) return;
+  bond.resentment = close(bond.resentment, s * PRESS.WRONG_RESENTMENT);
+  bond.trust = Math.max(0, bond.trust * (1 - s * PRESS.WRONG_TRUST));
   touch(bond, tick);
 }
 

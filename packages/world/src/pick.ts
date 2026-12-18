@@ -22,6 +22,13 @@ export interface PickMark {
   at: number;
   /** What is missing from the tile, 0..1 of what the biome can hold there. */
   picked: number;
+  /**
+   * The place whose claim the last taker stood on (`Camp.id`), or null when the
+   * taker held no place or the record predates claims (S6, issue #12). It is the
+   * one fact that lets a take on another place's ground be attributed to the
+   * place that took, so a grievance has a cause in the ground itself.
+   */
+  camp?: string | null;
 }
 
 /** How much of one mark is still missing at a minute: 1 when fresh, 0 when grown back. */

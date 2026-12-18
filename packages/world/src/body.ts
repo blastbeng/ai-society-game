@@ -13,6 +13,7 @@ import { groundFood } from './biomes';
 import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
+import { claimAtPoint, type Claim } from './claim';
 import { spoilKcal } from './store';
 import { normalizeSkills, noteSkill, skillFactor, skillLevel, skillViews, type Skill, type SkillView } from './skill';
 import {
@@ -736,7 +737,7 @@ export interface BodyEvent {
    * `camp` is a place being taken: a body that was sent to make a home has
    * arrived, and the world moves the band's place onto the ground it reached.
    */
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm' | 'share' | 'structure';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm' | 'share' | 'structure' | 'press';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -860,6 +861,12 @@ export class BodyWorld {
   private picks = new Map<string, PickMark>();
   /** The canonical list of the marks above: the same objects, for the state. */
   private pickList: PickMark[] = [];
+  /**
+   * The ground every held place answers for (S6, issue #12), handed in by
+   * reference from the state: a take reads whether the tile stands in another
+   * place's claim, so a grievance has a cause in the ground itself.
+   */
+  private claims: readonly Claim[] = [];
   /**
    * The herds the world holds (unit 2 of the real-world programme), as the
    * *change* only: a `FaunaMark` is a herd the band has taken from, exactly as a
@@ -1092,6 +1099,21 @@ export class BodyWorld {
   }
 
   /**
+   * The claims of the places the world holds (S6, issue #12). Handed in by
+   * reference like the picks: the list the snapshot saves is the list a take
+   * reads, so the claim a body stands in is the claim the state records.
+   */
+  setClaims(claims: readonly Claim[] | undefined): void {
+    this.claims = claims ?? [];
+  }
+
+  /** The claim of another place covering this tile, or null when none does. */
+  claimOfOther(campId: string | null | undefined, x: number, y: number): Claim | null {
+    if (!this.claims.length) return null;
+    return claimAtPoint(this.claims, x, y, campId ?? null);
+  }
+
+  /**
    * What is missing from this tile now, 0..1. The regrowth itself is `lossAt` in
    * `pick.ts`, shared with the map: the ground a body feels and the ground the
    * screen draws thin cannot be two different grounds.
@@ -1113,18 +1135,23 @@ export class BodyWorld {
    * already forgotten (compaction, never a cap: the state keeps every mark that
    * still means something).
    */
-  takeFrom(x: number, y: number, tick: number): void {
+  takeFrom(x: number, y: number, tick: number, campId?: string | null): void {
     const key = `${x},${y}`;
     const known = this.picks.get(key);
     // What the patch has already lost, 0..1: the take is a share of what is
     // standing at this minute, so it is applied to the part still there.
     const gone = known ? lossAt(known, tick) : 0;
     const picked = 1 - (1 - gone) * (1 - FLORA.TAKE_SHARE);
+    // Who took last is the one fact that attributes a take on another place's
+    // claim (S6, issue #12): a body with a home writes it, and a caller that
+    // names none leaves the record as it was.
+    const camp = campId ?? known?.camp ?? null;
     if (known) {
       known.picked = picked;
       known.at = tick;
+      known.camp = camp;
     } else {
-      const mark: PickMark = { x, y, at: tick, picked };
+      const mark: PickMark = { x, y, at: tick, picked, camp };
       this.picks.set(key, mark);
       this.pickList.push(mark);
     }
@@ -2319,7 +2346,7 @@ function scan(
  * `FAUNA.WORTH_HUNT_KCAL` of meat on the ground — because they are not the same
  * quantity: a picked patch beside a hare is not a place to stop for grass.
  */
-function workable(here: { walkable: boolean; food: number; game: number }): boolean {
+export function workable(here: { walkable: boolean; food: number; game: number }): boolean {
   return here.walkable && (here.food > BODY.EDIBLE_FOOD || here.game >= FAUNA.WORTH_HUNT_KCAL);
 }
 
@@ -4532,8 +4559,31 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     layAside(body, mine - eaten);
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
     // The ground gave what grew on it, and taking it costs the ground: the patch
-    // a body has just eaten from is thinner the next time (S0/S4).
-    world.takeFrom(Math.round(body.x), Math.round(body.y), tick);
+    // a body has just eaten from is thinner the next time (S0/S4). The taker's
+    // place is written on the mark, and a tile that stands in another place's
+    // claim is a wrong the world can count (S6, issue #12): the event is the
+    // occasion, and the server turns it into the grievance between the places.
+    const px = Math.round(body.x);
+    const py = Math.round(body.y);
+    world.takeFrom(px, py, tick, body.campId);
+    if (gained > 0 && body.campId) {
+      const claimed = world.claimOfOther(body.campId, px, py);
+      if (claimed) {
+        events.push({
+          kind: 'press',
+          bodyId: body.id,
+          severity: 0.18,
+          data: {
+            against: claimed.campId,
+            claimId: claimed.id,
+            campId: body.campId,
+            x: px,
+            y: py,
+            kcal: gained,
+          },
+        });
+      }
+    }
     // The act is the practice: one more forage closes its share of the gap to
     // mastery (`noteSkill`), whether the handful was kept, shared or eaten —
     // the hand learned where and how. An act that brought in nothing at all

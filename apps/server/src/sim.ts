@@ -11,8 +11,10 @@ import {
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
+ claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
+ PRESS, wronged,
  ageYearsAt, energyFraction,
- type Camp, type PlaceName, type Settlement,
+ type Camp, type Claim, type Conflict, type ConflictResolution, type PlaceName, type Settlement,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
@@ -91,6 +93,23 @@ export interface SimState {
    * to the ground its own record names.
    */
   settlements: Settlement[];
+  /**
+   * The ground every held place answers for (S6, issue #12).
+   *
+   * One claim per held place, laid when the place is taken and closed when it
+   * is left: the disc a take on the ground is attributed against. State because
+   * a snapshot keeps it and the digest covers it, and handed to the body layer
+   * by reference so a take inside the tick reads the claim the save keeps.
+   */
+  claims: Claim[];
+  /**
+   * The grievances between places whose claims overlap (S6, issue #12).
+   *
+   * Each is an occasion with a cause in the ground: a body of one place took
+   * food from the ground another place answers for. Kept here with its counts,
+   * losses and how it ended, so the chronicle and a reload tell the same story.
+   */
+  conflicts: Conflict[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -293,6 +312,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
   // measured and its footprint recorded, and the reason is that they were born
   // there. No name and no kind — those are the world's to invent.
   const settlement = settleAt(bodyWorld, camp, tick, { by: null, because: 'born', fromId: null });
+  // The place the band was born on answers for its ground from the first minute:
+  // a claim is a fact of geography, not a thing somebody declares.
+  const claim = claimAt(camp, tick);
   return {
     prevCategory: weatherCategory(w),
     prevTemp: w.temperature,
@@ -304,6 +326,10 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     bodies,
     camps: [camp],
     settlements: [settlement],
+    claims: [claim],
+    // At t=0 there is one place, so there is no ground two places answer for
+    // and nothing to resent: the first grievance is an occasion to be lived.
+    conflicts: [],
     lastBodyTick: tick,
     bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
@@ -429,6 +455,16 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         bodies,
         camps,
         settlements,
+        // A snapshot written before places answered for ground holds no claim
+        // and no grievance: the past is not invented, `ensureClaims` lays the
+        // claims of the places still held on the first tick and the next take
+        // on another place's ground is the first occasion.
+        claims: Array.isArray(parsed.claims)
+          ? (parsed.claims.map((c) => normalizeClaim(c)).filter((c): c is Claim => c != null))
+          : [],
+        conflicts: Array.isArray(parsed.conflicts)
+          ? (parsed.conflicts.map((c) => normalizeConflict(c)).filter((c): c is Conflict => c != null))
+          : [],
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
         // A snapshot written before people spoke to each other is a band in the
@@ -1051,6 +1087,11 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // take inside the tick is written to the list the snapshot saves — the world
   // cannot eat a patch and forget that it did.
   rt.bodyWorld.setPicks(rt.sim.foraged);
+  // Every held place answers for its ground before the band walks the tick: the
+  // claims are handed in by reference, so a take inside the tick is checked
+  // against the very list the snapshot saves (S6, issue #12).
+  ensureClaims(rt);
+  rt.bodyWorld.setClaims(rt.sim.claims);
   // The herds the band has taken from, handed in the same way: the animals the
   // senses read and the map draws are derived from the seed, and the only thing
   // the world keeps about them is what was taken.
@@ -1183,6 +1224,13 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
         takePlace(rt, e, rt.sim.lastBodyTick, out);
         continue;
       }
+      // A take on another place's ground is an occasion between two places,
+      // not a line of the chronicle of what happens to one body: the server
+      // opens or feeds the grievance and the grievance speaks on its own clock.
+      if (e.kind === 'press') {
+        takePress(rt, e, rt.sim.lastBodyTick, out);
+        continue;
+      }
       // A heap that has just been finished digs its hole now, inside the same
       // slice the body finished it: the ground goes down where the matter was
       // taken, so the shelter the body reads next is the shelter of a heap the
@@ -1226,6 +1274,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // a strain is a duration and not an instant, and another ground is looked for
   // at most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
   stepCamp(rt, out);
+  // The grievances between places whose ground overlaps, read once per tick
+  // after the band has lived it: an overlap spent or gone quiet ends here, and
+  // a place that resents sends its own people to work the ground (S6, #12).
+  stepConflict(rt, out);
   // The requests the hand wrote: one that a heap has answered, and one nobody
   // took in time. Closed here, after the band has lived the tick, so the answer
   // to a hand is said once and by one reader.
@@ -1295,6 +1347,8 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     camp.strainedSince = null;
     camp.calmSince = null;
     closeSettlement(rt.sim.settlements, camp.id, tick);
+    // A place nobody holds no longer answers for its ground.
+    closeClaim(rt.sim.claims, camp.id, tick);
     out.push({
       kind: 'camp',
       severity: 0.4,
@@ -1346,6 +1400,215 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
       picked: Math.round(strain.picked * 100) / 100,
       spent: strain.spent,
       holders: strain.holders,
+      clock: worldTime(tick),
+    },
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Claims and grievances between places (S6, issue #12)                        */
+/* -------------------------------------------------------------------------- */
+
+/** Every open place that answers for no ground yet is given its claim now. */
+function ensureClaims(rt: WorldRuntime): void {
+  const tick = rt.sim.lastBodyTick;
+  for (const camp of openCamps(rt.sim.camps)) {
+    if (claimOfCamp(rt.sim.claims, camp.id)) continue;
+    rt.sim.claims.push(claimAt(camp, tick));
+  }
+}
+
+/**
+ * A body took food from ground another place answers for (S6, issue #12).
+ *
+ * The occasion opens a grievance between the two places when there was none, or
+ * feeds the one already open: the take is counted on the side that made it and
+ * the calories are the loss of the side whose claim it was. The bodies of the
+ * wronged place that stood close enough feel it themselves — a bond hurt by a
+ * measured take and nothing else — and the chronicle hears of it once, on the
+ * minute the grievance began. Nothing here moves or hurts anybody: what a place
+ * does about it is the gathering errand its own people are given in
+ * `stepConflict`, and whatever those bodies then do is the bodies' own.
+ */
+function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEvent[]): void {
+  const campB = typeof event.data.campId === 'string' ? event.data.campId : null;
+  const campA = typeof event.data.against === 'string' ? event.data.against : null;
+  if (!campA || !campB || campA === campB) return;
+  const kcal = typeof event.data.kcal === 'number' && Number.isFinite(event.data.kcal) ? event.data.kcal : 0;
+  if (kcal <= 0) return;
+  const holder = campOf(rt.sim.camps, campA);
+  const home = campOf(rt.sim.camps, campB);
+  if (!holder || holder.until !== null || !home || home.until !== null) return;
+  const x = typeof event.data.x === 'number' ? event.data.x : Math.round(holder.x);
+  const y = typeof event.data.y === 'number' ? event.data.y : Math.round(holder.y);
+  let conflict = openConflictBetween(rt.sim.conflicts, campA, campB);
+  if (!conflict) {
+    const claimA = claimOfCamp(rt.sim.claims, campA);
+    const claimB = claimOfCamp(rt.sim.claims, campB);
+    if (!claimA || !claimB) return;
+    const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
+    conflict = newConflict(campA, campB, claimA, claimB, overlap, tick);
+    rt.sim.conflicts.push(conflict);
+    out.push({
+      kind: 'conflict',
+      severity: 0.5,
+      data: {
+        phase: 'grievance',
+        conflict: conflict.id,
+        campA,
+        campB,
+        claimA: claimA.id,
+        claimB: claimB.id,
+        a: { x: Math.round(holder.x), y: Math.round(holder.y) },
+        b: { x: Math.round(home.x), y: Math.round(home.y) },
+        x: conflict.x,
+        y: conflict.y,
+        tiles: conflict.tiles,
+        by: event.bodyId,
+        kcal: Math.round(kcal),
+        clock: worldTime(tick),
+      },
+    });
+  }
+  if (campB === conflict.b) {
+    conflict.pressesB += 1;
+    conflict.lossA += kcal;
+  } else {
+    conflict.pressesA += 1;
+    conflict.lossB += kcal;
+  }
+  conflict.lastPressAt = tick;
+  if (!conflict.involved.includes(event.bodyId)) conflict.involved.push(event.bodyId);
+  // The wronged bodies that stood close enough to know it: the bond moves by
+  // what the world measured, and by nothing a mind declared.
+  for (const body of rt.sim.bodies) {
+    if (body.cause || body.campId !== campA || body.id === event.bodyId) continue;
+    const dist = Math.hypot(body.x - x, body.y - y);
+    if (dist >= PRESS.WITNESS_TILES) continue;
+    wronged(body, event.bodyId, 1 - dist / PRESS.WITNESS_TILES, tick);
+  }
+}
+
+/**
+ * The grievances between places, read once per tick after the band has lived.
+ *
+ * A place that closed gives up its ground; a grievance whose side is gone ends
+ * as `yielded` — the other holds the ground — without a blow. An open one is
+ * measured on its own clock: an overlap with no workable ground, or picked out
+ * past `PRESS.SPENT_PICKED`, or gone without a take for `PRESS.QUIET_MINUTES`,
+ * ends here by the ground's own state or by time. While it lasts, each side is
+ * sent to work the overlap every `PRESS.SEND_EVERY_MINUTES`: an ordinary
+ * gathering errand (`intent` with `forage` on the best workable point), never a
+ * command to hurt anybody.
+ */
+function stepConflict(rt: WorldRuntime, out: SimEvent[]): void {
+  const tick = rt.sim.lastBodyTick;
+  ensureClaims(rt);
+  for (const claim of rt.sim.claims) {
+    if (claim.until !== null) continue;
+    const camp = campOf(rt.sim.camps, claim.campId);
+    if (camp && camp.until === null) continue;
+    claim.until = tick;
+  }
+  for (const conflict of rt.sim.conflicts) {
+    if (conflict.until !== null) continue;
+    const campA = campOf(rt.sim.camps, conflict.a);
+    const campB = campOf(rt.sim.camps, conflict.b);
+    const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA) ?? null;
+    const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB) ?? null;
+    const goneA = !campA || campA.until !== null || !claimA || claimA.until !== null;
+    const goneB = !campB || campB.until !== null || !claimB || claimB.until !== null;
+    if (goneA || goneB) {
+      const stays = goneA && goneB ? null : goneA ? conflict.b : conflict.a;
+      resolveConflict(conflict, 'yielded', tick, stays, rt, out);
+      continue;
+    }
+    if (tick - conflict.regardedAt < PRESS.REGARD_MINUTES) continue;
+    conflict.regardedAt = tick;
+    const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
+    conflict.x = overlap.x;
+    conflict.y = overlap.y;
+    conflict.tiles = overlap.tiles;
+    if (overlap.tiles <= 0) {
+      resolveConflict(conflict, 'quiet', tick, null, rt, out);
+      continue;
+    }
+    if (overlap.picked >= PRESS.SPENT_PICKED) {
+      resolveConflict(conflict, 'exhausted', tick, null, rt, out);
+      continue;
+    }
+    if (tick - conflict.lastPressAt >= PRESS.QUIET_MINUTES) {
+      resolveConflict(conflict, 'quiet', tick, null, rt, out);
+      continue;
+    }
+    if (!overlap.workable) continue;
+    if (tick - conflict.sentAt < PRESS.SEND_EVERY_MINUTES) continue;
+    conflict.sentAt = tick;
+    sendPresser(rt, conflict.a, overlap.workable.x, overlap.workable.y, tick);
+    sendPresser(rt, conflict.b, overlap.workable.x, overlap.workable.y, tick);
+  }
+}
+
+/** Send one of a place's own people to gather at the overlap, if anyone can go. */
+function sendPresser(rt: WorldRuntime, campId: string, x: number, y: number, tick: number): void {
+  let pick: Body | null = null;
+  for (const body of rt.sim.bodies) {
+    if (body.campId !== campId || body.cause) continue;
+    if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) continue;
+    if (body.intent) continue;
+    if (energyFraction(body) < PRESS.MIN_ENERGY) continue;
+    if (!pick || energyFraction(body) > energyFraction(pick)) pick = body;
+  }
+  if (!pick) return;
+  pick.intent = {
+    action: 'forage',
+    x,
+    y,
+    minutes: PRESS.ERRAND_MINUTES,
+    because: 'claim:press',
+    issuedAt: tick,
+    until: tick + PRESS.ERRAND_MINUTES,
+  };
+}
+
+/** Close a grievance and say how it ended, with what it cost each side. */
+function resolveConflict(
+  conflict: Conflict,
+  outcome: ConflictResolution,
+  tick: number,
+  stays: string | null,
+  rt: WorldRuntime,
+  out: SimEvent[],
+): void {
+  if (conflict.until !== null) return;
+  conflict.until = tick;
+  conflict.resolved = { kind: outcome, at: tick, by: stays };
+  const campA = campOf(rt.sim.camps, conflict.a);
+  const campB = campOf(rt.sim.camps, conflict.b);
+  out.push({
+    kind: 'conflict',
+    severity: outcome === 'exhausted' ? 0.35 : 0.25,
+    data: {
+      phase: 'resolved',
+      conflict: conflict.id,
+      campA: conflict.a,
+      campB: conflict.b,
+      claimA: conflict.claimA,
+      claimB: conflict.claimB,
+      a: campA ? { x: Math.round(campA.x), y: Math.round(campA.y) } : { x: conflict.x, y: conflict.y },
+      b: campB ? { x: Math.round(campB.x), y: Math.round(campB.y) } : { x: conflict.x, y: conflict.y },
+      x: conflict.x,
+      y: conflict.y,
+      tiles: conflict.tiles,
+      how: outcome,
+      stays,
+      pressesA: conflict.pressesA,
+      pressesB: conflict.pressesB,
+      lossA: Math.round(conflict.lossA),
+      lossB: Math.round(conflict.lossB),
+      involved: conflict.involved.length,
+      since: conflict.since,
+      duration: Math.round(tick - conflict.since),
       clock: worldTime(tick),
     },
   });
@@ -1422,6 +1685,10 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     camp = foundCamp(rt.sim.camps, from, x, y, tick);
   }
   rehome(came.goers, camp);
+  // The new place answers for its own ground from this minute (S6, issue #12):
+  // the claim is laid with the place, and the old claim is given up when the old
+  // place closes with the move.
+  if (!claimOfCamp(rt.sim.claims, camp.id)) rt.sim.claims.push(claimAt(camp, tick));
   // The errand is answered when its ground is taken: the comers and the other
   // walkers of the same place heading for this ground spend their `settle`
   // intent. Leaving it armed made walkers re-found their own ground and, with
@@ -1450,7 +1717,10 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     fromId: from ? from.id : null,
   });
   rt.sim.settlements.push(settlement);
-  if (!came.split && from) closeSettlement(rt.sim.settlements, from.id, tick);
+  if (!came.split && from) {
+    closeSettlement(rt.sim.settlements, from.id, tick);
+    closeClaim(rt.sim.claims, from.id, tick);
+  }
   let lowLevel = 0;
   let highLevel = 0;
   if (settlement.footprint.length) {
