@@ -14,7 +14,7 @@
 //
 // It writes no file and changes no state outside its own process.
 
-import { CAMP, WORLD, energyFraction, heldGround, holdersOf } from '@ais/world';
+import { BODY, CAMP, WORLD, ageYearsAt, energyFraction, heldGround, holdersOf, openCamps } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, hotState, placeNameOf, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
@@ -41,7 +41,22 @@ interface Run {
   digestMismatch: number;
   namedPlaces: number;
   unnamedOpen: number;
+  /** The largest share of a place's holders the body layer itself called hungry, in [0,1]. */
+  maxHungryShare: number;
+  /** The largest number of grown holders hungry at once: the mouths a split could send. */
+  maxHungryAdults: number;
+  /** Place-hours in which the ground was failing (hunger share over the line or spent). */
+  failingHours: number;
+  /** The longest unbroken failing run of one place, in hours: the patience is 12 h of hunger, 72 h spent. */
+  longestStrainHours: number;
 }
+
+/**
+ * Let the microtasks of a deliberator turn land, without sleeping: the server
+ * asks its questions in the event loop after the tick and the deterministic
+ * reflexes answer inside that turn. The same flush the demography harness uses.
+ */
+const flush = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function run(seed: number): Promise<Run> {
   const rt: WorldRuntime = createRuntime({
@@ -52,9 +67,14 @@ async function run(seed: number): Promise<Run> {
   const count: Run = {
     foundings: 0, splits: 0, maxOpen: 0, twoAtOnce: 0, firstTwoAtDay: null,
     terrainMismatch: 0, reloadMismatch: 0, digestMismatch: 0, namedPlaces: 0, unnamedOpen: 0,
+    maxHungryShare: 0, maxHungryAdults: 0, failingHours: 0, longestStrainHours: 0,
   };
   const end = DAYS * WORLD.MINUTES_PER_DAY;
   const started = Date.now();
+  // The last failing minute seen for each place (`strainedSince` in the state),
+  // so a run prints when a strain begins and when it lapses, once per change.
+  const lastStrained = new Map<string, number | null>();
+  let asked = 0;
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
     rt.row.tick = tick;
     const events = stepRuntime(rt);
@@ -99,6 +119,42 @@ async function run(seed: number): Promise<Run> {
         footprintMatchesTerrain: levelsMatch,
       }));
     }
+    // What the place layer itself is reading: the same bodies, the same hunger
+    // line (`BODY.HUNGER_BELOW`) and the same share the camp decides on. Printed
+    // only when a place starts or stops failing, so a run that founds nothing
+    // still says how close the band came and for how long.
+    const now = rt.sim.lastBodyTick;
+    for (const camp of openCamps(rt.sim.camps)) {
+      const holders = holdersOf(camp, rt.sim.bodies);
+      const hungryBodies = holders.filter((b) => energyFraction(b) < BODY.HUNGER_BELOW);
+      const share = holders.length ? hungryBodies.length / holders.length : 0;
+      const adults = hungryBodies.filter((b) => ageYearsAt(b, now) >= BODY.ADULT_AGE_YEARS).length;
+      if (share > count.maxHungryShare) count.maxHungryShare = share;
+      if (adults > count.maxHungryAdults) count.maxHungryAdults = adults;
+      const was = lastStrained.get(camp.id) ?? null;
+      if (was === null && camp.strainedSince !== null) {
+        const ground = heldGround(rt.bodyWorld, camp.x, camp.y);
+        lastStrained.set(camp.id, camp.strainedSince);
+        console.log(JSON.stringify({
+          seed, day: Number((now / WORLD.MINUTES_PER_DAY).toFixed(2)), phase: 'strain', state: 'begin',
+          campId: camp.id, tick: Math.round(now), holders: holders.length, hungry: hungryBodies.length,
+          hungryAdults: adults, share: Number(share.toFixed(2)),
+          fed: Number(ground.fed.toFixed(3)), picked: Number(ground.picked.toFixed(3)),
+          shareLine: CAMP.HUNGRY_SHARE, patienceMinutes: CAMP.PATIENCE_MINUTES,
+          spentPatienceMinutes: CAMP.SPENT_PATIENCE_MINUTES,
+        }));
+      } else if (was !== null && camp.strainedSince === null) {
+        lastStrained.set(camp.id, null);
+        console.log(JSON.stringify({
+          seed, day: Number((now / WORLD.MINUTES_PER_DAY).toFixed(2)), phase: 'strain', state: 'end',
+          campId: camp.id, tick: Math.round(now), heldMinutes: Math.round(now - was),
+        }));
+      } else if (camp.strainedSince !== null) {
+        count.failingHours += STEP_MINUTES / 60;
+        const hours = (now - camp.strainedSince) / 60;
+        if (hours > count.longestStrainHours) count.longestStrainHours = hours;
+      }
+    }
     const living = rt.sim.bodies.filter((b) => !b.cause);
     const openSettlements = rt.sim.settlements.filter((s) => s.until === null);
     if (openSettlements.length > count.maxOpen) count.maxOpen = openSettlements.length;
@@ -137,10 +193,11 @@ async function run(seed: number): Promise<Run> {
         }),
       }));
     }
-    const pending = deliberator.maybeConvene(rt);
-    if (pending) await pending;
-    const naming = deliberator.maybeNamePlace(rt);
-    if (naming) await naming;
+    // The server's own turn: the will and the reflexes share the band's time
+    // (even turns ask the will, odd turns ask the names and the talking), and
+    // the microtasks a turn raises are let to land before the next step.
+    deliberator.turn(rt, ++asked % 2 === 0);
+    await flush();
     if (!living.length) {
       console.log(JSON.stringify({ seed, extinctAtDay: Math.round(tick / WORLD.MINUTES_PER_DAY) }));
       break;
@@ -190,6 +247,7 @@ async function main(): Promise<void> {
   const totals: Run = {
     foundings: 0, splits: 0, maxOpen: 0, twoAtOnce: 0, firstTwoAtDay: null,
     terrainMismatch: 0, reloadMismatch: 0, digestMismatch: 0, namedPlaces: 0, unnamedOpen: 0,
+    maxHungryShare: 0, maxHungryAdults: 0, failingHours: 0, longestStrainHours: 0,
   };
   for (const seed of SEEDS) {
     const r = await run(seed);
@@ -205,6 +263,10 @@ async function main(): Promise<void> {
     totals.digestMismatch += r.digestMismatch;
     totals.namedPlaces += r.namedPlaces;
     totals.unnamedOpen += r.unnamedOpen;
+    totals.maxHungryShare = Math.max(totals.maxHungryShare, r.maxHungryShare);
+    totals.maxHungryAdults = Math.max(totals.maxHungryAdults, r.maxHungryAdults);
+    totals.failingHours += r.failingHours;
+    totals.longestStrainHours = Math.max(totals.longestStrainHours, r.longestStrainHours);
   }
   console.log(JSON.stringify({ phase: 'totals', seeds: SEEDS, ...totals }));
 }
