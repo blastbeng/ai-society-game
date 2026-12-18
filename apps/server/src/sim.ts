@@ -1352,6 +1352,26 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
 }
 
 /**
+ * The errand is answered when its ground is taken: the body stands on it, or
+ * another walker of the same errand reached it first, so the `settle` intent
+ * and the founding that carries it are spent. Leaving them armed made a body
+ * re-found its own ground every decision and, with two walkers of one place
+ * aiming at two grounds, move the whole band back and forth between them
+ * (measured, seed 7, 400 days, run 50198910594: 2 591 foundings from one
+ * split). The walk is over; whatever the body does next it decides itself.
+ */
+function endSettleErrand(body: Body, tick: number): void {
+  if (body.intent?.action === 'settle') body.intent = null;
+  body.founding = null;
+  if (body.action === 'settle') {
+    body.action = 'idle';
+    body.goalX = null;
+    body.goalY = null;
+    body.actionUntil = tick;
+  }
+}
+
+/**
  * A body has arrived where it was sent: the ground is taken, and the people who
  * take it are handed it on the same minute.
  *
@@ -1373,6 +1393,7 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   if (from && Math.round(from.x) === Math.round(x) && Math.round(from.y) === Math.round(y)) {
     // The body walked to the ground its own place already holds: nothing moves,
     // and the chronicle is not told about a change that did not happen.
+    if (mover) endSettleErrand(mover, tick);
     return;
   }
   // A ground another place already holds is not taken twice: the body that
@@ -1381,7 +1402,10 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   const held = rt.sim.camps.find((camp) => camp.until === null
     && Math.round(camp.x) === Math.round(x) && Math.round(camp.y) === Math.round(y));
   if (held) {
-    if (mover) rehome([mover], held);
+    if (mover) {
+      rehome([mover], held);
+      endSettleErrand(mover, tick);
+    }
     return;
   }
   const living = rt.sim.bodies.filter((body) => !body.cause);
@@ -1398,6 +1422,23 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     camp = foundCamp(rt.sim.camps, from, x, y, tick);
   }
   rehome(came.goers, camp);
+  // The errand is answered when its ground is taken: the comers and the other
+  // walkers of the same place heading for this ground spend their `settle`
+  // intent. Leaving it armed made walkers re-found their own ground and, with
+  // two of them aiming at two grounds, move the whole band back and forth
+  // (measured, seed 7, 400 days, run 50198910594: 2 591 foundings from one
+  // split). A split's stayers keep the old ground and with it their own errands
+  // to other grounds; only the walk to *this* ground is over.
+  for (const body of came.goers) endSettleErrand(body, tick);
+  if (from) {
+    for (const body of rt.sim.bodies) {
+      if (body.campId !== from.id || body.intent?.action !== 'settle') continue;
+      if (body.intent.x == null || body.intent.y == null) continue;
+      if (Math.round(body.intent.x) === Math.round(x) && Math.round(body.intent.y) === Math.round(y)) {
+        endSettleErrand(body, tick);
+      }
+    }
+  }
   // The place is founded as a settlement on the same minute: its site is read
   // on the ground (what was measured before the band walked) and its footprint
   // is the dry walkable ground it occupies, tile by tile with its level. The

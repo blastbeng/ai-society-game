@@ -3176,7 +3176,14 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         // and the place is founded when it gets there. Nobody is ordered to
         // follow — the place moves, and the place is what they come home to.
         if (!pointed || !pointed.sense.walkable || pointed.sense.water) return false;
-        body.founding = { x: pointed.x, y: pointed.y, since: tick };
+        // The errand's clock starts when the body was first sent to that ground:
+        // a body re-armed every decision keeps the same founding, so the
+        // `FOUNDING_LIMIT_MINUTES` limit can actually run out on it.
+        if (!body.founding
+          || Math.round(body.founding.x) !== Math.round(pointed.x)
+          || Math.round(body.founding.y) !== Math.round(pointed.y)) {
+          body.founding = { x: pointed.x, y: pointed.y, since: tick };
+        }
         world.setRoute(body.id, `${pointed.x},${pointed.y}`, null);
         return order('settle', pointed.x, pointed.y, intent.minutes);
       }
@@ -5381,8 +5388,18 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
           data: { x: body.founding.x, y: body.founding.y, ofId: body.id },
         });
         body.founding = null;
+        // The errand is over the minute the ground is reached: a body that kept
+        // its `settle` intent would re-arm `founding` on its next decision and
+        // arrive again every two minutes. Measured on seed 7 (session 161, run
+        // 50198910594): two walkers of one band, each still holding its own
+        // intent to a different ground, ping-ponged the whole place between the
+        // two for three days — 2 591 foundings from one split.
+        if (body.intent?.action === 'settle') body.intent = null;
       } else if (tick - body.founding.since > CAMP.FOUNDING_LIMIT_MINUTES) {
         body.founding = null;
+        // A walker that cannot reach the ground gives the errand up — intent
+        // and all — instead of keeping it alive until its own expiry.
+        if (body.intent?.action === 'settle') body.intent = null;
         body.engaged = false;
         body.goalX = null;
         body.goalY = null;

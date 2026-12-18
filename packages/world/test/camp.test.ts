@@ -386,15 +386,26 @@ describe('a body sent to a place walks there and the world is told once', () => 
     // A day of walking, a step at a time. The band is told once, when the body
     // stands on the ground — not when it sets out.
     const events: Array<{ kind: string; data: Record<string, unknown> }> = [];
+    let arrivedAt = 600;
     for (let minute = 600; minute < 600 + 1_440; minute += 5) {
       events.push(...stepBodies(world, bodies, minute, 5));
-      if (events.some((e) => e.kind === 'camp')) break;
+      if (events.some((e) => e.kind === 'camp')) { arrivedAt = minute; break; }
     }
     const founded = events.filter((e) => e.kind === 'camp');
     expect(founded).toHaveLength(1);
     expect(Math.round(Number(founded[0]!.data.x))).toBe(site!.x);
     expect(Math.round(Number(founded[0]!.data.y))).toBe(site!.y);
     expect(body.founding).toBeNull();
+    // The errand is spent when the ground is reached: a body that kept its
+    // `settle` intent re-armed the founding on its next decision and arrived
+    // again every two minutes (seed 7, 400 days, run 50198910594: 2 591
+    // foundings from one split and the band dragged back and forth).
+    expect(body.intent).toBeNull();
+    const later: Array<{ kind: string; data: Record<string, unknown> }> = [];
+    for (let minute = arrivedAt + 5; minute < arrivedAt + 1_440; minute += 5) {
+      later.push(...stepBodies(world, bodies, minute, 5));
+    }
+    expect(later.filter((e) => e.kind === 'camp')).toHaveLength(0);
   });
 
   it('gives the errand up when the place cannot be reached', () => {

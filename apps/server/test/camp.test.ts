@@ -316,6 +316,13 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     expect(data.because).toBe('hunger');
     expect(data.moved).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
     expect(data.stayed).toBeGreaterThan(0);
+    // The errand is spent the minute the ground is taken: no body of either
+    // place still walks to that ground or carries its founding into the next
+    // decision — a live errand re-founded the place every two minutes and moved
+    // the whole band back and forth (seed 7, 400 days, run 50198910594).
+    const errands = rt.sim.bodies.filter((b) => !b.cause
+      && (b.founding !== null || b.intent?.action === 'settle'));
+    expect(errands.map((b) => [b.id, b.campId, b.intent, b.founding]), JSON.stringify(errands)).toEqual([]);
 
     // Two places, both open: the fed did not lose the ground that is still
     // feeding them, and nobody was left out of the record.
