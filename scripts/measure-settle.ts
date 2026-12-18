@@ -14,7 +14,7 @@
 //
 // It writes no file and changes no state outside its own process.
 
-import { WORLD } from '@ais/world';
+import { CAMP, WORLD, energyFraction, heldGround, holdersOf } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, hotState, placeNameOf, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
@@ -61,6 +61,16 @@ async function run(seed: number): Promise<Run> {
     for (const e of events) {
       if (e.kind !== 'camp') continue;
       const d = e.data as Record<string, unknown>;
+      if (d.phase === 'set-out') {
+        // A band sending somebody to look is a search decided on the ground: it
+        // is printed so a run that never founds says whether it ever looked.
+        console.log(JSON.stringify({
+          seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'set-out',
+          tick: Math.round(tick), by: d.by, to: d.to, distance: d.distance,
+          hungry: d.hungry, fed: d.fed, picked: d.picked, spent: d.spent, holders: d.holders,
+        }));
+        continue;
+      }
       if (d.phase !== 'taken') continue;
       count.foundings += 1;
       if (d.split === true) count.splits += 1;
@@ -104,12 +114,25 @@ async function run(seed: number): Promise<Run> {
         open: openSettlements.length,
         places: openSettlements.map((s) => {
           const levels = s.footprint.map((t) => t.level);
+          const camp = rt.sim.camps.find((c) => c.id === s.campId);
+          const holders = camp ? holdersOf(camp, rt.sim.bodies) : [];
+          const ground = camp ? heldGround(rt.bodyWorld, camp.x, camp.y) : null;
+          const hungry = holders.filter((b) => energyFraction(b) < CAMP.HUNGRY_RESERVE).length;
           return {
             id: s.id, x: s.x, y: s.y, because: s.because, by: s.by,
             holders: living.filter((b) => b.campId === s.campId).length,
             tiles: s.footprint.length,
             levels: levels.length ? [Math.min(...levels), Math.max(...levels)] : [],
             name: placeNameOf(rt, s.campId)?.word ?? null,
+            // The ground the place stands on, read with the same function the
+            // camp reads: it is what says whether a strain is coming.
+            fed: ground ? Number(ground.fed.toFixed(3)) : null,
+            picked: ground ? Number(ground.picked.toFixed(3)) : null,
+            water: ground ? ground.water : null,
+            hungry,
+            hungryShare: holders.length ? Number((hungry / holders.length).toFixed(3)) : 0,
+            strainedSince: camp && camp.strainedSince !== null ? Math.round(camp.strainedSince) : null,
+            sentAt: camp && camp.sentAt !== null ? Math.round(camp.sentAt) : null,
           };
         }),
       }));
