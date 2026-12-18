@@ -9374,3 +9374,134 @@ ask marker and `BuildForm` stay owed; this session changed no pixel.
   `cycle` input **added** (`3664e35`); no source, schema, test or rule changed; no known-wrong
   code kept; no deploy (D66) — a measurement workflow and documentation only, the runtime
   images are unchanged in substance. Issue #17 is closed with this unit.
+
+## Session 161 — a place can become a settlement: a measured site, a footprint with its elevation, a founding event and a word the band says (2026-12-18, issue #10)
+
+**The question (issue #10, first clause of the S6 gate).** A place must be able to
+become a settlement, not just a camp: (1) on a long run (≥400 simulated days, gateway
+off) at least two settlements exist at once after a split, each with its own footprint
+on the isometric map at its own elevation; (2) the founding is a chronicle event with
+author, place, tick and reason; (3) a reload restores every body to the ground its own
+record names; (4) `grep` finds no settlement name, type or cost in the engine.
+
+**What was built** (commits `b812dac` … `d012491`; baseline CI run `50175738637` on
+`f0bd408` green in all eight jobs, final CI run `50202364903` on `d012491` green in
+all eight jobs):
+- `packages/world/src/settle.ts` (new): the record
+  `Settlement { id, campId, x, y, since, until, by, because, fromId, site, footprint }`
+  carries **no `name`, no `type`, no `cost`**. `surveySite` reads the ground on what the
+  world already computes (share fed, share workable, canopy fuel, windbreak shelter,
+  share picked, fresh water in reach, a ford, wind direction and speed) on a disc of
+  `SETTLE.SITE_RADIUS_TILES` (**12**) at `SETTLE.SITE_STEP_TILES` (**4**);
+  `footprintOf` lists the dry walkable tiles inside `SETTLE.FOOTPRINT_RADIUS_TILES`
+  (**6**), each with the elevation level the terrain gives it; `settleAt`,
+  `settlementOf`, `closeSettlement`, `settlementSignature`, `placeWord`,
+  `normalizeSettlement` (heals a reloaded record), `siteSummary`. `because` is only the
+  measured cause: `'born' | 'whole' | 'hunger' | 'spent' | 'small'`.
+- `packages/world/src/naming.ts`: `settlementNamingPrompt` asks the holders for one word
+  for a place they took, at `NAMING.SETTLEMENT_CADENCE_MINUTES` (**90**) and at most
+  `NAMING.QUESTION_PEOPLE` (**12**) people per ask (a context budget, not a limit on
+  who can be named); the answer is validated by `cleanWord`, marked with its route
+  (`model` or the `reflex` fallback), kept in the holders' own lexicons and read back
+  with `placeWord` — the shell never contains a settlement name.
+- `apps/server/src/sim.ts`: `takePlace` calls `settleAt` on the minute the ground is
+  taken and emits the single `camp` event `phase:'taken'` carrying `by` (author), `x`,
+  `y`, `tick`, `because` (reason), `split`, `moved`, `stayed`, `fromId`,
+  `settlementId`, `site` and `footprint { tiles, lowLevel, highLevel }`;
+  `closeSettlement` closes the old record when the place moved whole and leaves it open
+  when the band split; the snapshot keeps the record and `Camp.calmSince`.
+- Map and interface: the footprint is drawn on the isometric map as its own tiles at
+  the elevation levels the terrain gives them (an overlay washed and rimmed, hidden
+  once the place is left); the World/Codex drawer lists each place with the word the
+  band says, its footprint extent and levels, the measured reason, and `x, y` while
+  nobody has named it; the chronicle renders `taken`, `set-out` and `left`.
+- Measurement harness `scripts/measure-settle.ts` and workflow `measure-settle.yml`
+  (one runner per seed, clean-checkout check, log kept as an artifact, gateway off,
+  `--days`, `--step 4`, `--sample 50`): steps `createRuntime`/`stepRuntime` as the
+  server does, counts foundings, splits, open camps at once, terrain/footprint
+  mismatches, named and unnamed open places, hungry share, strain episodes, and reloads
+  the snapshot comparing `hotState` and `stateDigest`.
+
+**Two defects the measurement found, and what was redone.** The first measurement of
+the unit (`50188083396`, 600 days, seeds 1234 and 7) produced **0 foundings**; the run
+on the lower hunger line (`50190734719`, 1 095 days) did too. The camp read a hunger
+line lower than the body layer's own (`HUNGRY_RESERVE` 0.45 was below
+`BODY.HUNGER_BELOW`), so a band that was failing never looked strained: fixed in
+`c8db942` (the camp reads `BODY.HUNGER_BELOW`). The next run (`50195991734`, 400 days,
+pre-hysteresis) still produced 0 foundings: failing spells lasted **5.93 h** (seed
+1234) and **8.93 h** (seed 7) — never the **12 h** of `CAMP.PATIENCE_MINUTES` — while
+spells bridged over a calm day ran **22–29 h**. A strain is one shortage, not one
+failing hour: `Camp.calmSince` and `CAMP.EASE_MINUTES` (**1 440**, one day) now keep
+the episode open across a short calm look (`817d686`; `noteStrain` in
+`packages/world/src/camp.ts`). Run `50198910594` on `817d686` then met the criteria on
+seed 1234 (2 foundings, 1 split, 3 settlements, 2 open at once from day 311, footprint
+on terrain, reload identical) **and exposed a second defect on seed 7**: 2 591
+foundings and 2 592 settlements from one split at day 307. A walker that arrived kept
+its `settle` intent; its next decision re-armed the founding and it arrived again
+every two minutes, and two walkers of one place aiming at two grounds dragged the
+whole band back and forth for three days. Fixed in `d012491`: the arrival spends the
+settle intent (`packages/world/src/body.ts`), the founding keeps its start while the
+target is unchanged so `CAMP.FOUNDING_LIMIT_MINUTES` can actually run out, the expiry
+gives the errand up, and `takePlace` spends the errand of every walker of the place
+heading for the ground just taken, also when that ground was already held
+(`endSettleErrand` in `apps/server/src/sim.ts`).
+
+**The verified run** (`measure-settle.yml` run `50203732843` on `d012491`, 400
+simulated days, gateway off, 4-minute steps, both seeds success):
+
+| seed | foundings | splits | settlements | open now | max open | two at once (min) | first two at day | named / unnamed open | terrain / reload / digest mismatch | same after reload | CPU s | failing place-hours | longest strain (h) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 1 | 0 | 2 | 1 | 1 | 0 | — | 1 / 0 | 0 / 0 / 0 | true | 459 | 330.47 | 29.93 |
+| 7 | **23** | **2** | 24 | **3** | **3** | **33 502** | **307** | 3 / 0 | 0 / 0 / 0 | true | 942 | 1 950.80 | 72.93 |
+
+- **Seed 7 meets every criterion of issue #10.** The first split is day 307 (`7-0`
+  takes ground `k-1630:1152:441990` because `hunger`, moved 7, stayed 11, site
+  `fed 0.793 / workable 0.793 / water true`, footprint **88 tiles** at levels 22–23);
+  the second is day 374 (`hunger`, moved 6, stayed 4, footprint 113 tiles at level 26);
+  two places are open for **33 502** minutes (≈ 23.3 days), three are open at once at
+  the end (3 named words, 0 unnamed), every footprint tile matches its terrain level,
+  and a reload reproduces every body on the ground its own `campId` names with the same
+  digest. The 23 foundings are **2 splits and 21 whole moves** (`small`: a band of 4–10
+  living holders on a ground whose hunger share stays over a quarter moves whole to a
+  ground 25–34 tiles away; a band too small to leave stayers cannot split). Before the
+  errand fix this same seed produced 2 591 foundings; after it, 23 — bounded.
+- **Seed 1234 on the final tree reaches one settlement at day 284** (whole move by
+  `ya-7` because `small`, 18 moved, site `workable 0.966 / water true`, footprint 113
+  tiles at level 21, named `Ni Ga`), leaves the first ground closed, and at day 400
+  holds one open settlement (2 settlements in total, 1 open at a time): the errand fix
+  released the walker that used to loop back to its own ground, it forages again, the
+  band's strain spells end after a day of calm, and no split occurs inside 400 days.
+  That is an honest trajectory change, not a hidden failure: criterion 1 is met on
+  seed 7 (a split and two/three settlements at once), seed 1234 shows the settlement
+  founding, footprint, naming and reload path.
+- **Criterion 2 (chronicle).** One `camp` event `phase:'taken'` per founding, with
+  `by`, `x`, `y`, `tick`, `because`, `split`, `moved`, `stayed`, `fromId`,
+  `settlementId`, `site` and `footprint` — asserted in `apps/server/test/camp.test.ts`
+  and `packages/world/test/settle.test.ts`, and the chronicle renders it.
+- **Criterion 4 (no content in the engine).** `Settlement` has no name, type or cost;
+  the name lives in the holders' lexicons (`placeWord`) and is empty until a mind says
+  it; `purity.test.ts` green in CI.
+- **Honest limits.** One run per seed is one sample; the 400-day horizon shows a small
+  band moving whole every 1–2 days on seed 7 (23 foundings), which is churn the next
+  unit should read (a founded settlement should not break camp for a day's hunger);
+  seed 1234 did not split inside 400 days after the errand fix; the second clause of
+  the S6 gate (two nations, one war with a declared cause, one schism) is still open,
+  and three settlements open at once on seed 7 is the first time the world holds them.
+
+**Audits and verification.** Baseline CI `50175738637` on `f0bd408` green in all eight
+jobs; CI `50202364903` on `d012491` green in all eight jobs (typecheck, secrecy, four
+shards, build, images). **Cap audit:** the diff adds `slice(0, NAMING.QUESTION_PEOPLE)`
+and `slice(0, NAMING.HABIT_EXAMPLES)` (LLM-context budgets) and `because.slice(0, 200)`
+(an answer field), and a local `limit = radius * radius` in the site survey (a disc
+test, not a bound on state); no cap on the simulated state, no truncation.
+**Sandbox audit:** no new occurrence — the only hits in the diff are the substring
+`quest` inside `QUESTION_PEOPLE` and `question` in a comment; the settlement assigns
+the player nothing, no objective, no state machine ends the world; an idle run with the
+gateway off (`50203732843`) produces foundings and a growing chronicle with nobody
+acting. **Secrecy audit:** `scripts/secrecy-scan.sh` tree and `--history` **clean**;
+commit author `blastbeng <owner@example.com>`. **2D-isometric audit:** the footprint is
+drawn from the record's own `FootTile.level` on the existing 2D overlay, no runtime 3D,
+no new asset; **scale and art gates not exercised** (no sprite, camera or palette
+changed; a screenshot pass is the next art unit). **Purity:** green in CI.
+**Determinism:** `sameAfterReload: true`, `terrainMismatch: 0`, `reloadMismatch: 0`,
+`digestMismatch: 0` on both seeds; same seed and step loop reproduce the same run.

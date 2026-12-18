@@ -11778,3 +11778,63 @@ the 1 000-day and 2 000-day logs; secrecy scan (tree and `--history`) clean; cap
 clean (the only diff since `43dcf65` is the workflow); 2D-isometric, scale and art gates not exercised. The
 numbers, tables and audits are in `MEASURE.md` §"Session 160" and `docs/status.md`. Issue #17 is closed with
 this unit.
+
+## Decision D77 — a settlement is a measured record, and the strains that found it are one episode, not one hour (2026-12-18, session 161, issue #10)
+
+**The decision.** The first clause of the S6 gate — a place must be able to become a
+settlement — is built as **capability, not content**: `Settlement`
+(`packages/world/src/settle.ts`) is a record of what was **measured and done**, never a
+kind of place. It carries the camp it is (`campId`, same id), where it stands (`x, y`),
+when it was taken and left (`since, until`), who walked the errand and why
+(`by, because, fromId`), the **site reading** on the quantities the world already
+computes (`fed, workable, fuel, shelter, picked, water, ford, wind`), and the
+**footprint**: every dry walkable tile inside `SETTLE.FOOTPRINT_RADIUS_TILES` (6) with
+the elevation level the terrain gives it, so the isometric map draws the settlement on
+its own ground. `because` is only a measured cause (`born`, `whole`, `hunger`, `spent`,
+`small`). The record has **no `name`, no `type`, no `cost`**: a name is a word a mind
+says, asked of the holders (the S3 lexicon; `settlementNamingPrompt`, cadence
+`NAMING.SETTLEMENT_CADENCE_MINUTES` 90), stored on the bodies and read with
+`placeWord`; until somebody says one, the drawer shows the coordinates.
+
+**The two clocks this unit had to fix, and why both were defects.** (1) **A strain is
+an episode, not an instant** (`Camp.strainedSince` existed, was cleared by the first
+calm look, and `CAMP.PATIENCE_MINUTES` was never reached: failing spells measured 5.93
+h and 8.93 h against 12 h of patience, while spells bridged over a calm day ran 22–29
+h). `Camp.calmSince` and `CAMP.EASE_MINUTES` (1 440, one day) keep an episode open
+across a calm look and end it only after a day of feeding; the camp also stopped
+reading its own lower hunger line and reads the body layer's `BODY.HUNGER_BELOW`
+(`HUNGRY_RESERVE`), so a hungry band and a hungry body are one fact. (2) **A settle
+errand is spent when its ground is taken** (`d012491`): a walker that arrived kept its
+`settle` intent, re-armed its founding every decision and arrived again every two
+minutes; two walkers of one place aiming at two grounds ping-ponged the whole band for
+three days — **2 591 foundings from one split** (seed 7, run `50198910594`). Arrival
+and `takePlace` now spend the errand, the founding keeps its start while the target is
+unchanged so `CAMP.FOUNDING_LIMIT_MINUTES` can run out, and the expiry gives the
+errand up. Before the fix: 2 591 foundings; after: 23 (2 splits, 21 whole moves) over
+400 days.
+
+**What the verified run shows** (run `50203732843`, 400 simulated days, gateway off,
+seeds 1234 and 7): seed 7 splits on day 307 (7 moved, 11 stayed, footprint 88 tiles at
+levels 22–23, named) and again on day 374, holds **two places open for 33 502 minutes
+(≈ 23 days) and three at once at the end**, every footprint tile equals its terrain
+level, and the reload restores every body on the ground its own record names with the
+same digest. Seed 1234 reaches a whole-move settlement on day 284 (113 tiles at level
+21, named `Ni Ga`), and — because the errand fix released the walker that used to loop
+back to its own ground — no split occurs inside 400 days on this seed: the criterion is
+met on seed 7 and the trajectory change is recorded rather than hidden.
+
+**Honest limits and open questions.** A band of 4–10 living holders on a strained
+ground moves whole every 1–2 days on seed 7 (`small`: too small to leave stayers): 23
+foundings in 400 days is bounded but is churn, and the next unit should read whether a
+founded settlement should break camp for a day's hunger. The rest of the S6 gate — two
+nations, one war with a declared cause, one schism — is still open; three places open
+at once on seed 7 is the first time the world holds them. The footprint has no
+screenshot pass yet (no sprite/palette changed: the map draws the record's own tiles on
+the existing 2D overlay).
+
+*Verified.* CI run `50175738637` on the baseline `f0bd408` green; CI run `50202364903`
+on `d012491` green in all eight jobs; measurement run `50203732843` both seeds success;
+secrecy scan tree and `--history` clean; cap and sandbox audits annotated in
+`MEASURE.md` §"Session 161"; 2D-isometric audit: the footprint is drawn from record
+levels on the 2D overlay, no runtime 3D; scale and art gates not exercised. Evidence:
+`MEASURE.md` §"Session 161".
