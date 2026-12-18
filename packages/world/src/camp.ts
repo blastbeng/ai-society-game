@@ -55,6 +55,13 @@ export interface Camp {
    */
   strainedSince: number | null;
   /**
+   * The minute a strained place was first read feeding its band again. The
+   * strain ends only after `CAMP.EASE_MINUTES` of calm (`noteStrain`): hunger
+   * that returns the next night is the same shortage, and one calm hourly look
+   * must not hand the band a fresh patience to spend again.
+   */
+  calmSince: number | null;
+  /**
    * The minute a body was last sent to look for another place. It is what stops
    * a band that found nothing from searching the whole horizon every tick.
    */
@@ -91,6 +98,7 @@ export function foundedCamp(x: number, y: number, tick: number): Camp {
     since: tick,
     until: null,
     strainedSince: null,
+    calmSince: null,
     sentAt: null,
     regardedAt: tick,
   };
@@ -257,7 +265,10 @@ export interface CampStrain {
  * This is the body's own signal, not a model of carrying capacity: people are
  * hungry or they are not, and the ground is what the same field says it is. The
  * function writes `strainedSince`, because a strain has a duration in the state
- * (and in the digest) and not in a scratch variable.
+ * (and in the digest) and not in a scratch variable. It has hysteresis: a place
+ * read calm again keeps its clock until it has fed its band for
+ * `CAMP.EASE_MINUTES`, so a nightly hunger that comes back the next night is
+ * one strain and reaches its patience instead of restarting every evening.
  */
 export function noteStrain(world: BodyWorld, camp: Camp, bodies: readonly Body[], tick: number): CampStrain {
   // The dead do not hold ground: a body that fell on this place is not one of the
@@ -275,8 +286,13 @@ export function noteStrain(world: BodyWorld, camp: Camp, bodies: readonly Body[]
   const failing = holders.length > 0 && (share >= CAMP.HUNGRY_SHARE || spent);
   if (failing) {
     if (camp.strainedSince === null) camp.strainedSince = tick;
-  } else {
-    camp.strainedSince = null;
+    camp.calmSince = null;
+  } else if (camp.strainedSince !== null) {
+    if (camp.calmSince === null) camp.calmSince = tick;
+    if (tick - camp.calmSince >= CAMP.EASE_MINUTES) {
+      camp.strainedSince = null;
+      camp.calmSince = null;
+    }
   }
   const severity = Math.max(share, spent ? ground.picked : 0);
   return {

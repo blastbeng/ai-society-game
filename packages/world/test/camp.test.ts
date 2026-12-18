@@ -249,11 +249,12 @@ describe('a band is hungry when its people are (session 161)', () => {
 });
 
 describe('a strain is a duration, not an instant', () => {
-  it('starts the clock when a quarter of the holders are hungry, and clears it when they eat', () => {
+  it('starts the clock when a quarter of the holders are hungry, and ends it only after a day of calm', () => {
     const { world, bodies, camp } = bandOnItsGround();
     const quiet = noteStrain(world, camp, bodies, 100);
     expect(quiet.failing).toBe(false);
     expect(camp.strainedSince).toBeNull();
+    expect(camp.calmSince).toBeNull();
 
     const hungry = Math.max(1, Math.ceil(bodies.length * CAMP.HUNGRY_SHARE));
     for (let i = 0; i < hungry; i += 1) bodies[i]!.energyKcal = 0;
@@ -266,9 +267,35 @@ describe('a strain is a duration, not an instant', () => {
     noteStrain(world, camp, bodies, 560);
     expect(camp.strainedSince).toBe(500);
 
+    // They eat, and one calm look does not hand the band a fresh patience: the
+    // strain is still the same shortage, with its calm clock started.
     for (const body of bodies) body.energyKcal = 2_000;
     expect(noteStrain(world, camp, bodies, 620).failing).toBe(false);
+    expect(camp.strainedSince).toBe(500);
+    expect(camp.calmSince).toBe(620);
+
+    // Less than a day of calm is not the end of it, and hunger returning before
+    // the calm day is spent is the same strain: the clock still runs from 500.
+    const almost = 620 + CAMP.EASE_MINUTES - 60;
+    expect(noteStrain(world, camp, bodies, almost).failing).toBe(false);
+    expect(camp.strainedSince).toBe(500);
+    for (let i = 0; i < hungry; i += 1) bodies[i]!.energyKcal = 0;
+    expect(noteStrain(world, camp, bodies, almost + 60).failing).toBe(true);
+    expect(camp.strainedSince).toBe(500);
+    expect(camp.calmSince).toBeNull();
+
+    // Fed for a whole day, the strain is over: the next hunger is a new one.
+    for (const body of bodies) body.energyKcal = 2_000;
+    const calm = almost + 60;
+    expect(noteStrain(world, camp, bodies, calm).failing).toBe(false);
+    expect(camp.strainedSince).toBe(500);
+    expect(camp.calmSince).toBe(calm);
+    expect(noteStrain(world, camp, bodies, calm + CAMP.EASE_MINUTES).failing).toBe(false);
     expect(camp.strainedSince).toBeNull();
+    expect(camp.calmSince).toBeNull();
+    for (let i = 0; i < hungry; i += 1) bodies[i]!.energyKcal = 0;
+    expect(noteStrain(world, camp, bodies, calm + CAMP.EASE_MINUTES + 60).failing).toBe(true);
+    expect(camp.strainedSince).toBe(calm + CAMP.EASE_MINUTES + 60);
   });
 });
 
@@ -391,7 +418,7 @@ describe('the place is what the world says it is, never a name', () => {
     // written by hand; the world invents the words, and the place can live
     // without any (the Codex says so instead of filling the gap).
     expect(Object.keys(camp).sort()).toEqual(
-      ['id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
+      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
     );
     expect(energyFraction(bandOnItsGround().bodies[0]!)).toBeGreaterThan(0);
     expect(BODY.HOME_RADIUS_TILES).toBe(CAMP.GROUND_RADIUS_TILES);

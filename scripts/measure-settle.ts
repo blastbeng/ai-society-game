@@ -45,9 +45,9 @@ interface Run {
   maxHungryShare: number;
   /** The largest number of grown holders hungry at once: the mouths a split could send. */
   maxHungryAdults: number;
-  /** Place-hours in which the ground was failing (hunger share over the line or spent). */
+  /** Place-hours in which a place was inside a strain episode (from the first failing look to `CAMP.EASE_MINUTES` of calm). */
   failingHours: number;
-  /** The longest unbroken failing run of one place, in hours: the patience is 12 h of hunger, 72 h spent. */
+  /** The longest strain episode of one place, in hours: the patience is 12 h of hunger, 72 h spent. */
   longestStrainHours: number;
 }
 
@@ -71,8 +71,10 @@ async function run(seed: number): Promise<Run> {
   };
   const end = DAYS * WORLD.MINUTES_PER_DAY;
   const started = Date.now();
-  // The last failing minute seen for each place (`strainedSince` in the state),
-  // so a run prints when a strain begins and when it lapses, once per change.
+  // The episode each place is living through (`strainedSince` in the state: it
+  // begins on the first failing look and ends only after `CAMP.EASE_MINUTES` of
+  // calm, so a nightly hunger that comes back is the same shortage), printed
+  // when it begins and when it ends, once per change.
   const lastStrained = new Map<string, number | null>();
   let asked = 0;
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
@@ -141,7 +143,7 @@ async function run(seed: number): Promise<Run> {
           hungryAdults: adults, share: Number(share.toFixed(2)),
           fed: Number(ground.fed.toFixed(3)), picked: Number(ground.picked.toFixed(3)),
           shareLine: CAMP.HUNGRY_SHARE, patienceMinutes: CAMP.PATIENCE_MINUTES,
-          spentPatienceMinutes: CAMP.SPENT_PATIENCE_MINUTES,
+          spentPatienceMinutes: CAMP.SPENT_PATIENCE_MINUTES, easeMinutes: CAMP.EASE_MINUTES,
         }));
       } else if (was !== null && camp.strainedSince === null) {
         lastStrained.set(camp.id, null);

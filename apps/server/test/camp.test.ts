@@ -32,6 +32,16 @@ function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] 
   return events;
 }
 
+/** Step the runtime for this many simulated minutes from a given minute. */
+function stepFrom(rt: ReturnType<typeof createRuntime>, from: number, minutes: number): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let minute = 0; minute < minutes; minute += 4) {
+    rt.row.tick = from + minute;
+    events.push(...stepRuntime(rt));
+  }
+  return events;
+}
+
 /**
  * Eat the held ground out, on the same grid the strain is read on.
  *
@@ -102,6 +112,10 @@ describe('a place survives the save', () => {
     const rt = createRuntime(row(1234));
     stepDay(rt, 0);
     const before = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    // A strain in the middle of its calm day survives with both clocks: the
+    // patience keeps running from the same minute after a reload.
+    before.strainedSince = before.since + 1;
+    before.calmSince = before.since + 2;
     const digest = stateDigest(rt.row, rt.sim, 0);
 
     const restored = createRuntime(prepareSave(rt));
@@ -348,5 +362,69 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
       expect(body.homeX).toBe(before.homeX);
       expect(body.homeY).toBe(before.homeY);
     }
+  });
+});
+
+/**
+ * The patience is not handed back by one calm look (session 161, issue #10).
+ *
+ * Measured on 400 simulated days, gateway off (runs 50188083396, 50195991734):
+ * the camp was read hourly, hunger came and went with the night's reserve, and
+ * the strain clock was cleared on the first calm look, so it never reached
+ * `CAMP.PATIENCE_MINUTES` and nobody was ever sent out. The strain now ends
+ * only after `CAMP.EASE_MINUTES` of calm: this is the wiring the world proves —
+ * a fed hour starts the calm clock without returning the patience, and hunger
+ * returning before the calm day is spent sends the errand on the next look.
+ */
+describe('a strain is one shortage, not one failing hour', () => {
+  it('keeps the patience across a calm look and sends the errand when hunger returns', () => {
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const early = rt.sim.lastBodyTick;
+    const strained = early - CAMP.PATIENCE_MINUTES - 1;
+    const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
+    expect(holders.length).toBeGreaterThan(0);
+    // The band has just eaten: every holder is well above the hunger line.
+    for (const body of holders) body.energyKcal = 2_000;
+    // The ground has been failing since before its patience ran out, and it has
+    // not yet been read calm.
+    camp.strainedSince = strained;
+    camp.calmSince = null;
+    camp.sentAt = null;
+    camp.regardedAt = early;
+    const calm = stepFrom(rt, early, 70);
+    expect(calm.filter((e) => e.kind === 'camp')).toHaveLength(0);
+    expect(camp.strainedSince).toBe(strained);
+    expect(camp.calmSince).not.toBeNull();
+    expect(camp.sentAt).toBeNull();
+
+    // The night's hunger returns before the calm day is spent: the patience is
+    // still spent, so the very next failing look sends a body to look for
+    // another ground.
+    const tick = rt.sim.lastBodyTick;
+    const live = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
+    const adults = live.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    const hungry = Math.min(
+      adults.length - 2,
+      Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(live.length * CAMP.HUNGRY_SHARE)),
+    );
+    expect(hungry).toBeGreaterThan(0);
+    for (const body of live) {
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.handFor = null;
+      body.shareOf = null;
+      body.action = 'idle';
+      body.engaged = false;
+      body.actionUntil = tick;
+    }
+    for (let i = 0; i < adults.length; i += 1) adults[i]!.energyKcal = i < hungry ? 0 : 2_000;
+    camp.regardedAt = -10_000;
+    const sent = stepFrom(rt, tick, 4);
+    const out = sent.filter((e) => e.kind === 'camp' && (e.data as { phase?: string }).phase === 'set-out');
+    expect(out).toHaveLength(1);
+    expect(camp.strainedSince).toBe(strained);
+    expect(camp.calmSince).toBeNull();
   });
 });

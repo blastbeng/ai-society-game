@@ -2369,6 +2369,21 @@ export const CAMP = {
    */
   SPENT_PATIENCE_MINUTES: 4320,
   /**
+   * How long a place must feed its band again before a strain is over (1 day).
+   *
+   * The patience clock is only a reason to move if the shortage is one shortage
+   * and not a nightly dip: hunger in this world comes and goes with the day's
+   * reserve, and clearing `strainedSince` on the first calm hourly look made a
+   * strain "one unbroken failing hour" — measured on 400 simulated days, gateway
+   * off, seeds 1234 and 7 (session 161, run 50195991734): 28 and 59 failing
+   * spells, the longest 5.93 h and 8.93 h, never the 12 h of patience, although
+   * the spells bridged over a day apart run 22–29 h. A strain ends only after a
+   * whole day of feeding the band; if hunger returns the next night it is the
+   * same shortage and the clock keeps running. This is a hysteresis on an
+   * existing signal, not a second rule: the failing test is unchanged.
+   */
+  EASE_MINUTES: 1440,
+  /**
    * How often the place is looked at (1 h). The strain is a duration of days, so
    * an hour is fine resolution; sampling the ground every tick would spend the
    * tick's budget on an answer that cannot have changed. The last look is

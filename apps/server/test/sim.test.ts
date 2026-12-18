@@ -388,7 +388,7 @@ describe('the physical chronicle', () => {
     ]);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
-      ['id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
+      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
     );
     // The place the band is born on is already a settlement: the ground was
     // measured and its footprint recorded with the level of every tile, and the

@@ -522,6 +522,7 @@ export interface CampView {
   since: number;
   until: number | null;
   strainedSince: number | null;
+  calmSince: number | null;
   sentAt: number | null;
   /** The world's own calendar at the minute the ground was taken. */
   sinceYear: number;

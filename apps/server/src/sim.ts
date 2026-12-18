@@ -382,6 +382,7 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
           ),
           until: typeof camp.until === 'number' ? camp.until : null,
           strainedSince: typeof camp.strainedSince === 'number' ? camp.strainedSince : null,
+          calmSince: typeof camp.calmSince === 'number' ? camp.calmSince : null,
           sentAt: typeof camp.sentAt === 'number' ? camp.sentAt : null,
           // A place written before the ground was read on an interval has not been
           // read yet: it is read on the next tick instead of inheriting a look
@@ -1292,6 +1293,7 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     // Nobody holds the ground any more: the place is left, and it is history.
     camp.until = tick;
     camp.strainedSince = null;
+    camp.calmSince = null;
     closeSettlement(rt.sim.settlements, camp.id, tick);
     out.push({
       kind: 'camp',
