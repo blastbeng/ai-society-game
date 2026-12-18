@@ -9505,3 +9505,90 @@ no new asset; **scale and art gates not exercised** (no sprite, camera or palett
 changed; a screenshot pass is the next art unit). **Purity:** green in CI.
 **Determinism:** `sameAfterReload: true`, `terrainMismatch: 0`, `reloadMismatch: 0`,
 `digestMismatch: 0` on both seeds; same seed and step loop reproduce the same run.
+
+## Session 162 — a grievance between places with a measured cause (2026-12-18, issue #12)
+
+The second clause of the S6 gate: conflict must exist with a cause that is a record, not a
+label. `packages/world/src/claim.ts` (new) adds the **`Claim`**: the disc a held place
+answers for (`CLAIM.RADIUS_TILES` 20 = `CAMP.GROUND_RADIUS_TILES`), laid when the place is
+taken, closed when the place closes, kept in the snapshot and in the digest — no border,
+no owner people, no law. `PickMark.camp` (written by `takeFrom(x, y, tick, campId)`)
+attributes a take to the taker's place; a forage that gains kcal on a tile in another
+place's open claim emits a `press` body event, and the server (`takePress`, `stepConflict`
+in `apps/server/src/sim.ts`) opens or feeds a **`Conflict`** (`packages/world/src/conflict.ts`):
+pressed place `a`, taker `b`, both claim ids, the overlap measured on the ground (`overlapOf`:
+bounding box of the two discs at `CLAIM.SAMPLE_STEP_TILES` 4, dry walkable tiles only,
+`pickedHere` and `workable`), takes each way (`pressesA`/`pressesB`), kcal lost each side
+(`lossA`/`lossB`), the bodies involved, and how it ended — one of three reasons the world
+reads, never a verdict: `quiet` (no workable ground, or no take for `PRESS.QUIET_MINUTES`
+10 080), `exhausted` (picked past `PRESS.SPENT_PICKED` 0.55), `yielded` (one of the two
+places closed). While it lasts, each grievance is regarded every `PRESS.REGARD_MINUTES` 60
+and each side is sent every `PRESS.SEND_EVERY_MINUTES` 120 one ordinary `forage` errand to
+the best workable point of the overlap (`PRESS.ERRAND_MINUTES` 180, `because: 'claim:press'`,
+adult, no intent, energy above `PRESS.MIN_ENERGY` 0.45) — never a command to hurt. Wronged
+bodies of the pressed place within `PRESS.WITNESS_TILES` 8 of the take have their own bond
+moved by `wronged` (`PRESS.WRONG_RESENTMENT` = half `BODY.BOND_BLOCK_RESENTMENT`,
+`PRESS.WRONG_TRUST` 0.05). **No engine word names a war, a treaty or an enemy**; no body is
+moved or hurt by the mechanism. Two chronicle events `conflict` `phase:'grievance'`
+(`conflict, campA, campB, claimA, claimB, a, b, x, y, tiles, by, kcal, clock`) and
+`phase:'resolved'` (`how, stays, pressesA, pressesB, lossA, lossB, involved, since, duration,
+clock`), rendered in en/it (`apps/web/src/i18n.ts`, `apps/web/src/ui/chronicle.ts`).
+
+**A reload defect found by measuring and fixed (`9dc8247`).** The first 600-day run on seed 7
+reported `reloadMismatch: 1`, `digestMismatch: 1`, `sameAfterReload: false`; the `--probe 1`
+run `50242681722` stopped on day 371 with
+`state.bodies[18].homeX/homeY: -1541, 1115 -> -1559, 1133`. A carried child followed its
+carrier's anchor (`carry()` in `packages/world/src/body.ts`) but not its `campId`; after the
+carrier was rehomed to a ground already held by another place, the child's anchor moved with
+the mother while its `campId` still named the old place, and the loader (which reads every
+body's anchor from the camp it names) put it back. `carry()` now copies
+`body.campId = holder.campId`, with two regression tests (`packages/world/test/camp.test.ts`,
+`apps/server/test/camp.test.ts`) and a probe mode in `scripts/measure-conflict.ts` (`65197ca`)
+that names the differing field.
+
+**The verified run** (`measure-conflict.yml` run `50246144199` on `9dc8247`, 600 simulated
+days, gateway off, 4-minute steps, both seeds success, artifacts `conflict-1234` / `conflict-7`):
+
+| seed | alive | grievances | resolved | quiet | exhausted | yielded | with loss | lossA (kcal) | lossB (kcal) | max involved | max open | open now | claims | first grievance | longest (min) | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 10 | 10 | 3 | 1 | 6 | 10 | 4 115 831 | 15 336 320 | 18 | 1 | 0 | 15 | day 420, 17 tiles, `ya-7`, 621 kcal | 79 242 | 0 / 0 | true | 1 561 |
+| 7 | 22 | 117 | 116 | 27 | 69 | 20 | 117 | 11 531 220 | 12 392 116 | 18 | 3 | 1 | 46 | day 307, 13 tiles, `7-6`, 1 411 kcal | 56 450 | 0 / 0 | true | 4 090 |
+
+- **Criterion 1 (a cause that is a record).** Every grievance carries the two places, the two
+  claim ids, the ground, the measured overlap in tiles, the take that opened it (who, where,
+  how much kcal), the takes each way, the kcal lost each side and the bodies involved —
+  asserted in `packages/world/test/conflict.test.ts` and `apps/server/test/conflict.test.ts`
+  and rendered in the chronicle.
+- **Criterion 2 (ends without violence and with measurable loss).** Both seeds show
+  `quiet`/`exhausted`/`yielded` resolutions (never a combat action: the only act pressed is
+  an ordinary `forage`), and every grievance books `lossA`/`lossB` from real takes; the
+  exhausted path (69 on seed 7) is the ground picked past `PRESS.SPENT_PICKED`.
+- **Criterion 3 (no "war", "treaty", "enemy" in the engine).** Purity tests green in CI; the
+  new modules name a claim, a grievance, a press and three resolutions.
+- **Criterion 4 (no body moved or killed by script).** The server offers a `forage` intention
+  at a workable point to an eligible body; the body's own decision layer accepts or not, and
+  no damage or kill path exists in the conflict code.
+- **Honest limits.** Most `quiet` resolutions are an overlap sampled as zero dry walkable
+  tiles (3 of 3 quiet on seed 1234, 26 of 27 on seed 7): the take tile sits in a thin sliver
+  the 4-tile grid misses, so the grievance ends quiet at the first regard (~60 min) although
+  the recorded loss is real (one true quiet on seed 7: day 447, tiles 1, duration 16 320 min,
+  3 involved); `yielded` is mostly a small place moving whole (the churn of session 161);
+  there is no violence and no politics yet, so the rest of the S6 gate (two nations, one war
+  with a declared cause, one schism) remains open.
+
+**Audits and verification.** Baseline CI `50233328825` on `ad10e90` was red on the
+exhausted-end test (the test wrote pick marks behind the body layer's index), fixed in
+`f117e0d` (CI `50234429448` green in all eight jobs); `65197ca` CI `50242667659` green;
+`9dc8247` CI `50244940071` green in all eight jobs (typecheck, secrecy, four shards, build,
+images amd64). **Cap audit:** the only `slice(` in the diff is `scripts/measure-conflict.ts`'s
+truncated display of a differing value (`s.slice(0, 67)`), no bound on the simulated state,
+no truncation. **Sandbox audit:** the only hits in the diff are the workflow's `permissions:`,
+the word `question` in a comment and a test description ("round-trips through a snapshot,
+with its ending"); the grievance assigns the player nothing, no objective, no state machine
+ends the world; the idle run `50246144199` with the gateway off produced grievances and a
+growing chronicle with nobody acting. **Secrecy audit:** `scripts/secrecy-scan.sh` tree and
+`--history` **clean**; no private value in the tree, the diff or the commits. **2D-isometric
+audit:** no renderer, tile, sprite, camera or asset changed (a chronicle verb and its en/it
+labels only); no runtime 3D. **Scale and art gates not exercised** (no pixel changed).
+**Purity:** green in CI. **Determinism:** `sameAfterReload: true`, `reloadMismatch: 0`,
+`digestMismatch: 0` on both seeds; same seed and step loop reproduce the same run.
