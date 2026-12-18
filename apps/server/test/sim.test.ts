@@ -380,8 +380,14 @@ describe('the physical chronicle', () => {
     // act recorded against the ground it came from, never a known object — its
     // kind is the label of the concept that raised it, and that concept does not
     // exist yet either.
+    // `claims` is the ground the one place answers for (session 162): one disc
+    // laid with the place itself, geography and not a declaration — nothing has
+    // been taken from it and it names nobody an enemy. `conflicts` is the list
+    // of grievances between places, and at t=0 there is only one place, so no
+    // ground is shared and the list is empty until the world lives an occasion.
     expect(keys).toEqual([
-      'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
+      'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
+      'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
       'orderSeq', 'orders', 'policy',
       'prevCategory', 'prevTemp', 'prevWind', 'settlements', 'soil', 'structures', 'talks', 'wetRun',

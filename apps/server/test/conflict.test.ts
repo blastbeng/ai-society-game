@@ -276,7 +276,13 @@ describe('a grievance ends by the ground, by time or by a place leaving — neve
     for (let y = y0; y <= y1; y += step) {
       for (let x = x0; x <= x1; x += step) {
         if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
-        rt.sim.foraged.push({ x, y, at: now, picked: 0.9, camp: null });
+        // Pick the tile out through the body layer's own take, so the mark is
+        // written into the very list and index the world measures. Pushing a
+        // mark straight into the state list would not be seen: the body layer
+        // hands the same list in by reference and only re-indexes a new one.
+        for (let n = 0; n < 16 && rt.bodyWorld.pickedHere(x, y) < 0.9; n++) {
+          rt.bodyWorld.takeFrom(x, y, now, null);
+        }
       }
     }
     conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
