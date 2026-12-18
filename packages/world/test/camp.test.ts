@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, CAMP, BodyWorld, ageYearsAt, campId, campOf, comersTo, currentCamp, decide, energyFraction,
-  findSpawn, foundedCamp, foundCamp, heldGround, holdersOf, nextPlace, noteStrain, openCamps, rehome,
-  spawnBand, stepBodies,
+  findSpawn, foundedCamp, foundCamp, glycogenCapacity, heldGround, holdersOf, nextPlace, noteStrain,
+  openCamps, rehome, spawnBand, stepBodies,
 } from '../src/index';
 
 /**
@@ -211,6 +211,40 @@ describe('the ground a place is, is read on the ground itself', () => {
     const strain = noteStrain(world, camp, [], 1_000);
     expect(strain.spent).toBe(true);
     expect(strain.picked).toBeGreaterThanOrEqual(CAMP.SPENT_PICKED);
+  });
+});
+
+describe('a band is hungry when its people are (session 161)', () => {
+  it('reads the body layer\'s own hunger line: one threshold, not two', () => {
+    // Session 161: the camp read `0.3` while a body feels hungry below
+    // `BODY.HUNGER_BELOW` (`0.45`). Measured over 1 095 simulated days, gateway
+    // off, the camp never read a strain although people were below the body's
+    // own line. A holder at 40 % of its store feels hungry to itself and must
+    // be one of the mouths the ground is failing.
+    expect(CAMP.HUNGRY_RESERVE).toBe(BODY.HUNGER_BELOW);
+    const { world, bodies, camp } = bandOnItsGround(600);
+    const grown = bodies.filter((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
+    const hungryCount = Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(bodies.length * CAMP.HUNGRY_SHARE));
+    expect(grown.length).toBeGreaterThan(hungryCount);
+    for (const body of bodies) {
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.energyKcal = glycogenCapacity(body) * 0.9;
+    }
+    const under = grown.slice(0, hungryCount);
+    for (const body of under) body.energyKcal = glycogenCapacity(body) * 0.4;
+    for (const body of under) {
+      expect(energyFraction(body)).toBeLessThan(BODY.HUNGER_BELOW);
+      expect(energyFraction(body)).toBeGreaterThan(0.3);
+    }
+    // The body feels hungry and the place reads it as failing, with the ground
+    // untouched: the old 0.3 line saw a fed band here.
+    const strain = noteStrain(world, camp, bodies, 600);
+    expect(strain.hungry).toBeGreaterThanOrEqual(CAMP.HUNGRY_SHARE);
+    expect(strain.failing).toBe(true);
+    // And the mouths the ground is failing are the ones the walk names.
+    const came = comersTo(world, camp, under[0]!, bodies, 600);
+    for (const body of under) expect(came.goers).toContain(body);
   });
 });
 

@@ -2338,10 +2338,17 @@ export const CAMP = {
   WATER_REACH_TILES: 12,
   /**
    * A body counts as hungry below this fraction of its energy reserve: the same
-   * threshold the body layer uses to feel hungry, so a hungry body and a hungry
-   * band are one fact and not two.
+   * threshold the body layer uses to feel hungry (`BODY.HUNGER_BELOW`), so a
+   * hungry body and a hungry band are one fact and not two.
+   *
+   * It was written as a literal `0.3` (session 89) while `BODY.HUNGER_BELOW` is
+   * `0.45`: a second, lower line nobody in the body layer used. Measured on
+   * 1 095 simulated days, gateway off, seed 1234 (session 161, run 50190734719):
+   * the place never strained once and nobody was ever sent out, although people
+   * were below `HUNGER_BELOW` — the camp was reading a different line than the
+   * people it holds. One threshold now, read from the same constant.
    */
-  HUNGRY_RESERVE: 0.3,
+  HUNGRY_RESERVE: BODY.HUNGER_BELOW,
   /**
    * The place is failing when this share of its holders are hungry: one person
    * with an empty belly is not a reason to move a camp, a quarter of the band is.
