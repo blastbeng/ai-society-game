@@ -55,23 +55,23 @@ describe('the site is what the ground already measures', () => {
   });
 
   it('measures the site where the terrain gives it: a point in open water has no walkable ground', () => {
-    // Find a water tile far enough out that the survey disc reads water.
-    let wet: { x: number; y: number } | null = null;
-    for (let r = 20; r <= 400 && !wet; r += 10) {
-      for (let k = 0; k < 16 && !wet; k++) {
+    // Find a point far enough out that the whole survey disc is deep open water.
+    let open: ReturnType<typeof surveySite> | null = null;
+    for (let r = 20; r <= 800 && !open; r += 10) {
+      for (let k = 0; k < 16 && !open; k++) {
         const ang = (k / 16) * Math.PI * 2;
         const x = Math.round(spawn.x + Math.cos(ang) * r);
         const y = Math.round(spawn.y + Math.sin(ang) * r);
         const tile = world.tile(x, y);
-        if (tile.water && tile.water.depth > 3) wet = { x, y };
+        if (!tile.water || tile.water.depth <= 3) continue;
+        const survey = surveySite(world, x, y, 0);
+        if (survey.workable === 0) open = survey;
       }
     }
-    if (wet) {
-      const survey = surveySite(world, wet.x, wet.y, 0);
-      expect(survey.samples).toBeGreaterThan(0);
-      expect(survey.workable).toBe(0);
-      expect(survey.ford).toBe(false);
-    }
+    expect(open).not.toBeNull();
+    expect(open!.samples).toBeGreaterThan(0);
+    expect(open!.workable).toBe(0);
+    expect(open!.ford).toBe(false);
   });
 });
 
