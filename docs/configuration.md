@@ -321,7 +321,7 @@ it is read off the bodies, and what it is called is the world's to invent.
 | `SPENT_PICKED` | `0.55` | a ground is **spent** when this share of its standing forage has been eaten out. A measure of the eating, not of the biome: a thin untouched savanna is hard, not spent |
 | `FRESH_PICKED` | `0.25` | a ground is **fresh** when at most this share is eaten: what a band is looking for when it sets out |
 | `WATER_REACH_TILES` | `12` | a place must have water a body can **walk** to within this many tiles — asked of `BodyWorld.waterPath`, the same flood the bodies use |
-| `HUNGRY_RESERVE` / `HUNGRY_SHARE` | `0.3` / `0.25` | a body below 30 % of its reserve is hungry; a quarter of the holders hungry strains the place today |
+| `HUNGRY_RESERVE` / `HUNGRY_SHARE` | `0.45` / `0.25` | `HUNGRY_RESERVE` is `BODY.HUNGER_BELOW`, the body layer's own hunger line, so a hungry body and a hungry band are one fact; a quarter of the holders hungry strains the place today (session 161: it was a literal `0.3`, a second lower line) |
 | `PATIENCE_MINUTES` / `SPENT_PATIENCE_MINUTES` | `720` / `4 320` | how long a place may fail before the band sends somebody to look: half a day of hunger, three days of a ground eaten down — a hunger is an emergency, a spent ground is a season turning |
 | `REGARD_MINUTES` | `60` | how often the ground is read (kept as `Camp.regardedAt` in the state, because the band's clock advances in fractions of a minute and `tick % 60` is never even) |
 | `RECONSIDER_MINUTES` | `360` | after a search that found nothing, the next look is six hours later — a dry horizon is not looked at twice an hour |
@@ -329,6 +329,19 @@ it is read off the bodies, and what it is called is the world's to invent.
 | `ARRIVE_TILES` | `1.5` | how close the walker must stand for the place to be taken |
 | `BETTER_MARGIN` | `0.05` | the new ground must feed better than the old one by this share: a band does not cross a valley for a rounding error |
 | `SPLIT_MIN_HOLDERS` | `4` | how many people it takes to make a new place. A place whose ground is failing only *some* mouths sends those (the hungry holders, the body that walked the errand, and the children of those who go) and keeps the old ground open for the fed — the world then holds more than one place at once. Fewer than this many goers, and the place moves whole as it always did: a floor on a founding, never on the state (session 119) |
+
+**Settlement** (`packages/world/src/settle.ts` → `SETTLE`, session 160, S6 issue
+#10). What a held place took of the country when it was founded: the measured
+site the founders read before they walked there and the footprint of dry walkable
+ground the place occupies, tile by tile with the terrain's own elevation level.
+The numbers are geometry (how wide a survey and a footprint are), never a
+judgement of what a good place is.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `SETTLE.SITE_RADIUS_TILES` | `12` | radius of the disc a site is surveyed on: the ground a band can know without walking further than it walks in a day |
+| `SETTLE.SITE_STEP_TILES` | `4` | tiles between two survey samples; finer than the camp's step because the survey is what the founding records |
+| `SETTLE.FOOTPRINT_RADIUS_TILES` | `6` | radius of the ground the settlement occupies: its footprint is the dry walkable tiles within it, each carrying the level the terrain gives it |
 
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
@@ -941,6 +954,7 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | --- | --- | --- |
 | `NAMING.CADENCE_MINUTES` | `20` | simulated minutes between two naming questions: a newborn is named inside the hour it is born |
 | `NAMING.CONCEPT_CADENCE_MINUTES` | `45` | simulated minutes between two questions for a word for an idea |
+| `NAMING.SETTLEMENT_CADENCE_MINUTES` | `90` | simulated minutes between two questions for a word for a settlement nobody has named yet: slower than an idea, because a place keeps its name as long as it is held |
 | `NAMING.QUESTION_PEOPLE` | `12` | people described in one question (a context budget: the rest are named by the next cadence) |
 | `NAMING.ANSWER_TOKENS` | `1200` | room the **answer** to a naming question is given. A naming answer is a batch (an id and one to three sounds per person, in JSON); at the engine's default 700 a reasoning model spent everything it had thinking and answered nothing, and the band came back named by the reflex while a model was answering |
 | `NAMING.PARTS_MIN` / `PARTS_MAX` | `1` / `3` | words one name may hold — one is a name, three are a longer name; the world does not decide which of them is a "given" or a "family" name, because that distinction is a custom |
