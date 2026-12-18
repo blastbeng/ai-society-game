@@ -345,17 +345,19 @@ judgement of what a good place is.
 | `SETTLE.FOOTPRINT_RADIUS_TILES` | `6` | radius of the ground the settlement occupies: its footprint is the dry walkable tiles within it, each carrying the level the terrain gives it |
 
 **Claims and grievances** (`packages/world/src/claim.ts`, `packages/world/src/conflict.ts` →
-`CLAIM`, `PRESS`, session 162, S6 issue #12). The ground a held place answers for, and
-how a take on another place's ground becomes a relation between two places: an occasion
-with a measured cause (the take, its calories on the pick mark) and a loss, resolved by
-the ground itself (`exhausted`), by time (`quiet`) or by a place leaving (`yielded`). No
-word for war, treaty or enemy exists in the engine, and no body is moved or hurt by the
-mechanism — only given the gathering errand its own camp would give for food.
+`CLAIM`, `PRESS`, session 162, S6 issue #12; session 163). The ground a held place
+answers for, and how a take on ground both places claim becomes a relation between two
+places: an occasion with a measured cause (the take, its calories on the pick mark) and
+a loss, resolved by the ground itself (`exhausted`), by time (`quiet`) or by a place
+leaving (`yielded`). A take on ground only another place claims opens nothing. The
+overlap is measured on every integer tile the two discs share, dry and walkable only: no
+sampling step, so a thin lens reads as the ground it is. No word for war, treaty or enemy
+exists in the engine, and no body is moved or hurt by the mechanism — only given the
+gathering errand its own camp would give for food.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `CLAIM.RADIUS_TILES` | `20` (`CAMP.GROUND_RADIUS_TILES`) | radius of the disc a held place answers for, in tiles; the same leash the camp gives its own gatherers |
-| `CLAIM.SAMPLE_STEP_TILES` | `4` | tiles between two samples when the overlap of two claims is measured on the ground |
 | `PRESS.REGARD_MINUTES` | `60` | how often a place in a grievance looks at the overlap it is over |
 | `PRESS.SEND_EVERY_MINUTES` | `120` | how often each side is sent to work the overlap while the grievance lasts |
 | `PRESS.ERRAND_MINUTES` | `180` | how long the errand to work the overlap lasts |

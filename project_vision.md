@@ -11931,3 +11931,64 @@ script's truncated *display* of a differing value; sandbox audit: the only hits 
 workflow's `permissions:`, the word `question` in a comment and a test description
 ("with its ending"); 2D-isometric audit: no renderer, tile, sprite or camera changed;
 scale and art gates not exercised. Evidence: `MEASURE.md` §"Session 162".
+
+## Decision D79 — a grievance opens only on ground both places claim, and the overlap is counted every tile (2026-12-18, session 163, issue #12)
+
+**The decision.** D78 was corrected on the evidence of its own measurement: the
+`tiles: 0` `quiet` grievances D78 read as a sampling miss were not one. A take was
+attributed to another place whenever its tile lay in that place's claim, even when the
+tile was outside the taker's own place's claim — and two places more than 2 ×
+`CLAIM.RADIUS_TILES` (40 tiles) apart share no ground at all. The pressed place saw its
+ground taken, opened a grievance whose two discs had no common tile, and the first
+regard closed it `quiet` at `tiles: 0` while the loss recorded was real. Since session
+163 the engine requires **shared ground**: `claimOfOther` (`packages/world/src/body.ts`)
+returns a claim only when the take tile stands in both the taker's own place claim
+(`claimCovers(own, x, y)`) and another place's claim (`claimAtPoint`) — a take outside
+the taker's own place opens nothing. `overlapOf` (`packages/world/src/conflict.ts`)
+counts **every integer tile** in the bounding box of the two discs, dry and walkable
+only, with no sampling stride: `tiles`, the mean `pickedHere`, the best `workable`
+point, and a centre that is the measured tile nearest the mean (so a thin lens reports a
+tile that really lies in both claims). `CLAIM.SAMPLE_STEP_TILES` is **deleted** — the
+only parameter of the claim mechanism is `CLAIM.RADIUS_TILES`. No new parameter was
+added; the measure script gained `grievanceZero` beside `quietZero`, and the workflow's
+job ceiling moved from 80 to 300 minutes (`f863354`) because exact measurement costs
+more per regard and the previous ceiling cancelled seed 7 after day 450.
+
+**Measured** (`measure-conflict.yml` run `50329892887` on `f863354`, 600 simulated days,
+gateway off, both seeds success): seed 1234 — **4 grievances, `grievanceZero` 0, no
+`quiet` at all**, overlaps 278 / 753 / 160 / 914 tiles (days 420, 421, 475, 480), 3
+`yielded` (day 421 278 tiles, 1 542 min; day 475 764 tiles, 77 794 min; day 480 158
+tiles, 6 824 min) and 1 open at day 600 (912 tiles, 18 involved), lossA 26 660 576 /
+lossB 86 048 115 kcal, mismatches **0 / 0**, `sameAfterReload: true`, 432 CPU s; seed 7
+— **67 grievances, `grievanceZero` 0, `quiet` 0** (56 `exhausted`, 11 `yielded`), overlaps
+from 179 tiles up, 12 directed pairs, first day 307 on 179 tiles (`7-11`, 1 550 kcal),
+longest 14 014 min, max 3 open at once, 0 open at the end, lossA 3 563 107 / lossB
+4 074 478 kcal, mismatches **0 / 0**, `sameAfterReload: true`, 10 242 CPU s. Seed 1234
+was run twice (run `50313654419` on `96448bf`, 843 CPU s; run `50329892887` on `f863354`,
+432 CPU s) with identical state counts and losses — only wall-clock CPU differs. Tests:
+new `packages/world/test/conflict.test.ts` cases (oracle tile count, a thin lens the
+4-tile grid missed, `claimOfOther` shared-ground rule) and `apps/server/test/conflict.test.ts`
+(a take outside the taker's own place opens nothing between places); the exhausted-end
+test now walks every integer tile.
+
+**Trade-off and honest limits.** Exact per-tile measurement raises the cost of each
+regard (seed 7: 10 242 s CPU for 600 days, 57 % of the 300-minute ceiling; session 162
+was 4 090 s on the sampled overlap) — accepted because the world's account of spent
+ground must be the ground, not an estimate, and because 10 242 s fits a single CI runner
+inside the ceiling. Two things remain open and are declared, not hidden: (1) on seed 7,
+**57 of the 67 grievances are the same 179-tile lens reopened** — after `exhausted`, the
+very next take opens a fresh conflict whose first regard finds the same spent ground and
+closes it `exhausted` again (~60 min); a spent overlap should rest or carry a per-pair
+cooldown before a new occasion opens (next unit, own parameter, tests and measurement).
+(2) Seed 1234 resolves nothing `quiet` or `exhausted` and keeps one conflict open at day
+600; with the shared-ground rule the mechanism no longer stops on empty ground but can
+stay open as long as both places still have workable overlap. There is no violence, no
+politics, no nation and no war here: the rest of the S6 gate (two nations, one war with
+a declared cause, one schism) remains open.
+
+*Verified.* CI `50311886510` on `96448bf` green in all eight jobs; CI `50329870521` on
+`f863354` green; measurement `50329892887` both seeds success; secrecy scan tree and
+`--history` clean; cap audit: no hit in the unit diff; sandbox audit: no hit in the
+diff, the idle measurement run produced events with nobody acting; 2D-isometric audit:
+no renderer, tile, sprite or camera changed; scale and art gates not exercised. Evidence:
+`MEASURE.md` §"Session 163".

@@ -9592,3 +9592,93 @@ audit:** no renderer, tile, sprite, camera or asset changed (a chronicle verb an
 labels only); no runtime 3D. **Scale and art gates not exercised** (no pixel changed).
 **Purity:** green in CI. **Determinism:** `sameAfterReload: true`, `reloadMismatch: 0`,
 `digestMismatch: 0` on both seeds; same seed and step loop reproduce the same run.
+
+## Session 163 — a grievance opens only on shared ground, and the overlap is counted tile by tile (2026-12-18, issue #12)
+
+The `tiles: 0` `quiet` grievances session 162 recorded were diagnosed there as a sampling
+miss; measuring their cause showed a different defect. A take was attributed to another
+place whenever the take tile lay in that place's claim, even when the take tile was
+outside the taker's own place's claim — two places further apart than 2 ×
+`CLAIM.RADIUS_TILES` (40 tiles) share no ground at all. The pressed place saw its own
+ground taken, opened a grievance against the taker, `overlapOf` measured the two discs
+and found no common ground, and the first regard (~60 minutes) closed it `quiet` with
+`tiles: 0` although the recorded loss was real. **Fixed (`96448bf`):**
+`claimOfOther` (`packages/world/src/body.ts`) now requires the take tile to stand in
+both the taker's own place claim (`claimCovers(own, x, y)`) and another place's claim
+(`claimAtPoint`) — a take outside the taker's own claim opens nothing. `overlapOf`
+(`packages/world/src/conflict.ts`) measures every integer tile in the bounding box of
+the two discs, dry walkable only, no sampling stride: `tiles`, the mean `pickedHere`,
+and the best `workable` point; the reported centre is the measured tile nearest the
+mean, so a thin lens reports a tile that really lies in both claims.
+`CLAIM.SAMPLE_STEP_TILES` is deleted (no stride remains in the overlap; removed from
+`docs/configuration.md`). `scripts/measure-conflict.ts` now counts `grievanceZero` (a
+grievance opened with `tiles: 0`) beside `quietZero`, and the workflow's job ceiling
+moved from 80 to 300 minutes (`f863354`): the exact per-tile measurement costs more per
+regard and seed 7 needs more than the old ceiling (session 162 ran it 68 CPU minutes on
+the sampled overlap; this unit's seed 7 spent 10 242 CPU seconds).
+
+**The verified run** (`measure-conflict.yml` run `50329892887` on `f863354`, 600 simulated
+days, gateway off, 4-minute steps, both seeds success; seed 1234 15:44:33 → 15:52:02 UTC,
+seed 7 15:44:34 → 18:35:31 UTC; artifacts `conflict-1234` / `conflict-7`):
+
+| seed | alive | grievances | grievanceZero | resolved | quiet | quietZero | exhausted | yielded | with loss | lossA (kcal) | lossB (kcal) | max involved | max open | open now | claims | first grievance | longest (min) | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 4 | 0 | 3 | 0 | 0 | 0 | 3 | 4 | 26 660 576 | 86 048 115 | 18 | 1 | 1 | 6 | day 420, 278 tiles, `ya-15`, 3 336 kcal | 77 794 | 0 / 0 | true | 432 |
+| 7 | 19 | 67 | 0 | 67 | 0 | 0 | 56 | 11 | 67 | 3 563 107 | 4 074 478 | 18 | 3 | 0 | 83 | day 307, 179 tiles, `7-11`, 1 550 kcal | 14 014 | 0 / 0 | true | 10 242 |
+
+- **Criterion 1 (a grievance is never opened without measured ground).**
+  `grievanceZero: 0` on both seeds, against session 162's runs where every `quiet` was an
+  overlap read as zero.
+- **Criterion 2 (an overlap is counted on the ground, not through a stride).**
+  `quietZero: 0` on both seeds and no `quiet` at all: every grievance measures a real
+  overlap. Seed 1234 opened four grievances with overlaps of 278, 753, 160 and 914 tiles
+  (days 420, 421, 475, 480), all three resolved by `yielded` — day 421 on 278 tiles
+  (presses 4 / 98, loss 214 358 / 11 071 kcal, 13 involved, 1 542 min), day 475 on 764
+  tiles (presses 13 854 / 4 517, loss 8 038 656 / 23 406 481 kcal, 18 involved, 77 794
+  min), day 480 on 158 tiles (presses 81 / 104, loss 240 774 / 174 417 kcal, 16 involved,
+  6 824 min) — and one still open at day 600 (overlap 912 tiles, 18 involved; at the day
+  550 sample presses 21 733 / 6 354). Seed 7 first grievance day 307 on 179 tiles
+  (`7-11`, 1 550 kcal); 12 distinct directed pairs; longest 14 014 min (day 344 on 238
+  tiles, `yielded`); 11 `yielded`, 56 `exhausted`.
+- **Criterion 3 (tests pin both rules).** New tests: `packages/world/test/conflict.test.ts`
+  (3 — `overlapOf` matches a brute-force tile-by-tile oracle; a thin lens the old 4-tile
+  grid missed is found and its centre lies in both claims; `claimOfOther` returns null
+  for a tile in the other claim alone and for unknown/absent places) and
+  `apps/server/test/conflict.test.ts` (1 new describe: places 2 × `CLAIM.RADIUS_TILES` +
+  8 apart, a workable tile in one claim only is rehomed to the other place and a day is
+  stepped — the pick mark carries the taker's place, no conflicts and no `conflict`
+  event). The exhausted-end test walks every integer tile in the overlap instead of a
+  stride. **CI** `50311886510` on `96448bf` green in all eight jobs; `50329870521` on
+  `f863354` green.
+- **Criterion 4 (determinism).** Reload and digest mismatches `0 / 0` and
+  `sameAfterReload: true` on both seeds. Seed 1234 was run twice (first run
+  `50313654419` on `96448bf`, CPU 843 s; second `50329892887` on `f863354`, CPU 432 s):
+  every state count and loss total identical — only the wall-clock `cpuSeconds` differs.
+  The earlier 80-minute run was cancelled on seed 7 after day 450; its partial log had
+  the same first 64 grievances as the finished run.
+- **Honest limits and open questions.** On seed 7, **57 of the 67 grievances are the
+  same 179-tile lens reopened**: after `exhausted` (overlap picked past
+  `PRESS.SPENT_PICKED` 0.55), the very next take opens a fresh conflict whose first
+  regard finds the same spent ground and closes it `exhausted` again (~60 min), so days
+  307–316 carry 57 near-identical grievances on one pair (endings still honest: 56
+  `exhausted`, 11 `yielded`, losses on every one). The next unit should give spent
+  ground a rest or a per-pair cooldown before a new occasion opens, with its own
+  parameter, tests and measurement. Seed 1234 produces no `quiet` or `exhausted`
+  resolution at all and keeps one conflict open at day 600 (now over 18 million kcal
+  lost by one side) — open time grows when overlaps are measured exactly. No violence
+  and no politics exist yet: the rest of the S6 gate (two nations, one war with a
+  declared cause, one schism) remains open.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`,
+`limit` over the unit diff (`a2f9c1d..f863354` and the working tree) — no hit; no bound
+added, no truncation, the sampling stride was a cost knob, not a cap on state.
+**Sandbox audit:** no hit for objective/quest/mission/victory/defeat/score/achievement/
+unlock/level up/game over/campaign/chapter/ending in the diff; no state machine ends the
+world; the grievance assigns the player nothing; the idle measurement run `50329892887`
+with the gateway off produced 71 grievances and 70 resolutions and a growing chronicle
+with nobody acting. **Secrecy audit:** `scripts/secrecy-scan.sh` tree and `--history`
+**clean** before the documentation commit. **2D-isometric audit:** the diff touches no
+renderer, tile, sprite, camera or asset (simulation rules, tests, measurement script,
+workflow, configuration doc); no runtime 3D. **Scale and art gates not exercised** (no
+pixel changed). **Purity:** green in CI. **Determinism and replay:** reload mismatches
+0 / 0, digest mismatches 0 / 0, same seed reproduces the same counts and losses.
