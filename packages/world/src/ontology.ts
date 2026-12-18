@@ -460,7 +460,7 @@ export function fireTechniques(host: RuleHost, facts: FactSheet, tick: number): 
 }
 
 /** What happened to a rule when its window closed. */
-export interface Settlement {
+export interface RuleSettlement {
   technique: Technique;
   /** What it yielded above the body's baseline, minus what it cost. */
   net: number;
@@ -551,8 +551,8 @@ export function trimEvidence(technique: Technique): void {
  * remembered as a use. A window with realisations is a trial: the excess over
  * the body's own baseline, minus what the firing cost, is the verdict.
  */
-export function settleTechniques(host: RuleHost, tick: number): Settlement[] {
-  const out: Settlement[] = [];
+export function settleTechniques(host: RuleHost, tick: number): RuleSettlement[] {
+  const out: RuleSettlement[] = [];
   const open = host.effects.filter((e) => e.until > tick);
   const closed = host.effects.filter((e) => e.until <= tick);
   host.effects = open;

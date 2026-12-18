@@ -211,10 +211,9 @@ describe('the band names the ground it holds', () => {
 
     const speaker = rt.sim.bodies.find((b) => b.lexicon.some((l) => l.signature === signature));
     expect(speaker).toBeDefined();
-    const lexeme = speaker!.lexicon.find((l) => l.signature === signature)!;
-    expect(lexeme.word).toBe('Karu');
-    expect(lexeme.origin.via).toBe('model');
-    expect(lexeme.origin.place).toEqual({ x: camp.x, y: camp.y });
+    const lexeme = rt.sim.bodies.flatMap((b) => b.lexicon).find((l) => l.signature === signature && l.origin.via === 'model');
+    expect(lexeme?.word).toBe('Karu');
+    expect(lexeme?.origin.place).toEqual({ x: camp.x, y: camp.y });
     // The word is a group act: other holders standing in earshot have it too.
     const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && b.lexicon.some((l) => l.signature === signature));
     expect(holders.length).toBeGreaterThan(0);
@@ -243,11 +242,9 @@ describe('the band names the ground it holds', () => {
 
     await deliberator.maybeNamePlace(rt);
 
-    const speaker = rt.sim.bodies.find((b) => b.lexicon.some((l) => l.signature === signature));
-    expect(speaker).toBeDefined();
-    const lexeme = speaker!.lexicon.find((l) => l.signature === signature)!;
-    expect(lexeme.origin.via).toBe('outcome');
-    expect(lexeme.word.length).toBeGreaterThan(1);
+    const lexeme = rt.sim.bodies.flatMap((b) => b.lexicon).find((l) => l.signature === signature && l.origin.via === 'outcome');
+    expect(lexeme).toBeDefined();
+    expect(lexeme!.word.length).toBeGreaterThan(1);
     const journal = rt.sim.journal.at(-1)!;
     expect(journal.via).toBe('outcome');
     expect(journal.accepted).toBe(false);

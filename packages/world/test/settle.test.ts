@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   BodyWorld, CAMP, SETTLE, closeSettlement, findSpawn, foundedCamp, footprintOf, normalizeSettlement,
   placeWord, settleAt, settlementOf, settlementSignature, surveySite,
