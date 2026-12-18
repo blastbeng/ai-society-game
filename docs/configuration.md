@@ -345,15 +345,18 @@ judgement of what a good place is.
 | `SETTLE.FOOTPRINT_RADIUS_TILES` | `6` | radius of the ground the settlement occupies: its footprint is the dry walkable tiles within it, each carrying the level the terrain gives it |
 
 **Claims and grievances** (`packages/world/src/claim.ts`, `packages/world/src/conflict.ts` →
-`CLAIM`, `PRESS`, session 162, S6 issue #12; session 163). The ground a held place
-answers for, and how a take on ground both places claim becomes a relation between two
-places: an occasion with a measured cause (the take, its calories on the pick mark) and
-a loss, resolved by the ground itself (`exhausted`), by time (`quiet`) or by a place
+`CLAIM`, `PRESS`, session 162, S6 issue #12; session 163; session 164). The ground a held
+place answers for, and how a take on ground both places claim becomes a relation between
+two places: an occasion with a measured cause (the take, its calories on the pick mark)
+and a loss, resolved by the ground itself (`exhausted`), by time (`quiet`) or by a place
 leaving (`yielded`). A take on ground only another place claims opens nothing. The
 overlap is measured on every integer tile the two discs share, dry and walkable only: no
-sampling step, so a thin lens reads as the ground it is. No word for war, treaty or enemy
-exists in the engine, and no body is moved or hurt by the mechanism — only given the
-gathering errand its own camp would give for food.
+sampling step, so a thin lens reads as the ground it is. A pair whose last grievance ended
+`exhausted` rests for as long as its flora takes to grow back (`PRESS.REST_MINUTES`): a
+take on the shared ground still wrongs the bodies close enough to see it, but no new
+grievance opens between the same two places until the rest has passed (session 164). No
+word for war, treaty or enemy exists in the engine, and no body is moved or hurt by the
+mechanism — only given the gathering errand its own camp would give for food.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -363,6 +366,7 @@ gathering errand its own camp would give for food.
 | `PRESS.ERRAND_MINUTES` | `180` | how long the errand to work the overlap lasts |
 | `PRESS.QUIET_MINUTES` | `10 080` (7 days) | how long an overlap may go without a take before the grievance ends quietly |
 | `PRESS.SPENT_PICKED` | `0.55` (`CAMP.SPENT_PICKED`) | share of the overlap picked out at which the grievance ends `exhausted` |
+| `PRESS.REST_MINUTES` | `8 640` (6 days = `FLORA.REGROWTH_DAYS × WORLD.MINUTES_PER_DAY`) | how long after a grievance ends `exhausted` no new grievance opens between the same two places, while the spent ground grows back |
 | `PRESS.MIN_ENERGY` | `0.45` (`CAMP.HUNGRY_RESERVE`) | least glycogen fraction a body must have before it is sent to work the overlap |
 | `PRESS.WITNESS_TILES` | `8` | tiles from a take within which the wronged bodies of the other place feel it on their bond |
 | `PRESS.WRONG_RESENTMENT` | `BODY.BOND_BLOCK_RESENTMENT × 0.5` | resentment raised in a wronged body by a full wrong, 0..1 |

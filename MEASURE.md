@@ -9682,3 +9682,76 @@ renderer, tile, sprite, camera or asset (simulation rules, tests, measurement sc
 workflow, configuration doc); no runtime 3D. **Scale and art gates not exercised** (no
 pixel changed). **Purity:** green in CI. **Determinism and replay:** reload mismatches
 0 / 0, digest mismatches 0 / 0, same seed reproduces the same counts and losses.
+
+## Session 164 — a spent overlap rests before a grievance reopens between the same places (2026-12-18, issue #12)
+
+Session 163's measurement left one defect declared: on seed 7, **57 of the 67 grievances were the
+same 179-tile lens reopened after `exhausted`**. An `exhausted` resolution records that the
+overlap was picked out, and the very next take on the same shared ground opened a fresh
+grievance whose first regard (~60 min) found the same spent lens and closed it `exhausted` again
+(days 307–316). **Fixed (`c7889f2`):** `restingConflictBetween` (`packages/world/src/conflict.ts`)
+reads the pair's latest `exhausted` ending `resolved.at` from the conflict records already in
+state (unordered pair, list order independent; only `exhausted` rests — `quiet` and `yielded` do
+not), and `takePress` (`apps/server/src/sim.ts`) opens no new grievance between the same two
+places while `PRESS.REST_MINUTES` = `FLORA.REGROWTH_DAYS × WORLD.MINUTES_PER_DAY` = **8 640**
+(6 days, the flora's own regrowth time) has not passed. A take during the rest still wrongs the
+bodies of the pressed place close enough to see it (`wrongedNear`); the rest suppresses the
+reopened occasion, not the bond the body felt. No new state field, no new record and no new word
+in the engine: the snapshot, digest and loader are unchanged. `FLORA` moved above `PRESS` in
+`packages/world/src/params.ts` so the parameter is written as the flora's own regrowth time
+(`PRESS.REST_MINUTES` documented in `docs/configuration.md`).
+
+**The verified run** (`measure-conflict.yml` run `50406895293` on `c7889f2`, **360 simulated
+days**, gateway off, 4-minute steps, both seeds success; artifacts `conflict-1234` / `conflict-7`).
+The window covers the recorded bug (days 307–316) and the runs are compared with the artifact of
+session 163's run `50329892887` cut at the same day 360:
+
+| seed | alive | grievances | grievanceZero | resolved | quiet | exhausted | yielded | with loss | lossA (kcal) | lossB (kcal) | max involved | max open | open now | claims | first grievance | longest (min) | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 22 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | — (baseline first at day 420) | — | 0 / 0 | true | 192 |
+| 7 | 20 | 8 | 0 | 8 | 0 | 1 | 7 | 8 | 3 288 686 | 1 953 214 | 18 | 1 | 0 | 21 | day 307, 179 tiles, `k-1648:1134:342658`, 1 550 kcal | 9 640 | 0 / 0 | true | 673 |
+
+- **Criterion 1 (a spent overlap is not reopened while it rests).** Seed 7 through day 360 in
+  session 163's baseline: **64 grievances** (56 `exhausted`, 8 `yielded`), **57 on the same
+  unordered pair** `k-1648:1134:342658` ↔ `k-1630:1152:441990` within days 307–316. This run
+  through day 360: **8 grievances** (1 `exhausted`, 7 `yielded`), the exhausted pair is never
+  reopened, and the next occasion is day 334 on a different pair (191 tiles, 3 104 kcal). The
+  first grievance is identical to the baseline (day 307, 179 tiles, 1 550 kcal; resolved
+  `exhausted` day 311 after 5 940 min, presses 381 / 203, loss 306 982 / 587 188 kcal, 18
+  involved), so the rest did not suppress the real occasion — only its reopened copies.
+- **Criterion 2 (the rest is temporary, not a permanent ban).** The exhausted pair never reopened
+  on seed 7 inside the window because the places changed or moved after the rest; the unit and
+  runtime tests prove a take after `PRESS.REST_MINUTES` opens a new conflict with its own id
+  (`apps/server/test/conflict.test.ts`), and the helper returns null at the boundary, with the
+  latest ending deciding in either orientation and in any list order.
+- **Criterion 3 (tests pin the rule).** Five new tests: `packages/world/test/conflict.test.ts`
+  (3 — rest within the window and free at the boundary; only `exhausted` rests, another pair is
+  unaffected; latest exhausted ending in any order/orientation; parameter equals the flora's
+  regrowth time and exceeds a regard) and `apps/server/test/conflict.test.ts` (2 — a take during
+  the rest really happens (pick mark rises) with no new grievance and no new conflict; after the
+  rest a take opens a new conflict with its own id). **CI** `50406868028` on `c7889f2` green in
+  all eight jobs.
+- **Criterion 4 (determinism).** Reload and digest mismatches `0 / 0` and `sameAfterReload: true`
+  on both seeds; seed 1234 has no `exhausted` grievance before day 420, so the new code path is
+  never taken there and its 360-day trajectory matches the baseline's pre-day-420 path (0
+  grievances, 22 alive).
+- **Honest limits and open questions.** The measurement ran **360 days**, not the 600 of session
+  163: it covers the recorded bug window (days 307–316 carry 57 of 67 baseline grievances) and
+  seed 1234's pre-day-420 path; seed 7 after day 360 and seed 1234 after day 420 are not
+  re-measured in this session, so 600-day totals are not claimed identical. After the rest
+  passes, if the ground is still spent, one new take can open a fresh grievance whose first
+  regard closes it `exhausted` again — at most one per rest window per pair (≤ 1 per 6 days),
+  by design rather than a hidden suppression. No violence, politics, nation, war or schism
+  exists here: the rest of the S6 gate (two nations, one war with a declared cause, one
+  schism) remains open.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit` over the
+unit diff — no hit; no bound added, no truncation. **Sandbox audit:** the only hits in the diff
+are the word `ending` in comments/tests describing the end of a grievance (not an ending of the
+world); no state machine ends the world; the grievance assigns the player nothing; the idle
+measurement run `50406895293` with the gateway off produced 8 grievances and 8 resolutions and a
+growing chronicle with nobody acting. **Secrecy audit:** `scripts/secrecy-scan.sh` tree and
+`--history` **clean** before the documentation commit. **2D-isometric audit:** the diff touches
+no renderer, tile, sprite, camera or asset (simulation rules, tests, configuration doc); no
+runtime 3D. **Scale and art gates not exercised** (no pixel changed). **Purity:** green in CI.
+**Determinism and replay:** reload mismatches 0 / 0, digest mismatches 0 / 0.

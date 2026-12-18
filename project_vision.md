@@ -11992,3 +11992,79 @@ a declared cause, one schism) remains open.
 diff, the idle measurement run produced events with nobody acting; 2D-isometric audit:
 no renderer, tile, sprite or camera changed; scale and art gates not exercised. Evidence:
 `MEASURE.md` §"Session 163".
+
+## Decision D80 — a spent overlap rests before a grievance reopens between the same places (2026-12-18, session 164, issue #12)
+
+**The decision.** D79 measured and declared one defect in the claim mechanism: on seed 7,
+**57 of the 67 grievances were the same 179-tile lens reopened** — an `exhausted` resolution
+was followed by the next take opening a fresh grievance on the same spent ground, whose
+first regard (~60 min) closed it `exhausted` again. A grievance that ended `exhausted`
+records that its overlap was picked out; the ground needs time to grow back before a new
+occasion can be about it. Since session 164 a pair whose last grievance ended `exhausted`
+**rests** for `PRESS.REST_MINUTES` = `FLORA.REGROWTH_DAYS × WORLD.MINUTES_PER_DAY` =
+`8 640` (6 days, the flora's own regrowth time): `restingConflictBetween`
+(`packages/world/src/conflict.ts`) reads the pair's latest `exhausted` ending `resolved.at`
+from the conflict records already in state (pair unordered, list order independent; only
+`exhausted` rests — `quiet` and `yielded` leave the pair free) and `takePress`
+(`apps/server/src/sim.ts`) opens no new grievance between the same two places while it
+holds. A take during the rest still wrongs the bodies of the pressed place close enough to
+see it (`wrongedNear`, the same measured bond change as before) — the rest suppresses the
+reopened occasion, not the loss the body felt. **No new state field, no new record and no
+new word in the engine**: the rest is a pure read of the existing `Conflict.resolved`
+history, so the snapshot, the digest and the loader are unchanged and no migration is
+needed. `FLORA` moved above `PRESS` in `packages/world/src/params.ts` only so the
+parameter can be written as the flora's own regrowth time instead of duplicating `6`.
+
+**Why a rest and not a per-pair table.** The flora already models regrowth with
+`FLORA.REGROWTH_DAYS` (`PickMark` loss decays over that time constant); a rest tied to it
+means the ground is back near its standing share by the time a new occasion can open,
+without a second clock or a hidden cooldown table. A `quiet` or `yielded` ending is not a
+spent-ground fact and leaves the pair free to reopen on a real take. The trade-off: after
+the rest passes, if the overlap is still picked out, one new take can open a fresh
+grievance whose first regard closes it `exhausted` again — at most one per rest window per
+pair (≤ 1 per 6 days), not 57 in ten days; the first honest record stays, the noise does
+not.
+
+**Measured** (`measure-conflict.yml` run `50406895293` on `c7889f2`, **360 simulated days**
+— the window covering the days 307–316 bug — gateway off, 4-minute steps, both seeds
+success): seed 1234 — **0 grievances**, 22 alive, claims 2, 1 open claim, `grievanceZero`
+0, mismatches **0 / 0**, `sameAfterReload: true`, 192 CPU s (session 163's baseline had its
+first grievance only at day 420, so its path through day 360 is unchanged); seed 7 —
+**8 grievances** (1 `exhausted`, 7 `yielded`), `grievanceZero` 0, `quiet` 0, every one with
+a measured loss (lossA 3 288 686 / lossB 1 953 214 kcal), `maxInvolved` 18, `maxOpen` 1,
+0 open at the end, claims 21, mismatches **0 / 0**, `sameAfterReload: true`, 673 CPU s.
+The first grievance is identical to session 163's baseline (day 307, 179 tiles,
+`k-1648:1134:342658` took 1 550 kcal; resolved `exhausted` day 311 after 5 940 min,
+presses 381 / 203, loss 306 982 / 587 188 kcal, 18 involved). Against the same baseline's
+artifact through day 360 (**64 grievances**, 56 `exhausted`, 8 `yielded`, **57 on the same
+unordered pair** `k-1648:1134:342658` ↔ `k-1630:1152:441990` within days 307–316) the new
+run has **8 grievances**, the exhausted pair is never reopened, and the next occasion is
+day 334 on a different pair (191 tiles, 3 104 kcal).
+
+**Tests.** Five new: `packages/world/test/conflict.test.ts` (3 — a pair rests within
+`PRESS.REST_MINUTES` and is free at the boundary; only `exhausted` rests, `quiet` and
+`yielded` do not, and another pair is unaffected; the latest exhausted ending is read in
+any list order, both orientations; the parameter equals the flora's regrowth time and is
+longer than a regard) and `apps/server/test/conflict.test.ts` (2 — after an `exhausted`
+ending a take on the same shared tile really happens (pick mark rises) while no new
+grievance opens and no new conflict is recorded; once the rest has passed the same take
+opens a new conflict with its own id). **CI** `50406868028` on `c7889f2` green in all
+eight jobs (typecheck, secrecy, four shards, build, images).
+
+**Honest limits and open questions.** The measurement ran **360 days**, not the 600 of
+session 163: it covers the recorded bug window (days 307–316 carry 57 of the 67 baseline
+grievances) and seed 1234's pre-day-420 path; seed 7 after day 360 and seed 1234 after
+its day 420 first grievance are not re-measured in this session, so the 600-day totals
+are not claimed to be identical. The rest does not prevent a fresh `exhausted` record
+after each rest window if the ground is still spent (by design, one occasion per window,
+not a hidden suppression). No violence, politics, nation, war or schism exists here: the
+rest of the S6 gate (two nations, one war with a declared cause, one schism) remains
+open.
+
+*Verified.* CI `50406868028` on `c7889f2` green in all eight jobs; measurement
+`50406895293` both seeds success; cap audit: no hit in the unit diff; sandbox audit: the
+only diff hits are the word `ending` as the end of a grievance in comments and tests (not
+an ending of the world), no state machine ends the world, the idle measurement run
+produced 8 grievances and 8 resolutions with nobody acting; secrecy scan tree and
+`--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale
+and art gates not exercised. Evidence: `MEASURE.md` §"Session 164".
