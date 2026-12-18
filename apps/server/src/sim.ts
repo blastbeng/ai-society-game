@@ -12,7 +12,7 @@ import {
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
- PRESS, wronged,
+ restingConflictBetween, PRESS, wronged,
  ageYearsAt, energyFraction,
  type Camp, type Claim, type Conflict, type ConflictResolution, type PlaceName, type Settlement,
 } from '@ais/world';
@@ -1423,12 +1423,15 @@ function ensureClaims(rt: WorldRuntime): void {
  *
  * The occasion opens a grievance between the two places when there was none, or
  * feeds the one already open: the take is counted on the side that made it and
- * the calories are the loss of the side whose claim it was. The bodies of the
- * wronged place that stood close enough feel it themselves — a bond hurt by a
- * measured take and nothing else — and the chronicle hears of it once, on the
- * minute the grievance began. Nothing here moves or hurts anybody: what a place
- * does about it is the gathering errand its own people are given in
- * `stepConflict`, and whatever those bodies then do is the bodies' own.
+ * the calories are the loss of the side whose claim it was. A pair whose last
+ * grievance ended `exhausted` opens no new one until `PRESS.REST_MINUTES` has
+ * passed — the ground is still picked out and has to grow back — though the
+ * take still wrongs the bodies that saw it. The bodies of the wronged place that
+ * stood close enough feel it themselves — a bond hurt by a measured take and
+ * nothing else — and the chronicle hears of it once, on the minute the grievance
+ * began. Nothing here moves or hurts anybody: what a place does about it is the
+ * gathering errand its own people are given in `stepConflict`, and whatever
+ * those bodies then do is the bodies' own.
  */
 function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEvent[]): void {
   const campB = typeof event.data.campId === 'string' ? event.data.campId : null;
@@ -1446,6 +1449,13 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     const claimA = claimOfCamp(rt.sim.claims, campA);
     const claimB = claimOfCamp(rt.sim.claims, campB);
     if (!claimA || !claimB) return;
+    if (restingConflictBetween(rt.sim.conflicts, campA, campB, tick)) {
+      // The shared ground ended `exhausted` and its flora has not grown back
+      // yet: the take still wrongs those close enough to see it, but no new
+      // occasion opens on the same spent lens (session 164, D80).
+      wrongedNear(rt, campA, x, y, event.bodyId, tick);
+      return;
+    }
     const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
     conflict = newConflict(campA, campB, claimA, claimB, overlap, tick);
     rt.sim.conflicts.push(conflict);
@@ -1481,11 +1491,16 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   if (!conflict.involved.includes(event.bodyId)) conflict.involved.push(event.bodyId);
   // The wronged bodies that stood close enough to know it: the bond moves by
   // what the world measured, and by nothing a mind declared.
+  wrongedNear(rt, campA, x, y, event.bodyId, tick);
+}
+
+/** The bodies of the wronged place near enough to a take feel it on their own bond. */
+function wrongedNear(rt: WorldRuntime, campA: string, x: number, y: number, takerId: string, tick: number): void {
   for (const body of rt.sim.bodies) {
-    if (body.cause || body.campId !== campA || body.id === event.bodyId) continue;
+    if (body.cause || body.campId !== campA || body.id === takerId) continue;
     const dist = Math.hypot(body.x - x, body.y - y);
     if (dist >= PRESS.WITNESS_TILES) continue;
-    wronged(body, event.bodyId, 1 - dist / PRESS.WITNESS_TILES, tick);
+    wronged(body, takerId, 1 - dist / PRESS.WITNESS_TILES, tick);
   }
 }
 

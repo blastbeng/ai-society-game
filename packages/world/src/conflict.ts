@@ -98,6 +98,40 @@ export function openConflictBetween(conflicts: readonly Conflict[], campA: strin
   return null;
 }
 
+/**
+ * The exhausted grievance between two places whose ground is still resting, or
+ * null when the rest has passed.
+ *
+ * A grievance that ended `exhausted` records that the overlap was picked out.
+ * Until the flora has had `PRESS.REST_MINUTES` to grow back, a take on the same
+ * shared ground must not open another occasion between the same two places:
+ * without the rest, every next take opened a fresh grievance that died at its
+ * first regard on the same spent lens (57 of 67 grievances on seed 7, session
+ * 163). Only `exhausted` rests — `quiet` and `yielded` leave the pair free. The
+ * pair is unordered: either role matches. The most recent exhausted ending of
+ * the pair decides the rest.
+ */
+export function restingConflictBetween(
+  conflicts: readonly Conflict[],
+  campA: string,
+  campB: string,
+  tick: number,
+): Conflict | null {
+  let latest: Conflict | null = null;
+  let latestAt = -Infinity;
+  for (const conflict of conflicts) {
+    const resolved = conflict.resolved;
+    if (conflict.until === null || !resolved || resolved.kind !== 'exhausted') continue;
+    if (!((conflict.a === campA && conflict.b === campB) || (conflict.a === campB && conflict.b === campA))) continue;
+    if (resolved.at > latestAt) {
+      latest = conflict;
+      latestAt = resolved.at;
+    }
+  }
+  if (!latest || tick - latestAt >= PRESS.REST_MINUTES) return null;
+  return latest;
+}
+
 /** A grievance begun on the minute of the first take, with the overlap it was measured on. */
 export function newConflict(
   campA: string,

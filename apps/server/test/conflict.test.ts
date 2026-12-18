@@ -174,6 +174,67 @@ function openGrievance(seed = 1234): Opened {
   return { rt, campA, campB, taker, witness, p, grievance: grievance!, events };
 }
 
+/**
+ * Pick every tile of the overlap out through the body layer's own take, then
+ * let the world regard it and end the grievance `exhausted`. Returns the
+ * resolution event.
+ */
+function exhaustGrievance(opened: Opened): SimEvent {
+  const { rt } = opened;
+  const conflict = rt.sim.conflicts[0]!;
+  const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
+  const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
+  const x0 = Math.max(claimA.x - claimA.radius, claimB.x - claimB.radius);
+  const x1 = Math.min(claimA.x + claimA.radius, claimB.x + claimB.radius);
+  const y0 = Math.max(claimA.y - claimA.radius, claimB.y - claimB.radius);
+  const y1 = Math.min(claimA.y + claimA.radius, claimB.y + claimB.radius);
+  const now = rt.sim.lastBodyTick;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
+      const sense = rt.bodyWorld.local(x, y);
+      if (!sense.walkable || sense.water) continue;
+      // Pick the tile out through the body layer's own take, so the mark is
+      // written into the very list and index the world measures.
+      for (let n = 0; n < 16 && rt.bodyWorld.pickedHere(x, y) < 0.9; n++) {
+        rt.bodyWorld.takeFrom(x, y, now, null);
+      }
+    }
+  }
+  conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+  const events = stepFrom(rt, now, 16);
+  const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
+  expect(resolved, 'the spent overlap must end the grievance exhausted').toBeDefined();
+  return resolved!;
+}
+
+/** Put the taker back to gathering at the contested tile and step the world. */
+function takeAgain(opened: Opened, minutes: number, stopOnGrievance = false): SimEvent[] {
+  const { rt, campB, taker, p } = opened;
+  const tick = rt.sim.lastBodyTick;
+  rehome([taker], campB);
+  taker.x = p.x;
+  taker.y = p.y;
+  taker.goalX = p.x;
+  taker.goalY = p.y;
+  taker.action = 'forage';
+  taker.engaged = true;
+  taker.actionUntil = tick + BODY.FORAGE_MINUTES;
+  taker.lastDecision = tick;
+  taker.lastMoved = tick;
+  taker.intent = null;
+  taker.shareOf = null;
+  taker.handFor = null;
+  const events: SimEvent[] = [];
+  for (let minute = 0; minute < minutes; minute += 4) {
+    rt.row.tick = tick + minute;
+    const step = stepRuntime(rt);
+    events.push(...step);
+    if (stopOnGrievance && step.some((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'grievance')) break;
+  }
+  return events;
+}
+
 describe('a take on another place\'s ground opens a grievance with its cause on the record', () => {
   it('says who took, from which place, how much, on which shared ground', () => {
     const { rt, campA, campB, taker, grievance } = openGrievance();
@@ -334,37 +395,11 @@ describe('a take outside the taker\'s own place opens nothing between places', (
 
 describe('a grievance ends by the ground, by time or by a place leaving — never by a script', () => {
   it('ends exhausted when the shared ground has been picked out', () => {
-    const { rt } = openGrievance();
+    const opened = openGrievance();
+    const { rt } = opened;
     const conflict = rt.sim.conflicts[0]!;
-    const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
-    const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
-    // Strip every tile of the overlap the world measures — every integer tile
-    // in both claims, the same resolution `overlapOf` reads — writing the marks
-    // where the state keeps them (`sim.foraged`).
-    const x0 = Math.max(claimA.x - claimA.radius, claimB.x - claimB.radius);
-    const x1 = Math.min(claimA.x + claimA.radius, claimB.x + claimB.radius);
-    const y0 = Math.max(claimA.y - claimA.radius, claimB.y - claimB.radius);
-    const y1 = Math.min(claimA.y + claimA.radius, claimB.y + claimB.radius);
-    const now = rt.sim.lastBodyTick;
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        if (!claimCovers(claimA, x, y) || !claimCovers(claimB, x, y)) continue;
-        const sense = rt.bodyWorld.local(x, y);
-        if (!sense.walkable || sense.water) continue;
-        // Pick the tile out through the body layer's own take, so the mark is
-        // written into the very list and index the world measures. Pushing a
-        // mark straight into the state list would not be seen: the body layer
-        // hands the same list in by reference and only re-indexes a new one.
-        for (let n = 0; n < 16 && rt.bodyWorld.pickedHere(x, y) < 0.9; n++) {
-          rt.bodyWorld.takeFrom(x, y, now, null);
-        }
-      }
-    }
-    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
-    const events = stepFrom(rt, now, 16);
-    const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
-    expect(resolved).toBeDefined();
-    const d = resolved!.data as Record<string, unknown>;
+    const resolved = exhaustGrievance(opened);
+    const d = resolved.data as Record<string, unknown>;
     expect(d.how).toBe('exhausted');
     expect(d.lossA).toBe(Math.round(conflict.lossA));
     expect(d.pressesB).toBe(conflict.pressesB);
@@ -407,5 +442,39 @@ describe('a grievance ends by the ground, by time or by a place leaving — neve
     // The closed place gave up its claim with the place.
     expect(claimOfCamp(rt.sim.claims, campB.id)).toBeNull();
     expect(claimOfCamp(rt.sim.claims, campA.id)).not.toBeNull();
+  });
+});
+
+describe('a spent overlap rests before a new grievance can open between the same places', () => {
+  it('opens no new grievance on a take while the ground has not grown back', () => {
+    const opened = openGrievance();
+    const { rt, p } = opened;
+    exhaustGrievance(opened);
+    const conflict = rt.sim.conflicts[0]!;
+    const pickedBefore = rt.bodyWorld.pickedHere(p.x, p.y);
+    const events = takeAgain(opened, 40);
+    // The take really happened on the shared tile — the body took another
+    // share of what stood there — while no new occasion opened over the rest.
+    expect(rt.bodyWorld.pickedHere(p.x, p.y)).toBeGreaterThan(pickedBefore);
+    expect(events.filter((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'grievance')).toEqual([]);
+    expect(rt.sim.conflicts).toHaveLength(1);
+    expect(conflict.resolved?.kind).toBe('exhausted');
+  });
+
+  it('opens a new grievance again once the rest has passed', () => {
+    const opened = openGrievance();
+    const { rt } = opened;
+    exhaustGrievance(opened);
+    const conflict = rt.sim.conflicts[0]!;
+    const tick = rt.sim.lastBodyTick;
+    // The rest is measured from the exhausted ending: move it back past
+    // PRESS.REST_MINUTES, the ground has had its time to grow back.
+    conflict.resolved!.at = tick - PRESS.REST_MINUTES - 1;
+    const events = takeAgain(opened, WAIT_MINUTES, true);
+    const grievance = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'grievance');
+    expect(grievance, 'a take after the rest must open a new grievance').toBeDefined();
+    expect(rt.sim.conflicts).toHaveLength(2);
+    expect(rt.sim.conflicts[1]!.until).toBeNull();
+    expect(rt.sim.conflicts[1]!.id).not.toBe(conflict.id);
   });
 });

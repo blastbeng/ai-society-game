@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, CLAIM, PRESS, bondOf, claimAt, claimAtPoint, claimCovers, claimId, claimOfCamp,
+  BODY, BodyWorld, CLAIM, FLORA, PRESS, WORLD, bondOf, claimAt, claimAtPoint, claimCovers, claimId, claimOfCamp,
   closeClaim, findSpawn, newConflict, normalizeClaim, normalizeConflict, openClaims, openConflictBetween,
-  overlapOf, wronged,
+  overlapOf, restingConflictBetween, wronged,
 } from '../src/index';
 import type { Conflict, ConflictOverlap } from '../src/index';
 
@@ -263,6 +263,49 @@ describe('a grievance is an occasion with a measured cause', () => {
     expect(openConflictBetween(list, 'a', 'c')).toBeNull();
     c.until = 500;
     expect(openConflictBetween(list, 'a', 'b')).toBeNull();
+  });
+
+  it('rests a pair after an exhausted ending until the ground has grown back', () => {
+    const { a, b, overlap } = overlapping();
+    const c = newConflict('a', 'b', a, b, overlap, 100);
+    // An open grievance is not resting; it is a live occasion.
+    expect(restingConflictBetween([c], 'a', 'b', 100)).toBeNull();
+    c.until = 900;
+    c.resolved = { kind: 'exhausted', at: 900, by: null };
+    expect(restingConflictBetween([c], 'a', 'b', 900)).toBe(c);
+    expect(restingConflictBetween([c], 'b', 'a', 900 + PRESS.REST_MINUTES - 1)).toBe(c);
+    expect(restingConflictBetween([c], 'a', 'b', 900 + PRESS.REST_MINUTES)).toBeNull();
+    // Another pair is not held back by this pair's rest.
+    expect(restingConflictBetween([c], 'a', 'c', 900)).toBeNull();
+    // Only an exhausted ending rests: a quiet or yielded ending leaves the pair free.
+    const quiet = newConflict('a', 'b', a, b, overlap, 100);
+    quiet.until = 900;
+    quiet.resolved = { kind: 'quiet', at: 900, by: null };
+    expect(restingConflictBetween([quiet], 'a', 'b', 900)).toBeNull();
+    const yielded = newConflict('a', 'b', a, b, overlap, 100);
+    yielded.until = 900;
+    yielded.resolved = { kind: 'yielded', at: 900, by: 'a' };
+    expect(restingConflictBetween([yielded], 'a', 'b', 900)).toBeNull();
+  });
+
+  it('reads the rest from the latest exhausted ending of the pair, in any list order', () => {
+    const { a, b, overlap } = overlapping();
+    const old = newConflict('a', 'b', a, b, overlap, 100);
+    old.until = 900;
+    old.resolved = { kind: 'exhausted', at: 900, by: null };
+    const recent = newConflict('a', 'b', a, b, overlap, 2000);
+    recent.until = 3000;
+    recent.resolved = { kind: 'exhausted', at: 3000, by: null };
+    // The older ending is past its rest, the newer one is not.
+    const list = [recent, old];
+    expect(restingConflictBetween(list, 'a', 'b', 3000 + PRESS.REST_MINUTES - 1)).toBe(recent);
+    expect(restingConflictBetween(list, 'b', 'a', 3000 + PRESS.REST_MINUTES - 1)).toBe(recent);
+    expect(restingConflictBetween(list, 'a', 'b', 3000 + PRESS.REST_MINUTES)).toBeNull();
+  });
+
+  it('rests for the flora\'s own regrowth time, longer than a regard', () => {
+    expect(PRESS.REST_MINUTES).toBe(FLORA.REGROWTH_DAYS * WORLD.MINUTES_PER_DAY);
+    expect(PRESS.REST_MINUTES).toBeGreaterThan(PRESS.REGARD_MINUTES);
   });
 
   it('round-trips through a snapshot, with its ending, and drops a bad record', () => {

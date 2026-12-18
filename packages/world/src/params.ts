@@ -2480,6 +2480,58 @@ export const CLAIM = {
 } as const;
 
 /**
+ * What grows on the ground, and what taking it costs the ground (S0/S4).
+ *
+ * The biosphere is a **flow, not a pool**: `groundFood` says how much a tile can
+ * hold, and every gathering act takes a share of what is standing there, which
+ * then grows back. Without this a meadow is a bottomless bowl — measured
+ * 2026-11-16 on the shipped band: eighteen people spent ten days at 0.975 of
+ * their glycogen capacity and at the ceiling of their fat reserve, walking 131
+ * tiles a day between them, and never had a reason to move. Scarcity is not
+ * authored here; it is what taking something away means.
+ */
+export const FLORA = {
+  /**
+   * The share of what stands on a tile that one gathering act takes. A person
+   * strips a patch rather than mowing it: two or three passes leave it bare and
+   * the next meal is a walk away.
+   */
+  TAKE_SHARE: 0.35,
+  /**
+   * Days for picked ground to grow back to what its biome can hold. It is the
+   * time constant of the flora the biome already models, and it is what makes a
+   * band roam instead of standing still: the range a band needs is its daily
+   * appetite times this number of days.
+   *
+   * Tuned on the measured world, not by taste (`npx tsx
+   * scripts/measure-ground.ts --days 10 --seeds 1234,7 --regrow N`, the same
+   * harness that reads `--take 0` as the world before this unit). Every row is
+   * the same world with one number moved; walking is the range across the seeds
+   * tried, `forages` and `roam` are seed 1234, and the deaths are seeds
+   * 1234 / 13 / 7 over thirty simulated days:
+   *
+   *   regrow  tiles/body/day   forages   roam   dead after 30 days (3 seeds)
+   *   0       131–144          5 791    9.6    0 / 0 / 0
+   *   3       180–193          5 152    10.3   —
+   *   6       200–214          4 970    10.4   0 / 0 / 0
+   *   12      166–253          4 844    10.9   4 / 1 / 0  (hypothermia)
+   *   20      177–286          4 703    13.2   7 / 1 / 0  (hypothermia)
+   *
+   * The curve is monotone in one direction and saturates: a longer regrowth
+   * buys more walking, more ground stripped and fewer meals per walk, and past
+   * about a fortnight it starts to cost lives — not of hunger but of exposure,
+   * because a band that must walk twice as far meets the cold fronts away from
+   * its windbreak. This world has no shelter, no clothing and no fire yet (S1–S2),
+   * so the shipped value is the one that keeps the first month survivable on
+   * every seed tried while the ground still visibly thins (mean loss under the
+   * band 0.53 of what the biome can hold). When a body can pay for its exposure,
+   * raising this number is the knob that makes the world scarce — one number, no
+   * new mechanism.
+   */
+  REGROWTH_DAYS: 6,
+} as const;
+
+/**
  * The grievance and the press: how a take on ground two places both claim
  * becomes a relation between two places (S6, issue #12).
  *
@@ -2495,8 +2547,11 @@ export const CLAIM = {
  * (`yielded`). While it lasts, a place sends its own people back to work the
  * overlap (`sendPresser`): never to fight — no body is moved or hurt by this
  * mechanism, only given the gathering errand its own camp would give for food,
- * and what follows is whatever the bodies do themselves. The numbers are cadence
- * and geometry; the world names none of it.
+ * and what follows is whatever the bodies do themselves. An overlap that ended
+ * `exhausted` rests for as long as its flora takes to grow back (`REST_MINUTES`):
+ * a take on it still wrongs a witness, but no new grievance opens between the
+ * same two places until the rest has passed (session 164). The numbers are
+ * cadence and geometry; the world names none of it.
  */
 export const PRESS = {
   /** How often a place looks at the overlap it is in a grievance over. */
@@ -2509,6 +2564,15 @@ export const PRESS = {
   QUIET_MINUTES: 7 * WORLD.MINUTES_PER_DAY,
   /** Share of the overlap picked out at which the grievance ends exhausted. */
   SPENT_PICKED: CAMP.SPENT_PICKED,
+  /**
+   * How long after a grievance ends `exhausted` no new one opens between the
+   * same two places. It is the flora's own regrowth time (`FLORA.REGROWTH_DAYS`):
+   * the ground that was picked out has grown back by the time the rest passes,
+   * so a take cannot reopen a fresh grievance on the same spent lens just to
+   * close it `exhausted` at the first regard (57 of 67 grievances on seed 7,
+   * session 163). Only `exhausted` rests; `quiet` and `yielded` do not.
+   */
+  REST_MINUTES: FLORA.REGROWTH_DAYS * WORLD.MINUTES_PER_DAY,
   /**
    * The least glycogen fraction a body must have before it is sent to work the
    * overlap: a body that is failing eats where it stands.
@@ -2594,58 +2658,6 @@ export const NAMING = {
    * one vocabulary.
    */
   BAND_TILES: 60,
-} as const;
-
-/**
- * What grows on the ground, and what taking it costs the ground (S0/S4).
- *
- * The biosphere is a **flow, not a pool**: `groundFood` says how much a tile can
- * hold, and every gathering act takes a share of what is standing there, which
- * then grows back. Without this a meadow is a bottomless bowl — measured
- * 2026-11-16 on the shipped band: eighteen people spent ten days at 0.975 of
- * their glycogen capacity and at the ceiling of their fat reserve, walking 131
- * tiles a day between them, and never had a reason to move. Scarcity is not
- * authored here; it is what taking something away means.
- */
-export const FLORA = {
-  /**
-   * The share of what stands on a tile that one gathering act takes. A person
-   * strips a patch rather than mowing it: two or three passes leave it bare and
-   * the next meal is a walk away.
-   */
-  TAKE_SHARE: 0.35,
-  /**
-   * Days for picked ground to grow back to what its biome can hold. It is the
-   * time constant of the flora the biome already models, and it is what makes a
-   * band roam instead of standing still: the range a band needs is its daily
-   * appetite times this number of days.
-   *
-   * Tuned on the measured world, not by taste (`npx tsx
-   * scripts/measure-ground.ts --days 10 --seeds 1234,7 --regrow N`, the same
-   * harness that reads `--take 0` as the world before this unit). Every row is
-   * the same world with one number moved; walking is the range across the seeds
-   * tried, `forages` and `roam` are seed 1234, and the deaths are seeds
-   * 1234 / 13 / 7 over thirty simulated days:
-   *
-   *   regrow  tiles/body/day   forages   roam   dead after 30 days (3 seeds)
-   *   0       131–144          5 791    9.6    0 / 0 / 0
-   *   3       180–193          5 152    10.3   —
-   *   6       200–214          4 970    10.4   0 / 0 / 0
-   *   12      166–253          4 844    10.9   4 / 1 / 0  (hypothermia)
-   *   20      177–286          4 703    13.2   7 / 1 / 0  (hypothermia)
-   *
-   * The curve is monotone in one direction and saturates: a longer regrowth
-   * buys more walking, more ground stripped and fewer meals per walk, and past
-   * about a fortnight it starts to cost lives — not of hunger but of exposure,
-   * because a band that must walk twice as far meets the cold fronts away from
-   * its windbreak. This world has no shelter, no clothing and no fire yet (S1–S2),
-   * so the shipped value is the one that keeps the first month survivable on
-   * every seed tried while the ground still visibly thins (mean loss under the
-   * band 0.53 of what the biome can hold). When a body can pay for its exposure,
-   * raising this number is the knob that makes the world scarce — one number, no
-   * new mechanism.
-   */
-  REGROWTH_DAYS: 6,
 } as const;
 
 /**
