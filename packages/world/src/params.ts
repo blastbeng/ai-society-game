@@ -2562,6 +2562,16 @@ export const PRESS = {
   ERRAND_MINUTES: 180,
   /** How long an overlap may go without a take before the grievance ends quietly. */
   QUIET_MINUTES: 7 * WORLD.MINUTES_PER_DAY,
+  /**
+   * How long a record of wrongs between two peoples may go without a take
+   * either way before it closes quiet (session 166).
+   *
+   * It is a year, while a place-level grievance falls quiet in a week
+   * (`QUIET_MINUTES`): a record between two peoples outlives the single
+   * overlap that opened it, so it has to survive the seasons between one
+   * grievance and the next.
+   */
+  PEOPLE_QUIET_MINUTES: WORLD.DAYS_PER_YEAR * WORLD.MINUTES_PER_DAY,
   /** Share of the overlap picked out at which the grievance ends exhausted. */
   SPENT_PICKED: CAMP.SPENT_PICKED,
   /**

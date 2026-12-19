@@ -14,6 +14,8 @@ import {
  foundedPeople, joinPeople, normalizePeople, peopleOf, peopleOfCamp, splitPeople, type People,
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
  restingConflictBetween, PRESS, wronged,
+ newPeopleConflict, notePeoplePress, normalizePeopleConflict, openPeopleConflictBetween, resolvePeopleConflict,
+ type PeopleConflict,
  ageYearsAt, energyFraction,
  type Camp, type Claim, type Conflict, type ConflictResolution, type PlaceName, type Settlement,
 } from '@ais/world';
@@ -126,6 +128,18 @@ export interface SimState {
    * losses and how it ended, so the chronicle and a reload tell the same story.
    */
   conflicts: Conflict[];
+  /**
+   * The measured wrongs between two distinct peoples (S6, issue #27).
+   *
+   * A place-level grievance is tied to one overlap and ends with it; the wrongs
+   * between the peoples that hold the two places outlive any one of them. One
+   * open record per unordered pair of peoples, opened by the first take between
+   * them, widened by every later grievance between them, and closed by a year
+   * without a take (`PRESS.PEOPLE_QUIET_MINUTES`) or when one of the two
+   * peoples is no more. No nation, no war, no treaty: the chronicle and a
+   * reload tell the same measured story, and the digest covers it.
+   */
+  peopleConflicts: PeopleConflict[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -351,6 +365,8 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     // At t=0 there is one place, so there is no ground two places answer for
     // and nothing to resent: the first grievance is an occasion to be lived.
     conflicts: [],
+    // One people at t=0: nobody has taken from another people's ground yet.
+    peopleConflicts: [],
     lastBodyTick: tick,
     bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
@@ -508,6 +524,12 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
           : [],
         conflicts: Array.isArray(parsed.conflicts)
           ? (parsed.conflicts.map((c) => normalizeConflict(c)).filter((c): c is Conflict => c != null))
+          : [],
+        // A snapshot written before two peoples kept a record of wrongs holds
+        // none: the past is not invented, and the next take between two
+        // peoples opens the first one.
+        peopleConflicts: Array.isArray(parsed.peopleConflicts)
+          ? (parsed.peopleConflicts.map((p) => normalizePeopleConflict(p)).filter((p): p is PeopleConflict => p != null))
           : [],
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
@@ -1326,6 +1348,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // after the band has lived it: an overlap spent or gone quiet ends here, and
   // a place that resents sends its own people to work the ground (S6, #12).
   stepConflict(rt, out);
+  // The wrongs between two peoples, read after the places have had their say:
+  // a record opened by a take closes when a year passes without one or when
+  // one of the two peoples is no more (S6, #27).
+  stepPeopleConflicts(rt, out);
   // The requests the hand wrote: one that a heap has answered, and one nobody
   // took in time. Closed here, after the band has lived the tick, so the answer
   // to a hand is said once and by one reader.
@@ -1583,6 +1609,140 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   // The wronged bodies that stood close enough to know it: the bond moves by
   // what the world measured, and by nothing a mind declared.
   wrongedNear(rt, campA, x, y, event.bodyId, tick);
+  // When the two places are held by two different peoples, the take is also
+  // counted on the record between those peoples, which outlives any one
+  // overlap (S6, issue #27).
+  notePeopleWrong(rt, conflict, campA, campB, x, y, kcal, event.bodyId, tick, out);
+}
+
+/**
+ * Count a take on the record of wrongs between the two peoples it was between.
+ *
+ * The record is opened by the first take between two distinct peoples and one
+ * record stays open per unordered pair: a later take — whether in the same
+ * grievance or in a new place-level grievance after the first one closed —
+ * feeds the same record. The chronicle hears of the opening once and of each
+ * new grievance that joins it; a take inside a grievance already counted only
+ * moves the numbers.
+ */
+function notePeopleWrong(
+  rt: WorldRuntime,
+  conflict: Conflict,
+  wrongedCamp: string,
+  takerCamp: string,
+  x: number,
+  y: number,
+  kcal: number,
+  bodyId: string,
+  tick: number,
+  out: SimEvent[],
+): void {
+  // The side that took is the place the taker calls home: `conflict.b` is the
+  // place the grievance was first opened against. A later take may come the
+  // other way round, so the orientation is read off the take, not the record.
+  let takerPeople: string | null;
+  let wrongedPeople: string | null;
+  if (takerCamp === conflict.b) {
+    takerPeople = conflict.peopleB;
+    wrongedPeople = conflict.peopleA;
+  } else if (takerCamp === conflict.a) {
+    takerPeople = conflict.peopleA;
+    wrongedPeople = conflict.peopleB;
+  } else {
+    return;
+  }
+  if (!takerPeople || !wrongedPeople || takerPeople === wrongedPeople) return;
+  const taker = peopleOf(rt.sim.peoples, takerPeople);
+  const wrongedP = peopleOf(rt.sim.peoples, wrongedPeople);
+  if (!taker || taker.until !== null || !wrongedP || wrongedP.until !== null) return;
+  let record = openPeopleConflictBetween(rt.sim.peopleConflicts, takerPeople, wrongedPeople);
+  let opened = false;
+  if (!record) {
+    record = newPeopleConflict(takerPeople, wrongedPeople, conflict.id, wrongedCamp, takerCamp, tick);
+    rt.sim.peopleConflicts.push(record);
+    opened = true;
+  }
+  const added = notePeoplePress(record, takerPeople, wrongedPeople, kcal, conflict.id, wrongedCamp, takerCamp, bodyId, tick);
+  if (!opened && !added) return;
+  out.push({
+    kind: 'people-conflict',
+    severity: opened ? 0.55 : 0.45,
+    data: {
+      phase: opened ? 'open' : 'spread',
+      peopleConflict: record.id,
+      peopleA: record.a,
+      peopleB: record.b,
+      takerPeople,
+      wrongedPeople,
+      conflict: conflict.id,
+      campA: wrongedCamp,
+      campB: takerCamp,
+      x,
+      y,
+      by: bodyId,
+      kcal: Math.round(kcal),
+      grievances: record.grievances.length,
+      camps: record.camps.length,
+      pressesA: record.pressesA,
+      pressesB: record.pressesB,
+      lossA: Math.round(record.lossA),
+      lossB: Math.round(record.lossB),
+      since: record.since,
+      clock: worldTime(tick),
+    },
+  });
+}
+
+/**
+ * Close the records of wrongs between two peoples (S6, issue #27).
+ *
+ * Read once per tick after the places have had their say. A record closes
+ * `ended` when one of the two peoples is no more — the other stands alone —
+ * and `quiet` when a year has passed without a take either way
+ * (`PRESS.PEOPLE_QUIET_MINUTES`). A closed record is kept: the wrongs are
+ * history and the chronicle and a reload tell the same story.
+ */
+function stepPeopleConflicts(rt: WorldRuntime, out: SimEvent[]): void {
+  const tick = rt.sim.lastBodyTick;
+  for (const record of rt.sim.peopleConflicts) {
+    if (record.until !== null) continue;
+    const a = peopleOf(rt.sim.peoples, record.a);
+    const b = peopleOf(rt.sim.peoples, record.b);
+    const goneA = !a || a.until !== null;
+    const goneB = !b || b.until !== null;
+    let how: 'quiet' | 'ended' | null = null;
+    let stays: string | null = null;
+    if (goneA || goneB) {
+      stays = goneA && goneB ? null : goneA ? record.b : record.a;
+      how = 'ended';
+    } else if (tick - record.lastWrongAt >= PRESS.PEOPLE_QUIET_MINUTES) {
+      how = 'quiet';
+    }
+    if (!how) continue;
+    if (!resolvePeopleConflict(record, how, tick, stays)) continue;
+    out.push({
+      kind: 'people-conflict',
+      severity: how === 'ended' ? 0.35 : 0.25,
+      data: {
+        phase: 'closed',
+        peopleConflict: record.id,
+        peopleA: record.a,
+        peopleB: record.b,
+        how,
+        stays,
+        grievances: record.grievances.length,
+        camps: record.camps.length,
+        pressesA: record.pressesA,
+        pressesB: record.pressesB,
+        lossA: Math.round(record.lossA),
+        lossB: Math.round(record.lossB),
+        involved: record.involved.length,
+        since: record.since,
+        duration: Math.round(tick - record.since),
+        clock: worldTime(tick),
+      },
+    });
+  }
 }
 
 /** The bodies of the wronged place near enough to a take feel it on their own bond. */

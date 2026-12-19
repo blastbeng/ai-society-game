@@ -119,6 +119,11 @@ const T = {
     peopleSplit: 'A part of the band parted and took another ground',
     peopleEnded: 'A group that stood apart is no more',
     conflictPeoples: 'two groups stood on the two sides',
+    peopleConflict: 'Wrongs between two groups',
+    peopleConflictOpen: 'A record of wrongs opened between two groups',
+    peopleConflictSpread: 'Another grievance joined the wrongs between two groups',
+    peopleConflictQuiet: 'The wrongs between two groups fell quiet',
+    peopleConflictEnded: 'The wrongs between two groups closed with one group gone',
     placeWhyBorn: 'born here',
     placeWhyWhole: 'the whole place moved',
     placeWhyHunger: 'the hungry set out',
@@ -267,6 +272,11 @@ const T = {
     peopleSplit: 'Una parte della banda si è separata e ha preso un’altra terra',
     peopleEnded: 'Un gruppo separato non c’è più',
     conflictPeoples: 'due gruppi stavano dai due lati',
+    peopleConflict: 'Torti tra due gruppi',
+    peopleConflictOpen: 'Un registro di torti si è aperto tra due gruppi',
+    peopleConflictSpread: 'Un’altra contesa si è aggiunta ai torti tra due gruppi',
+    peopleConflictQuiet: 'I torti tra due gruppi si sono spenti nel silenzio',
+    peopleConflictEnded: 'I torti tra due gruppi si sono chiusi con un gruppo in meno',
     placeWhyBorn: 'nato qui',
     placeWhyWhole: 'si è mossa l’intera terra',
     placeWhyHunger: 'sono partiti gli affamati',
@@ -1051,6 +1061,41 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         : null;
       const stays = d.how === 'yielded' ? t.conflictStays : null;
       return story(how, [[loss, presses, days].filter(Boolean).join(' · '), stays, twoPeoples, tiles, sides]);
+    }
+    case 'people-conflict': {
+      // Wrongs between two peoples that outlive any one overlap between places
+      // (S6, #27). Nothing here is called a nation, a war or a treaty: the
+      // record holds the takes, calories, places and occasions the world
+      // measured, and says when it opened, widened or closed.
+      const kcal = typeof d.kcal === 'number' ? `${num(d.kcal, 0)} kcal` : null;
+      const grievances = typeof d.grievances === 'number'
+        ? `${d.grievances} ${lang === 'it'
+          ? (d.grievances === 1 ? 'contesa' : 'contese')
+          : (d.grievances === 1 ? 'grievance' : 'grievances')}`
+        : null;
+      const places = typeof d.camps === 'number'
+        ? `${d.camps} ${lang === 'it'
+          ? (d.camps === 1 ? 'luogo' : 'luoghi')
+          : (d.camps === 1 ? 'place' : 'places')}`
+        : null;
+      if (d.phase === 'open' || d.phase === 'spread') {
+        const taker = typeof d.by === 'string' ? person(d.by) : null;
+        const title = d.phase === 'open' ? t.peopleConflictOpen : t.peopleConflictSpread;
+        return story(title, [[taker, kcal].filter(Boolean).join(' · '), grievances, places]);
+      }
+      const how = d.how === 'ended' ? t.peopleConflictEnded : t.peopleConflictQuiet;
+      const losses = typeof d.lossA === 'number' && typeof d.lossB === 'number'
+        ? `${num(d.lossA + d.lossB, 0)} kcal`
+        : null;
+      const takes = typeof d.pressesA === 'number' && typeof d.pressesB === 'number'
+        ? `${d.pressesA + d.pressesB} ${lang === 'it'
+          ? (d.pressesA + d.pressesB === 1 ? 'presa' : 'prese')
+          : (d.pressesA + d.pressesB === 1 ? 'take' : 'takes')}`
+        : null;
+      const days = typeof d.duration === 'number' && d.duration > 0
+        ? `${Math.max(1, Math.round(d.duration / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
+        : null;
+      return story(how, [[losses, takes, days].filter(Boolean).join(' · '), grievances, places]);
     }
     default:
       // A kind this file has never seen: the headline is the kind, read as words,

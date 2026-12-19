@@ -44,6 +44,8 @@ const KINDS = [
   'share',
   // A group of living bodies that parted and took another ground (S6).
   'people',
+  // The measured wrongs between two peoples, wider than any one overlap (S6, #27).
+  'people-conflict',
 ];
 
 describe('a record is never shown as a record', () => {
@@ -358,6 +360,75 @@ describe('a record is never shown as a record', () => {
     expect(rendered('en', event('conflict', {
       phase: 'grievance', by: 'b-1', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, tiles: 6, kcal: 120,
     }), names)).not.toContain('two groups');
+  });
+
+  it('tells a record of wrongs between two peoples opening, widening and closing', () => {
+    // The first take between two distinct peoples: who took, how much, and how
+    // many grievances and places the record holds so far. Never a nation, a
+    // war or a treaty — only what the world measured.
+    const open = event('people-conflict', {
+      phase: 'open', by: 'b-1', takerPeople: 'p9:b-1', wrongedPeople: 'p0:band',
+      peopleA: 'p0:band', peopleB: 'p9:b-1', peopleConflict: 'pc:p0:band>p9:b-1:100',
+      conflict: 'cf:1', campA: 'c1', campB: 'c2', x: 10, y: 20, kcal: 220,
+      grievances: 1, camps: 2, pressesA: 0, pressesB: 1, lossA: 220, lossB: 0,
+    });
+    const en = rendered('en', open, names);
+    expect(en).toContain('A record of wrongs opened between two groups');
+    expect(en).toContain('Aru · 220 kcal');
+    expect(en).toContain('1 grievance');
+    expect(en).toContain('2 places');
+    expect(en).not.toMatch(/b-[1-3]/);
+    const it_ = rendered('it', open, names);
+    expect(it_).toContain('Un registro di torti si è aperto tra due gruppi');
+    expect(it_).toContain('Aru · 220 kcal');
+    expect(it_).toContain('1 contesa');
+    expect(it_).toContain('2 luoghi');
+
+    // Another grievance between the same two peoples joins the same record.
+    const spread = event('people-conflict', {
+      phase: 'spread', by: 'b-2', takerPeople: 'p9:b-1', wrongedPeople: 'p0:band',
+      peopleA: 'p0:band', peopleB: 'p9:b-1', peopleConflict: 'pc:p0:band>p9:b-1:100',
+      conflict: 'cf:2', campA: 'c3', campB: 'c2', x: 30, y: 40, kcal: 90,
+      grievances: 2, camps: 3, pressesA: 1, pressesB: 2, lossA: 310, lossB: 60,
+    });
+    const spreadEn = rendered('en', spread, names);
+    expect(spreadEn).toContain('Another grievance joined the wrongs between two groups');
+    expect(spreadEn).toContain('Nemi · 90 kcal');
+    expect(spreadEn).toContain('2 grievances');
+    expect(spreadEn).toContain('3 places');
+    expect(rendered('it', spread, names)).toContain('Un’altra contesa si è aggiunta ai torti tra due gruppi');
+
+    // A closed record says how it closed and what it cost in all: the two
+    // sides' calories are told as one measured sum, never as praise or blame.
+    const quiet = event('people-conflict', {
+      phase: 'closed', how: 'quiet', peopleA: 'p0:band', peopleB: 'p9:b-1',
+      peopleConflict: 'pc:p0:band>p9:b-1:100', grievances: 2, camps: 3,
+      pressesA: 1, pressesB: 2, lossA: 310, lossB: 60, involved: 2,
+      since: 100, duration: 1440 * 400,
+    });
+    const quietEn = rendered('en', quiet);
+    expect(quietEn).toContain('The wrongs between two groups fell quiet');
+    expect(quietEn).toContain('370 kcal · 3 takes · 400 days');
+    expect(quietEn).toContain('2 grievances');
+    expect(rendered('it', quiet)).toContain('I torti tra due gruppi si sono spenti nel silenzio');
+    expect(rendered('it', quiet)).toContain('370 kcal · 3 prese · 400 giorni');
+
+    const ended = event('people-conflict', {
+      phase: 'closed', how: 'ended', stays: 'p0:band', peopleA: 'p0:band', peopleB: 'p9:b-1',
+      peopleConflict: 'pc:p0:band>p9:b-1:100', grievances: 1, camps: 2,
+      pressesA: 0, pressesB: 1, lossA: 220, lossB: 0, involved: 1,
+      since: 100, duration: 1440 * 12,
+    });
+    const endedEn = rendered('en', ended);
+    expect(endedEn).toContain('The wrongs between two groups closed with one group gone');
+    expect(endedEn).toContain('220 kcal · 1 take · 12 days');
+    expect(rendered('it', ended)).toContain('I torti tra due gruppi si sono chiusi con un gruppo in meno');
+    expect(rendered('it', ended)).toContain('220 kcal · 1 presa · 12 giorni');
+    // A reader never sees the engine's raw form or an undefined field.
+    for (const text of [en, it_, spreadEn, quietEn, endedEn]) {
+      expect(text).not.toContain('undefined');
+      expect(text).not.toContain('{');
+    }
   });
 
   it('does not shorten what it has no reason to shorten', () => {

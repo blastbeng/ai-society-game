@@ -393,11 +393,14 @@ describe('the physical chronicle', () => {
       'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
       'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
-      'orderSeq', 'orders', 'peoples', 'policy',
+      // `peopleConflicts` is the record of wrongs between two peoples: at t=0
+      // there is one people and no take between two, so it is empty.
+      'orderSeq', 'orders', 'peopleConflicts', 'peoples', 'policy',
       'prevCategory', 'prevTemp', 'prevWind', 'settlements', 'soil', 'structures', 'talks', 'wetRun',
     ]);
     expect(rt.sim.peoples).toHaveLength(1);
     expect(rt.sim.peoples[0]!.origin).toBe('born');
+    expect(rt.sim.peopleConflicts).toEqual([]);
     expect(rt.sim.bodies.every((b) => b.peopleId === rt.sim.peoples[0]!.id)).toBe(true);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(

@@ -41,5 +41,6 @@ export * from './settle';
 export * from './people';
 export * from './claim';
 export * from './conflict';
+export * from './people-conflict';
 export * from './structure';
 export * from './orders';

@@ -61,6 +61,19 @@ interface Run {
   peopleWars: number;
   peoplesTotal: number;
   openPeoplesNow: number;
+  /** Records of wrongs between two peoples (session 166: S6, issue #27). */
+  peopleConflictTotal: number;
+  peopleConflictOpen: number;
+  /** Records that spanned more than one place-level grievance. */
+  peopleConflictSpanning: number;
+  peopleConflictMaxGrievances: number;
+  peopleConflictMaxCamps: number;
+  peopleConflictQuiet: number;
+  peopleConflictEnded: number;
+  peopleConflictPressesA: number;
+  peopleConflictPressesB: number;
+  peopleConflictLossA: number;
+  peopleConflictLossB: number;
   reloadMismatch: number;
   digestMismatch: number;
 }
@@ -117,6 +130,10 @@ function reloadCheck(rt: WorldRuntime): { mismatch: number; digestMismatch: numb
     mismatch += 1;
     diffPaths(JSON.parse(JSON.stringify(rt.sim.peoples)), JSON.parse(JSON.stringify(restored.sim.peoples)), 'peoples', detail, 4);
   }
+  if (JSON.stringify(restored.sim.peopleConflicts) !== JSON.stringify(rt.sim.peopleConflicts)) {
+    mismatch += 1;
+    diffPaths(JSON.parse(JSON.stringify(rt.sim.peopleConflicts)), JSON.parse(JSON.stringify(restored.sim.peopleConflicts)), 'peopleConflicts', detail, 4);
+  }
   if (JSON.stringify(hotState(restored.sim)) !== beforeState) {
     mismatch += 1;
     diffPaths(JSON.parse(beforeState), JSON.parse(JSON.stringify(hotState(restored.sim))), 'state', detail, 6);
@@ -135,6 +152,10 @@ async function run(seed: number): Promise<Run> {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
+    peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
+    peopleConflictQuiet: 0, peopleConflictEnded: 0,
+    peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   const end = DAYS * WORLD.MINUTES_PER_DAY;
@@ -160,6 +181,23 @@ async function run(seed: number): Promise<Run> {
             people: d.people, origin: d.origin, fromId: d.fromId, lastedMinutes: d.lastedMinutes,
           }));
         }
+        continue;
+      }
+      if (e.kind === 'people-conflict') {
+        const d = e.data as Record<string, unknown>;
+        if (d.phase === 'closed') {
+          if (d.how === 'quiet') count.peopleConflictQuiet += 1;
+          else if (d.how === 'ended') count.peopleConflictEnded += 1;
+        }
+        console.log(JSON.stringify({
+          seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: `people-conflict-${String(d.phase)}`,
+          peopleConflict: d.peopleConflict, peopleA: d.peopleA, peopleB: d.peopleB,
+          takerPeople: d.takerPeople, wrongedPeople: d.wrongedPeople,
+          conflict: d.conflict, campA: d.campA, campB: d.campB, by: d.by, kcal: d.kcal,
+          how: d.how, stays: d.stays, grievances: d.grievances, camps: d.camps,
+          pressesA: d.pressesA, pressesB: d.pressesB, lossA: d.lossA, lossB: d.lossB,
+          involved: d.involved, since: d.since, duration: d.duration,
+        }));
         continue;
       }
       if (e.kind !== 'conflict') continue;
@@ -207,6 +245,13 @@ async function run(seed: number): Promise<Run> {
         claims: claims.length,
         conflicts: rt.sim.conflicts.length,
         open: open.length,
+        peopleConflicts: rt.sim.peopleConflicts.length,
+        openPeopleConflicts: rt.sim.peopleConflicts.filter((p) => p.until === null).length,
+        peopleConflictList: rt.sim.peopleConflicts.map((p) => ({
+          id: p.id, a: p.a, b: p.b, until: p.until, grievances: p.grievances.length, camps: p.camps.length,
+          pressesA: p.pressesA, pressesB: p.pressesB, lossA: Math.round(p.lossA), lossB: Math.round(p.lossB),
+          involved: p.involved.length, since: p.since, resolved: p.resolved,
+        })),
         openList: open.map((c) => ({
           id: c.id, a: c.a, b: c.b, x: c.x, y: c.y, tiles: c.tiles,
           pressesA: c.pressesA, pressesB: c.pressesB,
@@ -245,6 +290,19 @@ async function run(seed: number): Promise<Run> {
     && c.peopleA !== c.peopleB).length;
   count.peoplesTotal = rt.sim.peoples.length;
   count.openPeoplesNow = openPeoples(rt.sim.peoples).length;
+  // The wrongs between two peoples, read off the state the run left behind.
+  const pcs = rt.sim.peopleConflicts;
+  count.peopleConflictTotal = pcs.length;
+  count.peopleConflictOpen = pcs.filter((p) => p.until === null).length;
+  count.peopleConflictSpanning = pcs.filter((p) => p.grievances.length > 1).length;
+  count.peopleConflictMaxGrievances = pcs.reduce((m, p) => Math.max(m, p.grievances.length), 0);
+  count.peopleConflictMaxCamps = pcs.reduce((m, p) => Math.max(m, p.camps.length), 0);
+  count.peopleConflictQuiet = pcs.filter((p) => p.resolved?.kind === 'quiet').length;
+  count.peopleConflictEnded = pcs.filter((p) => p.resolved?.kind === 'ended').length;
+  count.peopleConflictPressesA = pcs.reduce((s, p) => s + p.pressesA, 0);
+  count.peopleConflictPressesB = pcs.reduce((s, p) => s + p.pressesB, 0);
+  count.peopleConflictLossA = Math.round(pcs.reduce((s, p) => s + p.lossA, 0));
+  count.peopleConflictLossB = Math.round(pcs.reduce((s, p) => s + p.lossB, 0));
 
   // Reload from the world's own snapshot: the claims and the grievances are the
   // state, so they come back byte for byte and the digest covers them.
@@ -269,6 +327,10 @@ async function main(): Promise<void> {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
+    peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
+    peopleConflictQuiet: 0, peopleConflictEnded: 0,
+    peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   for (const seed of SEEDS) {
@@ -293,6 +355,17 @@ async function main(): Promise<void> {
     totals.peopleWars += r.peopleWars;
     totals.peoplesTotal += r.peoplesTotal;
     totals.openPeoplesNow += r.openPeoplesNow;
+    totals.peopleConflictTotal += r.peopleConflictTotal;
+    totals.peopleConflictOpen += r.peopleConflictOpen;
+    totals.peopleConflictSpanning += r.peopleConflictSpanning;
+    totals.peopleConflictMaxGrievances = Math.max(totals.peopleConflictMaxGrievances, r.peopleConflictMaxGrievances);
+    totals.peopleConflictMaxCamps = Math.max(totals.peopleConflictMaxCamps, r.peopleConflictMaxCamps);
+    totals.peopleConflictQuiet += r.peopleConflictQuiet;
+    totals.peopleConflictEnded += r.peopleConflictEnded;
+    totals.peopleConflictPressesA += r.peopleConflictPressesA;
+    totals.peopleConflictPressesB += r.peopleConflictPressesB;
+    totals.peopleConflictLossA += r.peopleConflictLossA;
+    totals.peopleConflictLossB += r.peopleConflictLossB;
     totals.reloadMismatch += r.reloadMismatch;
     totals.digestMismatch += r.digestMismatch;
   }

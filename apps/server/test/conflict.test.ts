@@ -512,3 +512,175 @@ describe('a spent overlap rests before a new grievance can open between the same
     expect(rt.sim.conflicts[1]!.id).not.toBe(conflict.id);
   });
 });
+
+describe('the wrongs between two peoples outlive any one grievance between places (S6, issue #27)', () => {
+  it('opens a record between two distinct peoples on the first take, with the take as its cause', () => {
+    const { rt, campA, campB, taker, events } = openGrievance(1234, true);
+    expect(rt.sim.peopleConflicts).toHaveLength(1);
+    const record = rt.sim.peopleConflicts[0]!;
+    const conflict = rt.sim.conflicts[0]!;
+    const takerPeople = taker.peopleId!;
+    const wrongedPeople = conflict.peopleA!;
+    expect(takerPeople).not.toBe(wrongedPeople);
+    expect([record.a, record.b].sort()).toEqual([takerPeople, wrongedPeople].sort());
+    expect(record.until).toBeNull();
+    expect(record.resolved).toBeNull();
+    expect(record.since).toBeLessThanOrEqual(rt.sim.lastBodyTick);
+    expect(record.grievances).toEqual([conflict.id]);
+    expect(record.camps).toContain(campA.id);
+    expect(record.camps).toContain(campB.id);
+    expect(record.involved).toEqual([taker.id]);
+    expect(record.lastWrongAt).toBe(record.since);
+    // The take that opened it is counted on the side that made it.
+    const open = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'open');
+    expect(open, 'the first wrong between two peoples must be on the chronicle').toBeDefined();
+    const d = open!.data as Record<string, unknown>;
+    expect(d.peopleConflict).toBe(record.id);
+    expect(d.peopleA).toBe(record.a);
+    expect(d.peopleB).toBe(record.b);
+    expect(d.takerPeople).toBe(takerPeople);
+    expect(d.wrongedPeople).toBe(wrongedPeople);
+    expect(d.conflict).toBe(conflict.id);
+    expect(d.campA).toBe(campA.id);
+    expect(d.campB).toBe(campB.id);
+    expect(d.by).toBe(taker.id);
+    expect(d.kcal).toBe(Math.round(conflict.lossA));
+    expect(d.grievances).toBe(1);
+    expect(d.camps).toBe(2);
+    if (takerPeople === record.a) {
+      expect(record.pressesA).toBe(1);
+      expect(record.pressesB).toBe(0);
+      expect(Math.round(record.lossB)).toBe(Math.round(conflict.lossA));
+      expect(record.lossA).toBe(0);
+    } else {
+      expect(record.pressesB).toBe(1);
+      expect(record.pressesA).toBe(0);
+      expect(Math.round(record.lossA)).toBe(Math.round(conflict.lossA));
+      expect(record.lossB).toBe(0);
+    }
+  });
+
+  it('opens no record when the two places are held by one and the same people', () => {
+    const { rt, events } = openGrievance();
+    expect(rt.sim.conflicts).toHaveLength(1);
+    expect(rt.sim.conflicts[0]!.peopleA).toBe(rt.sim.conflicts[0]!.peopleB);
+    expect(rt.sim.peopleConflicts).toEqual([]);
+    expect(events.filter((e) => e.kind === 'people-conflict')).toEqual([]);
+  });
+
+  it('survives the save with the same record and the same digest', () => {
+    const { rt } = openGrievance(1234, true);
+    const digest = stateDigest(rt.row, rt.sim, 0);
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.peopleConflicts).toEqual(rt.sim.peopleConflicts);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
+  });
+
+  it('widens the same record when a new grievance between the same two peoples opens', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, taker } = opened;
+    const record = rt.sim.peopleConflicts[0]!;
+    expect(record.grievances).toHaveLength(1);
+    const firstPresses = record.pressesA + record.pressesB;
+    const firstLoss = record.lossA + record.lossB;
+    const firstConflict = rt.sim.conflicts[0]!;
+    exhaustGrievance(opened);
+    // The wrongs between the peoples do not end with the place-level grievance.
+    expect(record.until).toBeNull();
+    expect(rt.sim.peopleConflicts).toHaveLength(1);
+    const tick = rt.sim.lastBodyTick;
+    firstConflict.resolved!.at = tick - PRESS.REST_MINUTES - 1;
+    const events = takeAgain(opened, WAIT_MINUTES, true);
+    const spread = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'spread');
+    expect(spread, 'a second grievance between the same two peoples must widen the record').toBeDefined();
+    expect(rt.sim.conflicts).toHaveLength(2);
+    expect(rt.sim.peopleConflicts).toHaveLength(1);
+    expect(record.grievances).toHaveLength(2);
+    expect(record.grievances).toContain(firstConflict.id);
+    expect(record.grievances).toContain(rt.sim.conflicts[1]!.id);
+    expect(record.pressesA + record.pressesB).toBeGreaterThan(firstPresses);
+    expect(record.lossA + record.lossB).toBeGreaterThan(firstLoss);
+    expect(record.until).toBeNull();
+    expect(record.lastWrongAt).toBeGreaterThan(record.since);
+    const d = spread!.data as Record<string, unknown>;
+    expect(d.peopleConflict).toBe(record.id);
+    expect(d.by).toBe(taker.id);
+    expect(d.grievances).toBe(2);
+    expect(d.kcal as number).toBeGreaterThan(0);
+    // The new grievance joined as a place too, when the two places differ.
+    expect(record.camps.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('falls quiet after a year without a take either way', () => {
+    const { rt, taker } = openGrievance(1234, true);
+    const record = rt.sim.peopleConflicts[0]!;
+    const conflict = rt.sim.conflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    // Hold the taker in work that cannot finish inside the window and let the
+    // place-level grievance fall quiet too, so nothing new is taken and only
+    // the record's own clock decides.
+    taker.actionUntil = now + WAIT_MINUTES;
+    taker.lastDecision = now;
+    taker.lastMoved = now;
+    conflict.lastPressAt = now - PRESS.QUIET_MINUTES - 1;
+    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    record.lastWrongAt = now - PRESS.PEOPLE_QUIET_MINUTES - 1;
+    const events = stepFrom(rt, now, 16);
+    const closed = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'closed');
+    expect(closed).toBeDefined();
+    const d = closed!.data as Record<string, unknown>;
+    expect(d.how).toBe('quiet');
+    expect(d.stays).toBeNull();
+    expect(d.peopleConflict).toBe(record.id);
+    expect(d.duration as number).toBeGreaterThan(PRESS.PEOPLE_QUIET_MINUTES);
+    expect(d.grievances).toBe(record.grievances.length);
+    expect(record.until).not.toBeNull();
+    expect(record.resolved?.kind).toBe('quiet');
+    expect(record.resolved?.by).toBeNull();
+  });
+
+  it('closes ended when one of the two peoples is no more, keeping the one still standing', () => {
+    const { rt, taker } = openGrievance(1234, true);
+    const record = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    taker.actionUntil = now + WAIT_MINUTES;
+    taker.lastDecision = now;
+    taker.lastMoved = now;
+    const gone = rt.sim.peoples.find((p) => p.id === record.b)!;
+    gone.until = now;
+    const events = stepFrom(rt, now, 8);
+    const closed = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'closed');
+    expect(closed).toBeDefined();
+    const d = closed!.data as Record<string, unknown>;
+    expect(d.how).toBe('ended');
+    expect(d.stays).toBe(record.a);
+    expect(record.resolved?.kind).toBe('ended');
+    expect(record.resolved?.by).toBe(record.a);
+    // The record is kept: the wrongs are history and the reload tells the same story.
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.peopleConflicts).toEqual(rt.sim.peopleConflicts);
+  });
+
+  it('heals a snapshot written before the record existed as empty, not invented', () => {
+    const { rt } = openGrievance(1234, true);
+    const legacy = JSON.parse(JSON.stringify(prepareSave(rt))) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as Record<string, unknown>;
+    delete parsed.peopleConflicts;
+    legacy.sim_state = JSON.stringify(parsed);
+    expect(createRuntime(legacy).sim.peopleConflicts).toEqual([]);
+  });
+
+  it('is deterministic: the same prepared state stepped twice gives the same record and digest', () => {
+    const { rt } = openGrievance(1234, true);
+    const a = createRuntime(prepareSave(rt));
+    const b = createRuntime(prepareSave(rt));
+    const tick = a.row.tick;
+    const eventsA = stepFrom(a, tick, 120);
+    const eventsB = stepFrom(b, tick, 120);
+    const peopleA = eventsA.filter((e) => e.kind === 'people-conflict').map((e) => e.data);
+    const peopleB = eventsB.filter((e) => e.kind === 'people-conflict').map((e) => e.data);
+    expect(peopleA).toEqual(peopleB);
+    expect(a.sim.peopleConflicts).toEqual(b.sim.peopleConflicts);
+    expect(stateDigest(a.row, a.sim, 0)).toBe(stateDigest(b.row, b.sim, 0));
+  });
+});
