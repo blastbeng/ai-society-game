@@ -373,6 +373,24 @@ mechanism — only given the gathering errand its own camp would give for food.
 | `PRESS.WRONG_RESENTMENT` | `BODY.BOND_BLOCK_RESENTMENT × 0.5` | resentment raised in a wronged body by a full wrong, 0..1 |
 | `PRESS.WRONG_TRUST` | `0.05` | share of trust a wronged body withdraws at a full wrong |
 
+**Accords between two peoples** (`packages/world/src/accord.ts` → `ACCORD`, session 168,
+S6 issue #27). A record between two peoples that laid their wrongs down: asked outside the
+tick over the measured wrongs (the model or, with the gateway off, the reflex reading only
+the minutes and kcal each side lost). While an accord stands the place-level grievance
+between the two peoples sends nobody to work the overlap; the next take on the other's
+ground breaks it, a fortnight without one keeps it, and a people gone ends it. No word for
+a nation, a war or a treaty exists in the engine — the record holds only what the world
+measured.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `ACCORD.CADENCE_MINUTES` | `720` (12 h) | simulated minutes between two looks at the wrongs between peoples for an accord to make |
+| `ACCORD.MIN_MINUTES` | `2 880` (2 days = `2 × WORLD.MINUTES_PER_DAY`) | how long the wrongs between two peoples must have stood before the reflex lays them down |
+| `ACCORD.MIN_LOSS_KCAL` | `20 000` | the least kcal each side must have lost to the other before the reflex lays the wrongs down |
+| `ACCORD.LIFE_MINUTES` | `20 160` (14 days = `14 × WORLD.MINUTES_PER_DAY`) | how long an accord stands before it closes `kept` |
+| `ACCORD.RETRY_MINUTES` | `10 080` (7 days = `7 × WORLD.MINUTES_PER_DAY`) | how long after an accord is broken the same two peoples may be asked again (`kept` and `ended` wait for a new take instead) |
+| `ACCORD.ANSWER_TOKENS` | `160` | room the answer to the accord question is given, in tokens |
+
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
 | Parameter | Default | Meaning |

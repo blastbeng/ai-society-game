@@ -12164,3 +12164,95 @@ record; reload and digest mismatches 0 / 0 on both seeds. The live run saw one g
 two peoples, so the spanning of a second grievance and both closing paths (`quiet`, `ended`)
 are proven by the 18 new unit tests only — declared, not hidden. Two nations, one war with a
 declared cause, diplomacy and treaties remain open for S6.
+
+## Decision D83 — two peoples may lay their wrongs down in an accord (2026-12-19, session 168, issue #27)
+
+**The decision.** A `PeopleConflict` (D82) records what two peoples have taken from each
+other and closes `quiet` or `ended`, and a place-level grievance (`Conflict`) keeps sending
+each side to work the shared ground while it lasts. Nothing in the world could then stop the
+sending while both sides had already lost. Since session 168 an **`Accord`**
+(`packages/world/src/accord.ts`) is the generic record between two peoples that laid their
+wrongs down: `id = ac:<a>><b>:<round(since)>` in canonical pair order (either orientation
+finds it and the words of the two spokesbodies swap with the order), `since`, `until`,
+`term: 'ground'`, `wrongs` (the `PeopleConflict` it is over), `by` / `with` (the bodies that
+spoke for each people) and `resolved: { kind, at, by, kcal } | null`. **It is opened outside
+the tick** by `Deliberator.maybeAccord` on `ACCORD.CADENCE_MINUTES` (720): the model is asked
+over only what the world measured (`accordQuestion`, JSON, `ACCORD.ANSWER_TOKENS` 160,
+`parseAccordAnswer` clipping the reason at 200 chars), or with the gateway off the reflex
+answers `accordDue` — the wrongs stood at least `ACCORD.MIN_MINUTES` (2 days) and each side
+has lost at least `ACCORD.MIN_LOSS_KCAL` (20 000) to the other. **While it stands** the
+place-level grievance between the two peoples sends nobody to work the overlap
+(`stepConflict`); the errand's `sentAt` is not moved, so the errand resumes when the accord
+closes. **The next take between the two peoples breaks it** (`takePress`, the take still
+counted as an ordinary wrong); **a fortnight without one keeps it** (`ACCORD.LIFE_MINUTES`
+20 160); **a people gone ends it** (`stepAccords`). A broken accord may be asked again after
+`ACCORD.RETRY_MINUTES` 10 080; a kept or ended one waits for a new take. State
+(`SimState.accords`), loader (a snapshot written before accords heals to empty, never
+invented), digest, four `accord` chronicle phases (`made`, `kept`, `broken`, `ended`) in
+en/it and the conflict measurement carry it. **No word for a nation, a war, a treaty or an
+alliance exists in the engine** — the accord is a record between two peoples, not politics
+written into code.
+
+**Why outside the tick and generic.** Whether two peoples lay their wrongs down is a will
+decision, so it is asked as a question over the measured wrongs (minutes, grievances,
+kcal lost each side, takes, spokesbodies) and never computed inside `stepRuntime`; the
+reflex is the equivalent fallback reading only the same measured quantities. The record
+holds no label for what the accord is: `term: 'ground'` says it is about the shared ground,
+the one thing the world measures today. What a model answers is journaled in the existing
+decision journal (`kind: 'accord'`, `accepted` true for the model, `via: 'outcome'` for the
+reflex), so replay with the journal is deterministic.
+
+**Trade-offs.** (1) A broken accord cannot be asked again for 7 days (`RETRY_MINUTES`),
+while a kept or ended one waits for a new take — without that cooldown the reflex would
+re-make the same accord on the next cadence (12 h) after every breaking take; with it the
+live run still made three accords inside two weeks (two broken, one kept). (2) The accord
+stops only the place-level `sendPresser` errands between the two peoples; bodies still
+forage where they live and the wrong tally is untouched, so breaking remains cheap and the
+record keeps the wrongs that existed before the accord. (3) The `with` and `taker` fields
+hold body ids: `isPersonKey` in the chronicle had to learn them so the facts panel shows
+names, never the engine's ids (fixed with the same unit, `6fe84be`). (4) The broken accord
+stores `Math.round(kcal)` so the record and the chronicle's `kcal` agree (fixed with the
+same unit). (5) `accordEnded` is wired and unit-tested, not yet seen in a live run.
+
+**Measured** (`measure-conflict.yml` run `50499534723` on `6fe84be`, 400 simulated days,
+gateway off, probe 30, both seeds success): seed 7 — **3 accords** on
+`pc:p0:band>p441990:7-0:442012`, all by the reflex: day 309 (`7-8` ↔ `7-2`, 281 takes /
+451 600 kcal to that point, broken after 18 min by `7-16`, 1 605 kcal), day 316 (`7-8` ↔
+`7-14`, 527 takes / 814 843 kcal, broken after 20 min by `7-11`, 1 786 kcal), day 323
+(`7-16` ↔ `7-4`, **kept** day 337 after 20 160 min = 14 days); `accordsTotal` 3,
+`accordsOpen` 0, `accordKept` 1, `accordBroken` 2, `accordEnded` 0, `accordMaxDuration`
+20 160; the grievance resolution is identical to session 166 (day 310, 4 980 min, 393 / 134
+takes, 200 668 / 614 175 kcal, 18 involved); reload/digest mismatches 0 / 0,
+`sameAfterReload: true`, 849 CPU s. Seed 1234 — one people, no accord, 23 alive,
+mismatches 0 / 0, `sameAfterReload: true`, 329 CPU s. The CPU difference against session 166
+(1 338 / 366) is declared, not isolated.
+
+**Tests.** 17 new (`packages/world/test/accord.test.ts` 10: canonical id and pair order,
+spoke roles swap with the order, open/latest lookup, closes once, reflex threshold
+boundaries including one side alone, parameter ordering, normalization round-trip and
+swapped-side canonicalisation, dropping bad records, question readings, parse and 200-char
+clip; `apps/server/test/conflict.test.ts` 6 around the accord: reflex accord journaled,
+emitted, snapshot and digest; not made while small or between one and the same people;
+broken by the next take with the wrong still counted; kept after a fortnight and ended when
+a people is gone; no presser errand while open and resumes after closing; legacy snapshot
+heals to `accords: []`; `apps/web/test/chronicle.test.ts` 1: made, kept, broken, ended in
+en/it with names, not ids) plus the t=0 ontology test naming `accords`. **CI**
+`50498494387` on `6fe84be` green in all eight jobs; the earlier run `50497739413` on
+`6290ac8` caught the kcal rounding and the `with`/`taker` person keys, both fixed in
+`6fe84be`.
+
+**Honest limits and open questions.** 400 days with the gateway off: the model path of the
+question and the `ended` close are covered by unit tests only. Seed 7 holds one
+`PeopleConflict`, so all three accords are over the same wrongs, and the kept accord closed
+after the full fortnight because that grievance had already ended `exhausted` on day 310 —
+the accord was not seen against a second grievance. Seed 1234 stays one people. Two
+nations, one war with a declared cause, one schism, diplomacy and treaties remain open for
+S6.
+
+*Verified.* CI `50498494387` on `6fe84be` green in all eight jobs; measurement
+`50499534723` both seeds success; cap audit: one hit, `because.trim().slice(0, 200)` answer
+bound (plus `ANSWER_TOKENS` as documented LLM budget), no state cap; sandbox audit: only
+`quest` inside `question(s)`, no state machine ends the world, the idle measurement run made
+three accords with nobody acting; secrecy scan tree and `--history` clean; 2D-isometric
+audit: no renderer, tile, sprite or camera changed; scale and art gates not exercised.
+Evidence: `MEASURE.md` §"Session 168".

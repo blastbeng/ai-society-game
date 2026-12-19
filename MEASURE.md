@@ -9932,3 +9932,110 @@ commit. **2D-isometric audit:** the diff touches no renderer, tile, sprite, came
 `sameAfterReload: true` on both seeds. **CI:** run `50448452758` on `2c00fbe` green in all
 eight jobs (6 m 40 s); the run on `91a2150` was cancelled by the concurrency group when
 `2c00fbe` was pushed.
+
+## Session 168 — two peoples may lay their wrongs down in an accord (2026-12-19, D83, issue #27)
+
+S6's wrongs between groups: a `PeopleConflict` (session 166) records what two peoples have
+taken from each other and closes `quiet` or `ended`; until now nothing in the world could
+end the sending of each people's own gatherers to the shared ground while both sides had
+already lost. **Built (`6290ac8`, fixes `6fe84be`):** `packages/world/src/accord.ts` (new)
+adds the **`Accord`** record between two peoples — `id = ac:<a>><b>:<round(since)>` in
+canonical pair order (either orientation finds it; the bodies that spoke swap with the
+order), `since`, `until`, `term: 'ground'`, `wrongs` (the `PeopleConflict` it is over),
+`by` / `with` (the bodies that spoke for each side), `resolved: { kind, at, by, kcal } |
+null`. It is **opened outside the tick** by `Deliberator.maybeAccord` on cadence
+`ACCORD.CADENCE_MINUTES` 720: the model is asked, over only what the world measured, whether
+the two groups lay those wrongs down now (`accordQuestion`, JSON `{accord, because}`,
+`ACCORD.ANSWER_TOKENS` 160, answer parsed by `parseAccordAnswer`), or with the gateway off
+the reflex answers `accordDue` — the wrongs stood at least `ACCORD.MIN_MINUTES` (2 days) and
+each side has lost at least `ACCORD.MIN_LOSS_KCAL` (20 000) to the other. **While an accord
+stands** the place-level grievance between the two peoples sends nobody to work the overlap
+(`stepConflict`); the errand's `sentAt` is not moved so it resumes when the accord closes.
+**The next take between the two peoples breaks it** (`takePress`, still counted as an
+ordinary wrong); **a fortnight without one keeps it** (`ACCORD.LIFE_MINUTES` 20 160); **a
+people gone ends it** (`stepAccords`). A broken accord may be asked again after
+`ACCORD.RETRY_MINUTES` 10 080; a kept or ended one waits for a new take. State
+(`SimState.accords`), loader (a snapshot written before it heals to empty, never invented),
+digest, four `accord` chronicle phases (`made`, `kept`, `broken`, `ended`) rendered in en/it
+and the conflict measurement carry it. **No word for a nation, a war, a treaty or an
+alliance exists in the engine.**
+
+**The verified run** (`measure-conflict.yml` run `50499534723` on `6fe84be`, **400 simulated
+days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts `conflict-1234`
+/ `conflict-7`):
+
+| seed | alive | peoples total / open | people-conflicts (total / open) | accords (total / kept / broken / ended / open) | longest accord | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 1 / 1 | 0 / 0 | 0 / 0 / 0 / 0 / 0 | 0 | 0 / 0 | true | 329 |
+| 7 | 21 | 2 / 2 | 1 / 1 | 3 / 1 / 2 / 0 / 0 | 20 160 min (14 days) | 0 / 0 | true | 849 |
+
+- **Criterion 1 (a mind opens an accord over the measured wrongs; with the gateway off the
+  reflex does, reading only minutes and kcal).** Seed 7, day 309: `accord-made`
+  `ac:p0:band>p441990:7-0:444896` over `pc:p0:band>p441990:7-0:442012`, spoke `7-8` ↔
+  `7-2`, `via: 'reflex'`, `grievances` 1, `camps` 2, `takes` 281, `loss` 451 600 kcal.
+- **Criterion 2 (the next take breaks it, and the take is still a wrong).** Same day, 18 min
+  later: `accord-broken` by `7-16` (`takerPeople` `p0:band`, `wrongedPeople`
+  `p441990:7-0`), **1 605 kcal**, `since` 444 896.05, `duration` 18. Second accord (day 316,
+  `ac:...:455000`, `7-8` ↔ `7-14`, 527 takes / 814 843 kcal) broken 20 min later by `7-11`
+  on the other side (`p441990:7-0` took from `p0:band`), **1 786 kcal** — in both directions.
+- **Criterion 3 (an accord that stands a fortnight is kept).** Third accord (day 323,
+  `ac:...:465104`, `7-16` ↔ `7-4`) stood **20 160 min (14 days)** and closed `accord-kept`
+  on day 337 (`stays: null`, `duration` 20 160); `accordMaxDuration` 20 160, `accordsOpen`
+  0 at day 400.
+- **Criterion 4 (determinism, reload, digest).** Reload and digest mismatches `0 / 0`,
+  `sameAfterReload: true` on both seeds; the t=0 ontology test names `accords` empty; the
+  record round-trips through snapshot and digest.
+- **Criterion 5 (no nation, war or treaty in the engine; nothing is scripted).**
+  `packages/world/src/accord.ts` holds only the pair, the minute, the wrong it is over, the
+  two spokesbodies and the measured resolution; the closing reasons are the world's own (a
+  take, a fortnight, a people gone).
+- **Trajectory note.** The grievance resolution is identical to session 166's run
+  `50480410720` — day 307 grievance, 179 tiles, 1 550 kcal, resolved `exhausted` day 310
+  after 4 980 min, 393 / 134 takes, 200 668 / 614 175 kcal, 18 involved — and the people
+  split is unchanged: the accord is state and changed no measured total in 400 days. CPU
+  seconds moved against that run (seed 7 1 338 → 849, seed 1234 366 → 329); runner variance
+  is not excluded and the cause is not isolated. Declared. Seed 1234 holds one people all
+  400 days, so no accord can exist there.
+
+**Tests.** 17 new: `packages/world/test/accord.test.ts` 10 (canonical id and pair order,
+spoke roles swap with the order, open/latest lookup, closes once and refuses a second
+close, the reflex threshold boundaries including one side alone, the parameter ordering,
+normalization round-trip and swapped-side canonicalisation, dropping bad records, the
+question carrying measured readings only, parsing a schema answer and clipping the reason at
+200) plus `apps/server/test/conflict.test.ts` 6 (`holdAll` prepares the wrongs; a reflex
+accord is made and journaled, emitted and survives snapshot/digest; not made while small or
+between one and the same people; broken by the next take with the wrong still counted; kept
+after a fortnight and ended when one people is gone; no presser errand while open and
+resumes after closing; a legacy snapshot heals to `accords: []`) and
+`apps/web/test/chronicle.test.ts` 1 (made, kept, broken, ended in en/it, names not raw
+ids), plus the t=0 ontology test names `accords`.
+
+**Honest limits and open questions.** The run was 400 days with the gateway off: the model
+path of the question and the `ended` closing path are covered by unit tests only; on seed 7
+only one `PeopleConflict` occurs, so all three accords are over the same wrongs; the kept
+accord closed after the full fortnight with no new take, because that grievance had ended
+`exhausted` on day 310 and no later grievance opened between the two peoples inside the
+window — the accord was not tested against a second grievance. Two nations, one war with a
+declared cause, one schism, diplomacy and treaties remain open for S6.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit` over
+the unit diff (`032d8f5..6fe84be`) — one hit:
+`because.trim().slice(0, 200)` in `parseAccordAnswer`, an answer-length bound on the model's reason (plus
+`ANSWER_TOKENS` as the documented LLM budget); no state cap, no truncation (the list of
+accords grows with the accords made). **Sandbox audit:** `grep` of
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+over the unit diff — only the substring `quest` inside `question`/`questions` in comments,
+prompts and identifiers (`accordQuestion`, `accordAskable`), no objective, no state machine
+ends the world, an accord assigns the player nothing; the idle measurement run `50499534723`
+with nobody acting produced three accords (two broken by takes, one kept). **Secrecy audit:**
+`scripts/secrecy-scan.sh --tree` and `--history` **clean** before the documentation commit.
+**2D-isometric audit:** the diff touches no renderer, tile, sprite, camera or asset
+(simulation record, server wiring, chronicle, i18n, tests, measurement script); no runtime
+3D. **Scale and art gates not exercised** (no pixel changed). **Purity:** green in CI.
+**Determinism and replay:** reload mismatches 0 / 0, digest mismatches 0 / 0,
+`sameAfterReload: true` on both seeds. **CI:** run `50497739413` on `6290ac8` red on shards
+1 and 2 (two test defects: the resolved accord kept the raw kcal while the broken event
+carried `Math.round(kcal)`, fixed by rounding at the call; `isPersonKey` did not list the
+record's `with`/`taker` body fields so the facts panel printed raw ids, fixed by adding
+them); run `50498494387` on `6fe84be` green in all eight jobs (typecheck, secrecy, four
+shards, build, images).
