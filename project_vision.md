@@ -12417,3 +12417,73 @@ added (hits only in comments and the preset ceiling); sandbox audit: only `quest
 `request(s)`, no end state, idle world advanced with nobody acting; secrecy scan tree and
 `--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale
 and art gates not exercised (no pixel changed). Evidence: `MEASURE.md` §"Session 170".
+
+## Decision D86 — the wrongs between two peoples carry on to the group that keeps the wronged ground, and the places keep being sent while the wrongs stand (2026-12-19, session 171, issue #27)
+
+**The decision.** A `PeopleConflict` is not tied to the two `People` rows that happened
+to hold the two grounds when it opened. When the wronged place parts from its people
+(`partWrongedPlace`, D84) and the old people is left with no living holder, the open
+record is **carried** by `carryPeopleConflict` (`packages/world/src/people-conflict.ts`)
+onto the new people that keeps the ground: canonical pair, the same side keeps its
+presses and its loss, grievances, camps and involved are copied once each, `since` stays
+the first wrong's minute, `succeeds` names the record it carries on from, and `sentAt`
+records the minute the wrongs were last put before the places. `peopleConflictLineage`
+reads the record and every record it `succeeds` (newest first, cycle-safe), so the
+accord layer asks and judges over the **whole history** of the wrongs
+(`latestAccordOnWrongs`, `wrongsLaidDown` in `packages/world/src/accord.ts`):
+`accordAskable` never asks while an accord of the pair is open, does not ask until a
+lineage accord exists, retries a `broken` one after `ACCORD.RETRY_MINUTES` (10 080), asks
+again after a take newer than a kept accord's end, and `wrongsLaidDown` holds only while
+the latest accord of the lineage was `kept` and no take came since. The place-level
+errands are no longer tied to one grievance: `pressForWrongs` (`apps/server/src/sim.ts`,
+after `stepPeopleConflicts`, before `stepAccords`) sends both peoples' open camps to the
+best shared ground every `PRESS.SEND_EVERY_MINUTES` (120) while the wrongs stand and the
+wrongs are not laid down, and `stepConflict` skips the place errand when the wrongs
+between the two camps' peoples are laid down. No new parameter, no new record kind and
+no word for a nation, a war or a treaty: spanning is a `PeopleConflict` carried and
+widened by what the world measured.
+
+**Trade-off.** Because the places keep being sent while the wrongs stand, a second
+grievance between the carried sides is now possible — the point of the unit — and the
+pressure between two peoples is continuous while the wrongs are not laid down. Measured
+consequence: on seed 7, 400 days, `peopleConflictSpanning` **0 → 12** (max 8 grievances,
+7 camps on one carried record, 7 `spread` events), while `accordKept` in the window went
+1 → 0 (13 made, 13 broken, longest 13 138 min against the 14-day term): a kept accord
+now has to outlast places that keep being sent, which is the world's choice to make, not
+a script. On seed 1234 the single place-grievance stays one grievance, so its 58 carried
+records have one grievance each and `peopleConflictSpanning` is 0 there (declared).
+
+**Consequences.** `PeopleConflict` gains `sentAt` and `succeeds` (normalized on load;
+snapshots written before them heal to `since` / `null`); state, digest and snapshot
+carry both. Chronicle: a `people-conflict` `phase: 'carried'` event (en/it: the group
+that parted carries on the wrongs of the ground it keeps). `scripts/measure-conflict.ts`
+counts `peopleConflictCarried` (events and records with `succeeds`). Unit tests pin the
+carry, the lineage, the wrongs-laid-down rule, the errands and the retry across the
+lineage (`packages/world/test/people-conflict.test.ts`, `accord.test.ts`,
+`apps/server/test/conflict.test.ts`, `apps/web/test/chronicle.test.ts`).
+
+**Verified.** CI `50553164740` on `20eebbc` green in all eight jobs (6 m 53 s);
+measurement `50553735768` (400 simulated days, gateway off, probe 30) both seeds success:
+seed 7 — `peopleConflictSpanning` 12, max grievances 8, max camps 7, 12 carried, 14
+records (13 `ended`, 1 open), 13 accords (13 broken), 13 schisms, 3 open peoples at day
+400, 8 place-grievances all resolved (4 `exhausted`, 4 `yielded`), reload / digest
+mismatches 0 / 0, `sameAfterReload: true`, 425 CPU s; seed 1234 — 58 records, 56 carried,
+57 accords all broken, 3 open peoples, spanning 0, mismatches 0 / 0, `sameAfterReload:
+true`, 595 CPU s. Deploy `scripts/deploy.sh` pulled `20eebbcaabca` (`amd64`), `/api/health`
+`{ok: true, worlds: 1, stalled: false}`, world back not reset (tick 21 126.375, chronicle
+2 732, digest `5fc24daaa06ad7b8`) and moving idle (21 128.55 → 21 130.075 in 15 s at the
+1× pace, digest moving, `stalled: false`).
+
+**Honest limits and open questions.** 400 days with the gateway off: the model path of
+an accord stays unit-tested only; `accordKept` 0 in this window; seed 1234 never reaches
+a spanning record. Issue #27's acceptance criteria are met by this measurement; what the
+S6 milestone row still names in its own words (a nation, a war with a declared cause,
+diplomacy beyond the accord) is for the next readable unit, not silently claimed here.
+
+*Verified.* CI `50553164740` on `20eebbc` green in all eight jobs; measurement
+`50553735768` both seeds success; deploy `20eebbcaabca` running and moving idle; cap
+audit: no hit in the unit diff, no state cap; sandbox audit: only `quest` inside
+`question(s)`, no end state, the idle measurement run made 12 spanning conflicts with
+nobody acting; secrecy scan tree and `--history` clean; 2D-isometric audit: no renderer,
+tile, sprite or camera changed; scale and art gates not exercised (no pixel changed).
+Evidence: `MEASURE.md` §"Session 171".
