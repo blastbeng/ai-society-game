@@ -124,6 +124,11 @@ const T = {
     peopleConflictSpread: 'Another grievance joined the wrongs between two groups',
     peopleConflictQuiet: 'The wrongs between two groups fell quiet',
     peopleConflictEnded: 'The wrongs between two groups closed with one group gone',
+    accord: 'An accord between two groups',
+    accordMade: 'Two groups laid their wrongs down',
+    accordKept: 'The accord between two groups held',
+    accordBroken: 'The accord between two groups was broken',
+    accordEnded: 'The accord ended with one group gone',
     placeWhyBorn: 'born here',
     placeWhyWhole: 'the whole place moved',
     placeWhyHunger: 'the hungry set out',
@@ -277,6 +282,11 @@ const T = {
     peopleConflictSpread: 'Un’altra contesa si è aggiunta ai torti tra due gruppi',
     peopleConflictQuiet: 'I torti tra due gruppi si sono spenti nel silenzio',
     peopleConflictEnded: 'I torti tra due gruppi si sono chiusi con un gruppo in meno',
+    accord: 'Un accordo tra due gruppi',
+    accordMade: 'Due gruppi hanno deposto i loro torti',
+    accordKept: 'L’accordo tra due gruppi ha tenuto',
+    accordBroken: 'L’accordo tra due gruppi è stato rotto',
+    accordEnded: 'L’accordo è finito con un gruppo in meno',
     placeWhyBorn: 'nato qui',
     placeWhyWhole: 'si è mossa l’intera terra',
     placeWhyHunger: 'sono partiti gli affamati',
@@ -1096,6 +1106,40 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         ? `${Math.max(1, Math.round(d.duration / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
         : null;
       return story(how, [[losses, takes, days].filter(Boolean).join(' · '), grievances, places]);
+    }
+    case 'accord': {
+      // An accord between two peoples (S6, #27): two groups laid their wrongs
+      // down, it held or a take broke it, or it ended with one group gone.
+      // Nothing here is called a nation, a war or a treaty in the engine.
+      const pair = [
+        typeof d.by === 'string' ? person(d.by) : null,
+        typeof d.with === 'string' ? person(d.with) : null,
+      ].filter(Boolean).join(' ↔ ') || null;
+      const kcal = typeof d.kcal === 'number' ? `${num(d.kcal, 0)} kcal` : null;
+      const loss = typeof d.loss === 'number' ? `${num(d.loss, 0)} kcal` : null;
+      const takes = typeof d.takes === 'number'
+        ? `${d.takes} ${lang === 'it'
+          ? (d.takes === 1 ? 'presa' : 'prese')
+          : (d.takes === 1 ? 'take' : 'takes')}`
+        : null;
+      const grievances = typeof d.grievances === 'number'
+        ? `${d.grievances} ${lang === 'it'
+          ? (d.grievances === 1 ? 'contesa' : 'contese')
+          : (d.grievances === 1 ? 'grievance' : 'grievances')}`
+        : null;
+      const days = typeof d.duration === 'number' && d.duration > 0
+        ? `${Math.max(1, Math.round(d.duration / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
+        : null;
+      if (d.phase === 'made') {
+        return story(t.accordMade, [[pair, loss, takes].filter(Boolean).join(' · '), grievances]);
+      }
+      if (d.phase === 'kept') return story(t.accordKept, [days, pair]);
+      if (d.phase === 'ended') return story(t.accordEnded, [days]);
+      if (d.phase === 'broken') {
+        const taker = typeof d.taker === 'string' ? person(d.taker) : null;
+        return story(t.accordBroken, [[taker, kcal].filter(Boolean).join(' · '), days]);
+      }
+      return story(t.accord, [pair]);
     }
     default:
       // A kind this file has never seen: the headline is the kind, read as words,

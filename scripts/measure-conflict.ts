@@ -14,10 +14,11 @@
 // after a grievance is the gathering errand a camp already gives for food, and
 // the wrong a body felt on its own bond.
 //
-// The script logs each grievance and each resolution, the claims and open
-// grievances at each sample, and finally reloads the world from its own
-// snapshot and compares the hot state and the digest. It writes no file and
-// changes no state outside its own process.
+// The script logs each grievance and each resolution, each accord between two
+// peoples being made, kept, broken or ended, the claims and open grievances at
+// each sample, and finally reloads the world from its own snapshot and compares
+// the hot state and the digest. It writes no file and changes no state outside
+// its own process.
 
 import { WORLD, openCamps, openPeoples } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
@@ -74,6 +75,15 @@ interface Run {
   peopleConflictPressesB: number;
   peopleConflictLossA: number;
   peopleConflictLossB: number;
+  /** Accords between two peoples (session 168: S6, issue #27). */
+  accordMade: number;
+  accordsTotal: number;
+  accordsOpen: number;
+  accordKept: number;
+  accordBroken: number;
+  accordEnded: number;
+  /** Longest an accord stood, in simulated minutes (until closing or end of run). */
+  accordMaxDuration: number;
   reloadMismatch: number;
   digestMismatch: number;
 }
@@ -134,6 +144,10 @@ function reloadCheck(rt: WorldRuntime): { mismatch: number; digestMismatch: numb
     mismatch += 1;
     diffPaths(JSON.parse(JSON.stringify(rt.sim.peopleConflicts)), JSON.parse(JSON.stringify(restored.sim.peopleConflicts)), 'peopleConflicts', detail, 4);
   }
+  if (JSON.stringify(restored.sim.accords) !== JSON.stringify(rt.sim.accords)) {
+    mismatch += 1;
+    diffPaths(JSON.parse(JSON.stringify(rt.sim.accords)), JSON.parse(JSON.stringify(restored.sim.accords)), 'accords', detail, 4);
+  }
   if (JSON.stringify(hotState(restored.sim)) !== beforeState) {
     mismatch += 1;
     diffPaths(JSON.parse(beforeState), JSON.parse(JSON.stringify(hotState(restored.sim))), 'state', detail, 6);
@@ -147,7 +161,6 @@ async function run(seed: number): Promise<Run> {
     id: `conflict-${seed}`, name: `conflict-${seed}`, seed, owner_id: 'measure',
     tick: 0, speed: 1, paused: 0, sim_state: '{}', created_at: 0, updated_at: 0,
   });
-  const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
   const count: Run = {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
@@ -156,8 +169,32 @@ async function run(seed: number): Promise<Run> {
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
+    accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
+    accordMaxDuration: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
+  /** One accord on the log: made by a mind outside the tick, or closed by the world. */
+  const logAccord = (at: number, d: Record<string, unknown>): void => {
+    console.log(JSON.stringify({
+      seed, day: Math.round(at / WORLD.MINUTES_PER_DAY), phase: `accord-${String(d.phase)}`,
+      accord: d.accord, peopleA: d.peopleA, peopleB: d.peopleB, wrongs: d.wrongs,
+      by: d.by, with: d.with, taker: d.taker, takerPeople: d.takerPeople, wrongedPeople: d.wrongedPeople,
+      kcal: d.kcal, via: d.via, grievances: d.grievances, camps: d.camps, takes: d.takes, loss: d.loss,
+      stays: d.stays, since: d.since, duration: d.duration,
+    }));
+  };
+  const deliberator = new Deliberator({
+    client: null,
+    // An accord is made by a mind outside the tick, so its `made` record comes
+    // through the deliberator's own emit and not through `stepRuntime`.
+    emit: (event, at) => {
+      if (event.kind !== 'accord') return;
+      const d = event.data as Record<string, unknown>;
+      if (d.phase === 'made') count.accordMade += 1;
+      logAccord(at.row.tick, d);
+    },
+    minRealMs: 0,
+  });
   const end = DAYS * WORLD.MINUTES_PER_DAY;
   const started = Date.now();
   let asked = 0;
@@ -198,6 +235,12 @@ async function run(seed: number): Promise<Run> {
           pressesA: d.pressesA, pressesB: d.pressesB, lossA: d.lossA, lossB: d.lossB,
           involved: d.involved, since: d.since, duration: d.duration,
         }));
+        continue;
+      }
+      if (e.kind === 'accord') {
+        const d = e.data as Record<string, unknown>;
+        if (d.phase === 'made') count.accordMade += 1;
+        logAccord(tick, d);
         continue;
       }
       if (e.kind !== 'conflict') continue;
@@ -252,6 +295,12 @@ async function run(seed: number): Promise<Run> {
           pressesA: p.pressesA, pressesB: p.pressesB, lossA: Math.round(p.lossA), lossB: Math.round(p.lossB),
           involved: p.involved.length, since: p.since, resolved: p.resolved,
         })),
+        accords: rt.sim.accords.length,
+        openAccords: rt.sim.accords.filter((a) => a.until === null).length,
+        accordList: rt.sim.accords.map((a) => ({
+          id: a.id, a: a.a, b: a.b, since: a.since, until: a.until, wrongs: a.wrongs,
+          by: a.by, with: a.with, resolved: a.resolved,
+        })),
         openList: open.map((c) => ({
           id: c.id, a: c.a, b: c.b, x: c.x, y: c.y, tiles: c.tiles,
           pressesA: c.pressesA, pressesB: c.pressesB,
@@ -303,6 +352,14 @@ async function run(seed: number): Promise<Run> {
   count.peopleConflictPressesB = pcs.reduce((s, p) => s + p.pressesB, 0);
   count.peopleConflictLossA = Math.round(pcs.reduce((s, p) => s + p.lossA, 0));
   count.peopleConflictLossB = Math.round(pcs.reduce((s, p) => s + p.lossB, 0));
+  // The accords between two peoples, read off the state the run left behind.
+  const accs = rt.sim.accords;
+  count.accordsTotal = accs.length;
+  count.accordsOpen = accs.filter((a) => a.until === null).length;
+  count.accordKept = accs.filter((a) => a.resolved?.kind === 'kept').length;
+  count.accordBroken = accs.filter((a) => a.resolved?.kind === 'broken').length;
+  count.accordEnded = accs.filter((a) => a.resolved?.kind === 'ended').length;
+  count.accordMaxDuration = accs.reduce((m, a) => Math.max(m, (a.until ?? rt.sim.lastBodyTick) - a.since), 0);
 
   // Reload from the world's own snapshot: the claims and the grievances are the
   // state, so they come back byte for byte and the digest covers them.
@@ -331,6 +388,8 @@ async function main(): Promise<void> {
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
+    accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
+    accordMaxDuration: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   for (const seed of SEEDS) {
@@ -366,6 +425,13 @@ async function main(): Promise<void> {
     totals.peopleConflictPressesB += r.peopleConflictPressesB;
     totals.peopleConflictLossA += r.peopleConflictLossA;
     totals.peopleConflictLossB += r.peopleConflictLossB;
+    totals.accordMade += r.accordMade;
+    totals.accordsTotal += r.accordsTotal;
+    totals.accordsOpen += r.accordsOpen;
+    totals.accordKept += r.accordKept;
+    totals.accordBroken += r.accordBroken;
+    totals.accordEnded += r.accordEnded;
+    totals.accordMaxDuration = Math.max(totals.accordMaxDuration, r.accordMaxDuration);
     totals.reloadMismatch += r.reloadMismatch;
     totals.digestMismatch += r.digestMismatch;
   }

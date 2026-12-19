@@ -23,6 +23,9 @@ import {
   copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
   poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, settlementSignature, standingOf, talkCandidate, windPaysForALee, wordIndex, worldTime,
   energyFraction, openCamps, openPeoples, peopleOf, peopleOfCamp, peopleSignature,
+  ACCORD, accordDue, accordQuestion, latestAccordBetween, newAccord, openAccordBetween, openPeopleConflicts,
+  parseAccordAnswer,
+  type Accord, type AccordReading, type PeopleConflict,
   type Body, type CollectiveCluster, type Lexeme, type People, type ReflexChoice, type Settlement, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
@@ -56,7 +59,7 @@ export interface JournalEntry {
    * name or a word. Absent in a snapshot written before the open ontology
    * existed, where every entry was an intention.
    */
-  kind?: 'intention' | 'concept' | 'collective' | 'name' | 'talk' | 'curate';
+  kind?: 'intention' | 'concept' | 'collective' | 'name' | 'talk' | 'curate' | 'accord';
   /**
    * The minds a collective answer bound, when the question was asked of a group:
    * the seed body's own id is `bodyId`, the rest are here. Kept because replay
@@ -160,6 +163,12 @@ export interface WillStatus {
   namedPeoples: number;
   refusedPeoples: number;
   lastNamePeopleTick: number | null;
+  /** How often the world asks whether two peoples lay their wrongs down (S6). */
+  accordMinutes: number;
+  /** Accords made since the world began, and questions refused or not due. */
+  accordsMade: number;
+  refusedAccords: number;
+  lastAccordTick: number | null;
   /**
    * How often the world asks what its shared mind should learn from next (S5).
    *
@@ -207,6 +216,8 @@ export interface DeliberatorOptions {
   placeMinutes?: number;
   /** How often the world asks for a word for a people nobody has named yet. */
   peopleMinutes?: number;
+  /** How often the world asks whether two peoples lay their wrongs down (S6). */
+  accordMinutes?: number;
   /** How often the world lets two people who could speak do it, simulated minutes. */
   talkMinutes?: number;
   /** How often the world asks what its shared mind should learn from next, simulated minutes. */
@@ -264,6 +275,7 @@ export class Deliberator {
   private readonly wordCadence: number;
   private readonly placeCadence: number;
   private readonly peopleCadence: number;
+  private readonly accordCadence: number;
   private readonly curateCadence: number;
   private readonly curateRetry: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
@@ -301,6 +313,11 @@ export class Deliberator {
   private refusedPlaces = 0;
   private namedPeoples = 0;
   private refusedPeoples = 0;
+  /** The last minute two peoples were asked to lay their wrongs down, and how many did. */
+  private lastAccordTick: number | null = null;
+  private accordInFlight = false;
+  private accordsMade = 0;
+  private refusedAccords = 0;
   private lastError: string | null = null;
   /** The last minute two people were let into a conversation, and how many. */
   private lastTalkTick: number | null = null;
@@ -359,6 +376,10 @@ export class Deliberator {
     this.wordCadence = opts.wordMinutes ?? NAMING.CONCEPT_CADENCE_MINUTES;
     this.placeCadence = opts.placeMinutes ?? NAMING.SETTLEMENT_CADENCE_MINUTES;
     this.peopleCadence = opts.peopleMinutes ?? NAMING.PEOPLE_CADENCE_MINUTES;
+    // Whether two peoples lay their wrongs down is asked rarely: a wrong is a
+    // question of weeks, and a question asked every hour would be asked over
+    // almost the same record.
+    this.accordCadence = opts.accordMinutes ?? ACCORD.CADENCE_MINUTES;
     // A conversation is the cheapest question the world asks and the most human:
     // two people standing near each other, asked what they say. It has its own
     // cadence, its own hold and its own silence.
@@ -457,6 +478,10 @@ export class Deliberator {
       namedPeoples: this.namedPeoples,
       refusedPeoples: this.refusedPeoples,
       lastNamePeopleTick: this.lastNamePeopleTick,
+      accordMinutes: this.accordCadence,
+      accordsMade: this.accordsMade,
+      refusedAccords: this.refusedAccords,
+      lastAccordTick: this.lastAccordTick,
       curateMinutes: this.curateCadence,
       curated: this.curated,
       refusedCuration: this.refusedCuration,
@@ -735,6 +760,10 @@ export class Deliberator {
     void this.maybeNameConcept(rt);
     void this.maybeNamePlace(rt);
     void this.maybeNamePeople(rt);
+    // Whether two peoples that have wronged each other lay the wrongs down:
+    // asked outside the tick, with the reflex reading only the measured wrongs
+    // when no model answers (S6, #27).
+    void this.maybeAccord(rt);
     // And the one that needs no model to be true: two people standing close
     // enough, with nothing failing on either of them, stop and turn to each
     // other. That much happens in the tick's own state before any word exists;
@@ -1855,6 +1884,189 @@ export class Deliberator {
       accepted: via === 'model',
       reason,
     });
+  }
+
+  /**
+   * Let two peoples that have wronged each other lay the wrongs down, if it is
+   * time (S6, issue #27). Returns immediately; nothing in the tick waits on it.
+   *
+   * The candidate is an open record of wrongs between two peoples that both
+   * still stand. It is not asked while an accord between them stands, nor
+   * again over the same wrongs once it was kept — only after a new take, or
+   * after `ACCORD.RETRY_MINUTES` following a broken one. With a model, the
+   * answer decides; with the gateway off, `accordDue` reads only the measured
+   * minutes and kcal each side has lost. A yes writes the accord into the
+   * state and the chronicle, and the tick's own rules (no errand to the shared
+   * ground while it stands; a take breaks it) do the rest.
+   */
+  maybeAccord(rt: WorldRuntime): Promise<void> | null {
+    if (this.accordInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastAccordTick != null && tick - this.lastAccordTick < this.accordCadence) return null;
+    const open = new Set(openPeoples(rt.sim.peoples).map((people) => people.id));
+    const wrongs = openPeopleConflicts(rt.sim.peopleConflicts)
+      .filter((wrong) => open.has(wrong.a) && open.has(wrong.b) && this.accordAskable(rt, wrong, tick));
+    if (!wrongs.length) return null;
+    const wrong = wrongs.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))[0]!;
+    if (!this.gate('accord')) return null;
+    this.lastAccordTick = tick;
+    this.accordInFlight = true;
+    return this.accordFor(rt, wrong, tick).finally(() => { this.accordInFlight = false; this.settled(); });
+  }
+
+  /** Whether the wrongs between two peoples may be put to the question again. */
+  private accordAskable(rt: WorldRuntime, wrong: PeopleConflict, tick: number): boolean {
+    if (openAccordBetween(rt.sim.accords, wrong.a, wrong.b)) return false;
+    const latest: Accord | null = latestAccordBetween(rt.sim.accords, wrong.a, wrong.b);
+    if (!latest || latest.wrongs !== wrong.id) return true;
+    if (latest.resolved?.kind === 'broken') {
+      return latest.until != null && tick - latest.until >= ACCORD.RETRY_MINUTES;
+    }
+    // Kept or ended: the same wrongs are not asked again until a new take has
+    // happened since the accord closed.
+    return latest.until != null && wrong.lastWrongAt > latest.until;
+  }
+
+  private async accordFor(rt: WorldRuntime, wrong: PeopleConflict, tick: number): Promise<void> {
+    const reading = this.accordReading(rt, wrong, tick);
+    if (!reading) return;
+    let model: string | null = null;
+    let answer = '';
+    let via: 'model' | 'reflex' = 'reflex';
+    let yes = false;
+    let because: string | null = null;
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = accordQuestion({ wrongs: reading, lang: 'en' });
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true, maxTokens: ACCORD.ANSWER_TOKENS },
+        );
+        model = completion.model;
+        answer = completion.content;
+        const verdict = parseAccordAnswer(jsonFromText(completion.content));
+        if (verdict.accord != null) { yes = verdict.accord; because = verdict.because; via = 'model'; }
+        else { reason = verdict.reason; this.refusedAccords++; }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = said(err);
+        reason = this.lastError;
+      }
+    }
+    if (via !== 'model') {
+      // No mind answered: the reflex reads only what the world measured. A
+      // "not due" is not a decision written into the journal — nothing moved.
+      yes = accordDue(wrong, tick);
+      reason = reason ?? (yes ? 'no-model' : 'not-due');
+      if (!yes) this.refusedAccords++;
+    }
+    if (via === 'model' || yes) {
+      rt.sim.journal.push({
+        tick,
+        bodyId: reading.spokesA.id,
+        kind: 'accord',
+        model,
+        latencyMs: 0,
+        via: via === 'model' ? 'network' : 'outcome',
+        input: {
+          wrongs: wrong.id,
+          peopleA: wrong.a,
+          peopleB: wrong.b,
+          heldForMinutes: reading.heldForMinutes,
+          grievances: reading.grievances,
+          places: reading.places,
+          takesA: reading.takesA,
+          takesB: reading.takesB,
+          lossA: reading.lossA,
+          lossB: reading.lossB,
+          involved: reading.involved,
+          holdersA: reading.holdersA,
+          holdersB: reading.holdersB,
+          spokesA: reading.spokesA.id,
+          spokesB: reading.spokesB.id,
+        },
+        answer,
+        intention: null,
+        accepted: via === 'model',
+        reason,
+      });
+    }
+    if (!yes) return;
+    const record = newAccord(wrong.a, wrong.b, tick, {
+      wrongs: wrong.id,
+      by: reading.spokesA.id,
+      with: reading.spokesB.id,
+    });
+    rt.sim.accords.push(record);
+    this.accordsMade++;
+    this.emit?.({
+      kind: 'accord',
+      severity: 0.4,
+      data: {
+        phase: 'made',
+        accord: record.id,
+        peopleA: record.a,
+        peopleB: record.b,
+        wrongs: wrong.id,
+        by: record.by,
+        with: record.with,
+        grievances: reading.grievances,
+        camps: reading.places,
+        takes: reading.takesA + reading.takesB,
+        loss: reading.lossA + reading.lossB,
+        via,
+        model,
+        because,
+        clock: worldTime(tick),
+      },
+    }, rt);
+  }
+
+  /** What the world measures of the wrongs and the two peoples, for the question. */
+  private accordReading(rt: WorldRuntime, wrong: PeopleConflict, tick: number): AccordReading | null {
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    const holdersA = living.filter((b) => b.peopleId === wrong.a);
+    const holdersB = living.filter((b) => b.peopleId === wrong.b);
+    if (!holdersA.length || !holdersB.length) return null;
+    const spokeA = this.spokesbody(holdersA, tick);
+    const spokeB = this.spokesbody(holdersB, tick);
+    if (!spokeA || !spokeB) return null;
+    const asSpoke = (b: Body) => ({
+      id: b.id,
+      name: b.name ? nameText(b.name) : null,
+      ageYears: Math.round(ageYearsAt(b, tick) * 10) / 10,
+      sex: b.sex,
+    });
+    return {
+      peopleA: wrong.a,
+      peopleB: wrong.b,
+      heldForMinutes: Math.max(0, Math.round(tick - wrong.since)),
+      grievances: wrong.grievances.length,
+      places: wrong.camps.length,
+      takesA: wrong.pressesA,
+      takesB: wrong.pressesB,
+      lossA: Math.round(wrong.lossA),
+      lossB: Math.round(wrong.lossB),
+      involved: wrong.involved.length,
+      holdersA: holdersA.length,
+      holdersB: holdersB.length,
+      spokesA: asSpoke(spokeA),
+      spokesB: asSpoke(spokeB),
+    };
+  }
+
+  /** Who speaks for a people: an adult with the most left, or whoever still lives. */
+  private spokesbody(holders: readonly Body[], tick: number): Body | null {
+    if (!holders.length) return null;
+    const adult = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    const pool = adult.length ? adult : holders;
+    return [...pool].sort((a, b) => {
+      const energy = energyFraction(b) - energyFraction(a);
+      if (Math.abs(energy) > 1e-9) return energy;
+      return a.id < b.id ? -1 : 1;
+    })[0] ?? null;
   }
 
   /**

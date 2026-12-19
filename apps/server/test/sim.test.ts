@@ -389,8 +389,10 @@ describe('the physical chronicle', () => {
     // living bodies stand in, with the cause that is the band's own birth — a
     // group of bodies, not a culture: it has no name, no kind and no rule, and
     // a parting founds another only when the world measures the cause.
+    // `accords` is the list of accords between two peoples (session 168): at
+    // t=0 there is one people and no wrongs laid down, so it is empty.
     expect(keys).toEqual([
-      'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
+      'accords', 'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
       'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
       // `peopleConflicts` is the record of wrongs between two peoples: at t=0
@@ -401,6 +403,7 @@ describe('the physical chronicle', () => {
     expect(rt.sim.peoples).toHaveLength(1);
     expect(rt.sim.peoples[0]!.origin).toBe('born');
     expect(rt.sim.peopleConflicts).toEqual([]);
+    expect(rt.sim.accords).toEqual([]);
     expect(rt.sim.bodies.every((b) => b.peopleId === rt.sim.peoples[0]!.id)).toBe(true);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(

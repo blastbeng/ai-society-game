@@ -46,6 +46,8 @@ const KINDS = [
   'people',
   // The measured wrongs between two peoples, wider than any one overlap (S6, #27).
   'people-conflict',
+  // Two peoples laying their wrongs down (S6, #27).
+  'accord',
 ];
 
 describe('a record is never shown as a record', () => {
@@ -426,6 +428,60 @@ describe('a record is never shown as a record', () => {
     expect(rendered('it', ended)).toContain('220 kcal · 1 presa · 12 giorni');
     // A reader never sees the engine's raw form or an undefined field.
     for (const text of [en, it_, spreadEn, quietEn, endedEn]) {
+      expect(text).not.toContain('undefined');
+      expect(text).not.toContain('{');
+    }
+  });
+
+  it('tells an accord between two peoples being made, keeping, breaking and ending', () => {
+    // Two peoples laid their wrongs down: the two bodies that spoke for them,
+    // what the wrongs had cost in all, and how many takes and grievances they
+    // spanned. Never a nation, a war or a treaty — only what the world measured.
+    const made = event('accord', {
+      phase: 'made', accord: 'ac:p0:band>p9:other:100', peopleA: 'p0:band', peopleB: 'p9:other',
+      wrongs: 'pc:p0:band>p9:other:90', by: 'b-1', with: 'b-2',
+      grievances: 2, camps: 3, takes: 6, loss: 820, via: 'reflex',
+    });
+    const madeEn = rendered('en', made, names);
+    expect(madeEn).toContain('Two groups laid their wrongs down');
+    expect(madeEn).toContain('Aru ↔ Nemi');
+    expect(madeEn).toContain('820 kcal · 6 takes');
+    expect(madeEn).toContain('2 grievances');
+    expect(madeEn).not.toMatch(/b-[1-3]/);
+    const madeIt = rendered('it', made, names);
+    expect(madeIt).toContain('Due gruppi hanno deposto i loro torti');
+    expect(madeIt).toContain('820 kcal · 6 prese');
+    expect(madeIt).toContain('2 contese');
+
+    const kept = event('accord', {
+      phase: 'kept', accord: 'ac:p0:band>p9:other:100', peopleA: 'p0:band', peopleB: 'p9:other',
+      by: 'b-1', with: 'b-2', stays: null, since: 100, duration: 1440 * 14,
+    });
+    expect(rendered('en', kept, names)).toContain('The accord between two groups held');
+    expect(rendered('en', kept, names)).toContain('Aru ↔ Nemi');
+    expect(rendered('it', kept, names)).toContain('L’accordo tra due gruppi ha tenuto');
+    expect(rendered('it', kept, names)).toContain('14 giorni');
+
+    const broken = event('accord', {
+      phase: 'broken', accord: 'ac:p0:band>p9:other:100', peopleA: 'p0:band', peopleB: 'p9:other',
+      taker: 'b-3', takerPeople: 'p9:other', wrongedPeople: 'p0:band', kcal: 120,
+      since: 100, duration: 1440 * 3,
+    });
+    const brokenEn = rendered('en', broken, names);
+    expect(brokenEn).toContain('The accord between two groups was broken');
+    expect(brokenEn).toContain('Savo · 120 kcal');
+    expect(brokenEn).toContain('3 days');
+    expect(rendered('it', broken, names)).toContain('L’accordo tra due gruppi è stato rotto');
+    expect(rendered('it', broken, names)).toContain('3 giorni');
+
+    const ended = event('accord', {
+      phase: 'ended', accord: 'ac:p0:band>p9:other:100', peopleA: 'p0:band', peopleB: 'p9:other',
+      stays: 'p0:band', since: 100, duration: 1440 * 20,
+    });
+    expect(rendered('en', ended, names)).toContain('The accord ended with one group gone');
+    expect(rendered('it', ended, names)).toContain('L’accordo è finito con un gruppo in meno');
+
+    for (const text of [madeEn, madeIt, rendered('en', kept, names), brokenEn, rendered('en', ended, names)]) {
       expect(text).not.toContain('undefined');
       expect(text).not.toContain('{');
     }

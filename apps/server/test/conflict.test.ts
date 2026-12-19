@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
-  foundedCamp, joinPeople, overlapOf, rehome, splitPeople, type Body, type Camp, type Claim,
+  ACCORD, BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
+  foundedCamp, joinPeople, newAccord, overlapOf, rehome, splitPeople, type Body, type Camp, type Claim,
 } from '@ais/world';
+import { Deliberator } from '../src/deliberate';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
@@ -683,5 +684,199 @@ describe('the wrongs between two peoples outlive any one grievance between place
     expect(peopleA).toEqual(peopleB);
     expect(a.sim.peopleConflicts).toEqual(b.sim.peopleConflicts);
     expect(stateDigest(a.row, a.sim, 0)).toBe(stateDigest(b.row, b.sim, 0));
+  });
+});
+
+describe('an accord between two peoples lays their wrongs down (S6, issue #27)', () => {
+  /** Hold every living body in work that cannot finish inside the window. */
+  function holdAll(rt: ReturnType<typeof createRuntime>, now: number): void {
+    for (const b of rt.sim.bodies) {
+      if (b.cause) continue;
+      b.intent = null;
+      b.action = 'forage';
+      b.engaged = true;
+      b.goalX = b.x;
+      b.goalY = b.y;
+      b.actionUntil = now + WAIT_MINUTES;
+      b.lastDecision = now;
+      b.lastMoved = now;
+      b.shareOf = null;
+      b.handFor = null;
+    }
+  }
+
+  it('is made by the reflex when the wrongs are measured due, and recorded on the chronicle', async () => {
+    const { rt } = openGrievance(1234, true);
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const tick = rt.row.tick;
+    wrong.since = tick - ACCORD.MIN_MINUTES - 1;
+    wrong.lossA = ACCORD.MIN_LOSS_KCAL + 100;
+    wrong.lossB = ACCORD.MIN_LOSS_KCAL + 100;
+    const emitted: SimEvent[] = [];
+    const deliberator = new Deliberator({ client: null, emit: (e) => emitted.push(e), minRealMs: 0 });
+    const pending = deliberator.maybeAccord(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+    expect(rt.sim.accords).toHaveLength(1);
+    const record = rt.sim.accords[0]!;
+    expect(record.a).toBe(wrong.a);
+    expect(record.b).toBe(wrong.b);
+    expect(record.since).toBe(tick);
+    expect(record.until).toBeNull();
+    expect(record.wrongs).toBe(wrong.id);
+    expect(record.by).toBeTruthy();
+    expect(record.with).toBeTruthy();
+    expect(record.by).not.toBe(record.with);
+    const made = emitted.find((e) => e.kind === 'accord' && (e.data as { phase?: string }).phase === 'made');
+    expect(made, 'the made accord must be on the chronicle').toBeDefined();
+    const d = made!.data as Record<string, unknown>;
+    expect(d.accord).toBe(record.id);
+    expect(d.peopleA).toBe(record.a);
+    expect(d.peopleB).toBe(record.b);
+    expect(d.wrongs).toBe(wrong.id);
+    expect(d.by).toBe(record.by);
+    expect(d.with).toBe(record.with);
+    expect(d.via).toBe('reflex');
+    expect(d.grievances).toBe(wrong.grievances.length);
+    expect(d.loss).toBe(Math.round(wrong.lossA + wrong.lossB));
+    const entry = rt.sim.journal[rt.sim.journal.length - 1]!;
+    expect(entry.kind).toBe('accord');
+    expect(entry.via).toBe('outcome');
+    expect(entry.accepted).toBe(false);
+    // The accord survives the snapshot and the digest like any other record.
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.accords).toEqual(rt.sim.accords);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(rt.row, rt.sim, 0));
+  });
+
+  it('is not made while the wrongs are small, nor between one and the same people', async () => {
+    const small = openGrievance(1234, true);
+    const wrong = small.rt.sim.peopleConflicts[0]!;
+    wrong.since = small.rt.row.tick - ACCORD.MIN_MINUTES - 1;
+    wrong.lossA = ACCORD.MIN_LOSS_KCAL + 100;
+    wrong.lossB = 1;
+    const quiet = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    const pending = quiet.maybeAccord(small.rt);
+    expect(pending).not.toBeNull();
+    await pending;
+    expect(small.rt.sim.accords).toEqual([]);
+    expect(quiet.status(0).refusedAccords).toBeGreaterThan(0);
+
+    const one = openGrievance();
+    const same = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    expect(one.rt.sim.peopleConflicts).toEqual([]);
+    expect(same.maybeAccord(one.rt)).toBeNull();
+    expect(one.rt.sim.accords).toEqual([]);
+  });
+
+  it('is broken by the next take between the two peoples, and the take is still counted', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, witness, taker } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const record = newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id });
+    rt.sim.accords.push(record);
+    const pressesBefore = wrong.pressesA + wrong.pressesB;
+    const events = takeAgain(opened, 40);
+    const broken = events.find((e) => e.kind === 'accord' && (e.data as { phase?: string }).phase === 'broken');
+    expect(broken, 'a take between the two peoples breaks the accord').toBeDefined();
+    const d = broken!.data as Record<string, unknown>;
+    expect(d.accord).toBe(record.id);
+    expect(d.peopleA).toBe(record.a);
+    expect(d.peopleB).toBe(record.b);
+    expect(d.taker).toBe(taker.id);
+    expect(d.kcal as number).toBeGreaterThan(0);
+    expect(record.until).not.toBeNull();
+    expect(record.resolved?.kind).toBe('broken');
+    expect(record.resolved?.by).toBe(taker.id);
+    expect(record.resolved?.kcal).toBe(d.kcal);
+    // The take that broke it is still a wrong between the two peoples.
+    expect(wrong.pressesA + wrong.pressesB).toBeGreaterThan(pressesBefore);
+  });
+
+  it('closes kept after a fortnight when nothing breaks it, and ended when one people is no more', () => {
+    const keptOpened = openGrievance(1234, true);
+    const keptRt = keptOpened.rt;
+    const keptWrong = keptRt.sim.peopleConflicts[0]!;
+    const keptNow = keptRt.sim.lastBodyTick;
+    holdAll(keptRt, keptNow);
+    const kept = newAccord(keptWrong.a, keptWrong.b, keptNow - ACCORD.LIFE_MINUTES, {
+      wrongs: keptWrong.id, by: keptOpened.witness.id, with: keptOpened.taker.id,
+    });
+    keptRt.sim.accords.push(kept);
+    const keptEvents = stepFrom(keptRt, keptNow, 8);
+    const keptEvent = keptEvents.find((e) => e.kind === 'accord' && (e.data as { phase?: string }).phase === 'kept');
+    expect(keptEvent, 'an accord that stands a fortnight closes kept').toBeDefined();
+    const kd = keptEvent!.data as Record<string, unknown>;
+    expect(kd.accord).toBe(kept.id);
+    expect(kd.stays).toBeNull();
+    expect(kd.duration as number).toBeGreaterThanOrEqual(ACCORD.LIFE_MINUTES);
+    expect(kept.until).not.toBeNull();
+    expect(kept.resolved?.kind).toBe('kept');
+    expect(kept.resolved?.by).toBeNull();
+
+    const endedOpened = openGrievance(1234, true);
+    const endedRt = endedOpened.rt;
+    const endedWrong = endedRt.sim.peopleConflicts[0]!;
+    const endedNow = endedRt.sim.lastBodyTick;
+    holdAll(endedRt, endedNow);
+    const ended = newAccord(endedWrong.a, endedWrong.b, endedNow, {
+      wrongs: endedWrong.id, by: endedOpened.witness.id, with: endedOpened.taker.id,
+    });
+    endedRt.sim.accords.push(ended);
+    const gone = endedRt.sim.peoples.find((p) => p.id === ended.b)!;
+    gone.until = endedNow;
+    const endedEvents = stepFrom(endedRt, endedNow, 8);
+    const endedEvent = endedEvents.find((e) => e.kind === 'accord' && (e.data as { phase?: string }).phase === 'ended');
+    expect(endedEvent, 'an accord whose people is no more closes ended').toBeDefined();
+    const ed = endedEvent!.data as Record<string, unknown>;
+    expect(ed.accord).toBe(ended.id);
+    expect(ed.stays).toBe(ended.a);
+    expect(ended.resolved?.kind).toBe('ended');
+    expect(ended.resolved?.by).toBe(ended.a);
+    // Both closed records are kept in the state and in the reload.
+    const restored = createRuntime(prepareSave(keptRt));
+    expect(restored.sim.accords).toEqual(keptRt.sim.accords);
+  });
+
+  it('stops sending the two places to work the shared ground while the accord stands', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, witness, taker } = opened;
+    const conflict = rt.sim.conflicts[0]!;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
+    const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
+    const workable = overlapOf(rt.bodyWorld, claimA, claimB).workable!;
+    expect(workable).toBeTruthy();
+    holdAll(rt, now);
+    const record = newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id });
+    rt.sim.accords.push(record);
+    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    conflict.sentAt = now - PRESS.SEND_EVERY_MINUTES - 1;
+    stepFrom(rt, now, 8);
+    const sentAt = (x: number, y: number): number => rt.sim.bodies.filter((b) => !b.cause
+      && b.intent?.action === 'forage'
+      && Math.round(b.intent.x ?? NaN) === x && Math.round(b.intent.y ?? NaN) === y).length;
+    expect(sentAt(workable.x, workable.y), 'no errand to the shared ground while the accord stands').toBe(0);
+    // Once the accord is no longer open, the next regard sends the places' own
+    // people to the overlap again.
+    const after = rt.sim.lastBodyTick;
+    record.until = after - 1;
+    record.resolved = { kind: 'broken', at: record.until, by: taker.id, kcal: 1 };
+    holdAll(rt, after);
+    conflict.regardedAt = after - PRESS.REGARD_MINUTES - 1;
+    conflict.sentAt = after - PRESS.SEND_EVERY_MINUTES - 1;
+    stepFrom(rt, after, 8);
+    expect(sentAt(workable.x, workable.y), 'the errands resume once the accord is no longer open').toBeGreaterThan(0);
+  });
+
+  it('heals a snapshot written before the accord existed as empty, not invented', () => {
+    const { rt } = openGrievance(1234, true);
+    const legacy = JSON.parse(JSON.stringify(prepareSave(rt))) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as Record<string, unknown>;
+    delete parsed.accords;
+    legacy.sim_state = JSON.stringify(parsed);
+    expect(createRuntime(legacy).sim.accords).toEqual([]);
   });
 });

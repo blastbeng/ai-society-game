@@ -2597,6 +2597,33 @@ export const PRESS = {
 } as const;
 
 /**
+ * The accord between two peoples (S6, issue #27): how often the world asks
+ * whether two peoples that have wronged each other should lay the wrongs down,
+ * how much wrong must have accumulated before the reflex lays them down when
+ * no model answers, how long a laid-down accord stands, and how long after it
+ * ends the same two peoples may be asked again.
+ *
+ * The numbers are physical: two days and 20 000 kcal a side is roughly what a
+ * small band loses in a few days of a live grievance, and a fortnight
+ * (`LIFE_MINUTES`) is a season's turn on the ground. They are parameters, not
+ * magic constants, and they bound nothing about who may make an accord.
+ */
+export const ACCORD = {
+  /** How often the world looks at the wrongs between two peoples for an accord. */
+  CADENCE_MINUTES: 720,
+  /** How long the wrongs must have stood before the reflex lays them down. */
+  MIN_MINUTES: 2 * WORLD.MINUTES_PER_DAY,
+  /** The least kcal each side must have lost before the reflex lays them down. */
+  MIN_LOSS_KCAL: 20_000,
+  /** How long an accord stands before it closes `kept` (a fortnight). */
+  LIFE_MINUTES: 14 * WORLD.MINUTES_PER_DAY,
+  /** How long after an accord ends the same two peoples may be asked again (broken). */
+  RETRY_MINUTES: 7 * WORLD.MINUTES_PER_DAY,
+  /** Room the answer to the accord question is given, in tokens. */
+  ANSWER_TOKENS: 160,
+} as const;
+
+/**
  * Naming: how a world gets the sounds its people call each other and its ideas.
  *
  * Nothing here is a language and nothing here is a name. These are the bounds of
