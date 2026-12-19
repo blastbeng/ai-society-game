@@ -116,7 +116,7 @@ describe('with no mind answering, nothing about the world changes', () => {
     const rt = runtime(0);
     let fromStore = 0;
     let intent = 0;
-    for (let step = 0; step < 2880; step++) {
+    for (let step = 0; step < 5760; step++) {
       for (const e of stepRuntime(rt)) {
         if (e.kind === 'share' && (e.data as { fromStore?: number }).fromStore) fromStore++;
       }

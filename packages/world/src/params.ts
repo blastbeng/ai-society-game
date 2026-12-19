@@ -139,19 +139,26 @@ export const WORLD = {
 
   /**
    * Wall-clock pace of the simulation. One simulated day lasts exactly
-   * REAL_SECONDS_PER_DAY of real time — two hours — whatever the tick interval
-   * is: the tick advances by a fraction of a minute, derived from these two
-   * numbers and from the interval (see `simMinutesPerTick` in
-   * apps/server/src/sim.ts). Changing the pace is a parameter change, never a
-   * rewrite of the clock.
+   * REAL_SECONDS_PER_DAY of real time — four hours, so one simulated hour costs
+   * ten real minutes at 1× — whatever the tick interval is: the tick advances by
+   * a fraction of a minute, derived from these two numbers and from the
+   * interval (see `simMinutesPerTick` in apps/server/src/sim.ts). Changing the
+   * pace is a parameter change, never a rewrite of the clock.
    *
-   * A day therefore passes twelve times faster than the wall clock, and the
-   * people still walk at the pace of people: their speed is calibrated in real
+   * A day therefore passes six times faster than the wall clock, and the people
+   * still walk at the pace of people: their speed is calibrated in real
    * seconds, not in simulated ones — see `BODY.WALK_MPS_REAL`.
    */
-  REAL_SECONDS_PER_DAY: 7200,
-  /** Simulated minutes that pass per real second at 1x (1440 / 7200 = 0.2). */
-  SIM_MINUTES_PER_REAL_SECOND: 1440 / 7200,
+  REAL_SECONDS_PER_DAY: 14400,
+  /** Simulated minutes that pass per real second at 1x (1440 / 14400 = 0.1). */
+  SIM_MINUTES_PER_REAL_SECOND: 1440 / 14400,
+  /**
+   * The server's tick cadence in real milliseconds. It is shared here so the
+   * interface and the server compute the same live-speed ceiling: the fastest
+   * rung the band can be lived at is a function of the pace and of this
+   * interval, never a number written twice (see `maxLiveSpeedFor`).
+   */
+  TICK_INTERVAL_MS: 250,
 
   /**
    * How often the world row is rewritten, in real seconds.
@@ -384,9 +391,9 @@ export const WORLD = {
   /**
    * Physiology slices the band may be stepped with in one tick: how much of a
    * body's life one tick can pay for. 8 × `BODY.MAX_STEP_MINUTES` = 16 simulated
-   * minutes per tick, which at the 250 ms tick is a band up to 256× (see
-   * `BAND_MINUTES_PER_TICK`). It bounds the clock, and it is never a quantity of
-   * time that is thrown away.
+   * minutes per tick, which at the 250 ms tick and the four-hour day is a band
+   * up to 512× (see `BAND_MINUTES_PER_TICK`). It bounds the clock, and it is
+   * never a quantity of time that is thrown away.
    */
   BAND_SLICES_MAX: 8,
 
@@ -1811,9 +1818,10 @@ export const DECAY = {
 export const MOURN = {
   /**
    * Simulated minutes a body stands by the dead: two hours. At the world's pace
-   * (two real hours a day) that is ten minutes of a person standing still — long
-   * enough to be seen and to be a decision, short enough that it does not starve
-   * a band, because every need ranks above it anyway.
+   * (four real hours a day, ten real minutes to the simulated hour) that is
+   * twenty minutes of a person standing still — long enough to be seen and to be
+   * a decision, short enough that it does not starve a band, because every need
+   * ranks above it anyway.
    */
   MINUTES: 120,
   /**
@@ -2931,7 +2939,7 @@ export const FIRE = {
    * the dry bank beyond it — and the walk must move at most one tile at a time,
    * or rounding skips a tile wherever the ray passes a corner. The walk is
    * therefore one read per tile, never a stride, and this is the ceiling on how
-   * far a single call can take the head: at 256× a tick is ~13 minutes and a
+   * far a single call can take the head: at 512× a tick is ~13 minutes and a
    * front running at 8 tiles a minute wants ~100 of them, well inside it. A call
    * asking for more than this is a call for more than one tick; the head takes
    * what it can read and the rest waits. At 24 sectors this is at most ~6 100
@@ -3602,3 +3610,25 @@ export const POLICY = {
  * player in it, because the world is a sandbox and not a ladder.
  */
 export const PLAYER_ROLES = ['user', 'admin'] as const;
+
+/**
+ * The fastest rung of the speed ladder one tick can actually live, at a given
+ * tick cadence (default: the server's own `WORLD.TICK_INTERVAL_MS`).
+ *
+ * A tick may advance the calendar by at most `WORLD.BAND_MINUTES_PER_TICK` —
+ * what the band can be stepped through without skipping a minute of its life —
+ * and at 1× one tick advances `(interval / 1000) × SIM_MINUTES_PER_REAL_SECOND`
+ * minutes. With the four-hour day at 250 ms that is 0.025 min a tick, so the
+ * ceiling is 640× and the fastest preset is **512×** (12.8 min a tick); 1024×
+ * would ask for 25.6 and be refused. Both the server (when it stores a speed)
+ * and the interface (when it builds the dropdown) read this one function, so the
+ * header never offers a rung the world would silently snap back down.
+ */
+export function maxLiveSpeedFor(tickIntervalMs: number = WORLD.TICK_INTERVAL_MS): number {
+  const perTick = (tickIntervalMs / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND;
+  if (!(perTick > 0)) return WORLD.MAX_SPEED;
+  const ceiling = WORLD.BAND_MINUTES_PER_TICK / perTick;
+  let best: number = WORLD.SPEED_PRESETS[0];
+  for (const speed of WORLD.SPEED_PRESETS) if (speed <= ceiling + 1e-9) best = speed;
+  return best;
+}

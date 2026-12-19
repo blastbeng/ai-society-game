@@ -280,7 +280,7 @@ export function screenDir(facing: number): number {
  * walking, not of an animation that plays on its own.
  *
  * The walk cycle is read off the simulated clock, and the simulated clock runs
- * faster than the wall — a day in two hours — so the cadence is converted into
+ * faster than the wall — a day in four hours — so the cadence is converted into
  * simulated seconds here. Without that conversion the legs moved twelve times
  * per human step and the band read as a swarm of insects.
  */

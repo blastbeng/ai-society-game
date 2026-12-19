@@ -105,9 +105,10 @@ export function TopBar(props: Props) {
         {/*
           Pause and resume stand on their own and are never hidden: they are the
           one control that has to be reachable at every width, in every drawer,
-          by a thumb. The speed is one dropdown next to them (the whole ladder,
-          `WORLD.SPEED_PRESETS`), and for a visitor who may not move time it is a
-          readable chip — the button is still there, and says why it refuses.
+          by a thumb. The speed is one dropdown next to them (the ladder up to
+          the fastest rung the host can live, `maxLiveSpeedFor`), and for a
+          visitor who may not move time it is a readable chip — the button is
+          still there, and says why it refuses.
         */}
         <div className="time-controls">
           <button

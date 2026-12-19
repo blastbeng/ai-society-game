@@ -29,7 +29,7 @@ import {
 import {
   applySavedWorld, bodiesView, createRuntime, detectEvent, digestOf, freshSimState, hotState, journalTotal,
   liveJournalHash, maxLiveSpeed, nextSaveIntervalMs, placeNameOf, placeSettlementOf, placeView, policySummary, publicWorld, resetJournal, spawnFor,
-  stateDigest, stepRuntime, type SimEvent,
+  stateDigest, stepRuntime, tickIntervalMs, type SimEvent,
   type SimState, type WorldRuntime,
 } from './sim';
 
@@ -2196,7 +2196,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         if (last && last.tick === rt.row.tick && rt.row.paused) continue;
         saveIfDue(rt);
       }
-    }, 250);
+    }, tickIntervalMs());
     /**
      * The other half: the world's progress is read on its own timer, outside the
      * loop whose silence is exactly what it is watching for. One line per

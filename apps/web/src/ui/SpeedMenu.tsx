@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { WORLD } from '@ais/world';
+import { WORLD, maxLiveSpeedFor } from '@ais/world';
 
 /**
  * The observation multiplier, as a dropdown.
  *
- * The ladder is `WORLD.SPEED_PRESETS` (1× … 524288×, doubling at every step) and
- * it is *all* of it: the header used to print four buttons and to hide the last
- * two on a narrow screen, which is a lie about what the world can be asked for.
- * A dropdown holds the whole ladder at every width and keeps one control the
- * size of a control in the header.
+ * The ladder offered is `WORLD.SPEED_PRESETS` (doubling at every step) up to
+ * the fastest rung this host can actually live (`maxLiveSpeedFor` with the
+ * world's own tick cadence): with the four-hour day and the 250 ms tick that is
+ * 1× … 512×. Offering the rungs above it was a lie — the server snapped them
+ * back down to 512× — and the header must only offer what the world will keep.
  *
  * It is a keyboard widget, not a `<select>`: the browser's own menu cannot be
  * themed, and a native select on a dark map is a white rectangle from another
@@ -24,6 +24,8 @@ export function SpeedMenu(props: {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const liveMax = maxLiveSpeedFor();
+  const speeds = WORLD.SPEED_PRESETS.filter((s) => s <= liveMax);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +80,7 @@ export function SpeedMenu(props: {
       </button>
       {open && (
         <div className="speed-menu" role="listbox" id={listId} aria-label={props.label} onKeyDown={onKey}>
-          {WORLD.SPEED_PRESETS.map((s) => (
+          {speeds.map((s) => (
             <button
               key={s}
               type="button"

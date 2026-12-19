@@ -782,17 +782,29 @@ export default function App() {
   }, [layers, reducedMotion, bodies]);
 
   const changeSpeed = useCallback(async (s: number, p: boolean) => {
+    const before = { speed, paused };
+    // The optimistic move keeps the header responsive while the request is in
+    // flight; the answer is what the header finally shows, because the server
+    // answers with the pace the world is really living at (a request above the
+    // live ceiling comes back snapped to it) and with the pause it stored.
     setSpeed(s);
     setPaused(p);
     setWorld((w) => (w ? { ...w, speed: s, paused: p } : w));
     if (!session || preview) return;
     try {
       const updated = await api.setSpeed(s, p);
+      setSpeed(updated.speed);
+      setPaused(updated.paused);
       setWorld(updated);
     } catch {
+      // A refused change leaves the world as it was: the header must not keep
+      // advertising a speed the server never accepted.
+      setSpeed(before.speed);
+      setPaused(before.paused);
+      setWorld((w) => (w ? { ...w, speed: before.speed, paused: before.paused } : w));
       setToast(lang === 'it' ? 'Non è stato possibile cambiare la velocità.' : 'The speed change was refused.');
     }
-  }, [session, preview, lang]);
+  }, [session, preview, lang, speed, paused]);
 
   /**
    * A reset is a *new world* under the same name: a new seed (the one the

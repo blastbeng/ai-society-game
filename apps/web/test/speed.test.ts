@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from '@ais/world';
+import { WORLD, maxLiveSpeedFor } from '@ais/world';
 
 /**
  * The observation ladder.
  *
- * The header offers every multiplier the world accepts, and the API accepts
- * what the header offers. The ladder doubles at every step from real time to
- * 524288×, so the player can always move one rung up or down, and the world is
- * asked for time in the same units whether it is a walk being watched or a
- * million years. A ladder with a missing rung is a control that jumps.
+ * The parameters hold the ladder from real time to 524288×, and the interface
+ * offers the rungs this host can actually live — 1× … 512× at the 250 ms tick
+ * and the four-hour day — because the server snaps anything above the live
+ * ceiling back down. The header and the API read the same function, so what the
+ * player picks is what the world keeps. A ladder with a missing rung is a
+ * control that jumps.
  */
 describe('the speed ladder is exponential and whole', () => {
   it('starts at real time and ends at the documented maximum', () => {
@@ -30,5 +31,26 @@ describe('the speed ladder is exponential and whole', () => {
       expect(s).toBeGreaterThan(0);
       expect(s).toBeLessThanOrEqual(WORLD.MAX_SPEED);
     }
+  });
+
+  it('offers up to 512× and stops where the band stops being lived', () => {
+    // The world's day is four real hours and the tick is 250 ms: one tick at 1×
+    // advances 0.025 simulated minutes, and one tick may pay for at most 16.
+    expect(WORLD.TICK_INTERVAL_MS).toBe(250);
+    // One simulated hour is 600 real seconds: ten real minutes.
+    expect(WORLD.MINUTES_PER_HOUR / WORLD.SIM_MINUTES_PER_REAL_SECOND).toBeCloseTo(600, 9);
+    expect(WORLD.MINUTES_PER_HOUR / WORLD.SIM_MINUTES_PER_REAL_SECOND / 60).toBeCloseTo(10, 9);
+    const live = maxLiveSpeedFor();
+    expect(live).toBe(512);
+    expect(WORLD.SPEED_PRESETS).toContain(live);
+    // The rungs the dropdown shows end at the live ceiling; the next one asks
+    // for more than a tick can pay.
+    const offered = WORLD.SPEED_PRESETS.filter((s) => s <= live);
+    expect(offered[0]).toBe(1);
+    expect(offered[offered.length - 1]).toBe(512);
+    expect(offered).not.toContain(1024);
+    const perTick = (WORLD.TICK_INTERVAL_MS / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND;
+    expect(live * perTick).toBeLessThanOrEqual(WORLD.BAND_MINUTES_PER_TICK + 1e-9);
+    expect(1024 * perTick).toBeGreaterThan(WORLD.BAND_MINUTES_PER_TICK);
   });
 });

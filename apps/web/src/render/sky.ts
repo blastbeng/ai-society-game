@@ -240,8 +240,8 @@ const DEG = Math.PI / 180;
 export const SKY_WARP = Object.freeze({
   /**
    * A world day lasting at least this many real seconds is drawn as one instant:
-   * at 64× a day is almost two minutes and the sun visibly crosses the sky, which
-   * is the whole beauty of a time-lapse.
+   * at 128× a day is almost two minutes and the sun visibly crosses the sky,
+   * which is the whole beauty of a time-lapse.
    */
   clearDaySeconds: 90,
   /**

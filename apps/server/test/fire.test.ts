@@ -181,7 +181,7 @@ describe('the ground burns, and the world reads it', () => {
     expect(live).toBeTruthy();
     const before = Math.max(...live!.radii);
     let out: boolean = false;
-    for (let i = 0; i < 240 && !out; i++) {
+    for (let i = 0; i < 480 && !out; i++) {
       const events = stepRuntime(rt);
       const fire = rt.sim.fires.find((f) => f.id === live!.id)!;
       if (fire.until != null) {

@@ -1,5 +1,5 @@
 import {
-  BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
+  BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy, maxLiveSpeedFor,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   cutShiftOf, learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
@@ -1083,8 +1083,9 @@ function advanceFaults(rt: WorldRuntime, prevTick: number): SimEvent[] {
 /**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
- * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
- * and 1x / 2x / 4x / 8x all mean the same thing whatever the interval is.
+ * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (4 hours,
+ * one simulated hour = ten real minutes at 1x) and 1x / 2x / 4x / 8x all mean
+ * the same thing whatever the interval is.
  */
 /**
  * A conversation whose minute is over: the two bodies are released, and what the
@@ -1290,8 +1291,8 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   const out: SimEvent[] = [];
   // The band lives in the same time as the clock: it is stepped by exactly what
   // the tick advanced, in slices of at most `MAX_STEP_MINUTES`. At 1× that is
-  // three simulated seconds per tick and a third of a metre of walking, which
-  // is a step and not a teleport.
+  // one and a half simulated seconds per tick and a third of a metre of walking,
+  // which is a step and not a teleport.
   let remaining = rt.row.tick - rt.sim.lastBodyTick;
   let guard = 0;
   while (remaining > 1e-6 && guard < WORLD.BAND_SLICES_MAX) {
@@ -2466,7 +2467,7 @@ export function policySummary(rt: WorldRuntime): {
 }
 
 export function tickIntervalMs(): number {
-  return 250;
+  return WORLD.TICK_INTERVAL_MS;
 }
 
 /** Simulated minutes advanced by one tick at 1x. */
@@ -2479,20 +2480,17 @@ export function simMinutesPerTick(): number {
  * speed: the largest preset whose minutes-per-tick fit inside what one tick may
  * pay for the band (`WORLD.BAND_MINUTES_PER_TICK`).
  *
- * At the 250 ms default that is 256× (12.8 minutes a tick); 512× would ask for
- * 25.6 and be refused. It is not a cap on the world and not a cap on the state:
- * it is the pace at which the calendar and the people keep the same time, and it
- * is what a request for more is answered with, so no header ever advertises a
- * fast-forward that only skips lives. Cohorts (S7) will raise it by letting a
- * distant population be lived at a coarser grain.
+ * At the 250 ms default and the four-hour day that is 512× (12.8 minutes a
+ * tick); 1024× would ask for 25.6 and be refused. The rule lives in
+ * `maxLiveSpeedFor` (`packages/world/src/params.ts`) so the interface builds
+ * the same ladder the server accepts. It is not a cap on the world and not a
+ * cap on the state: it is the pace at which the calendar and the people keep
+ * the same time, and it is what a request for more is answered with, so no
+ * header ever advertises a fast-forward that only skips lives. Cohorts (S7)
+ * will raise it by letting a distant population be lived at a coarser grain.
  */
 export function maxLiveSpeed(): number {
-  const perTick = simMinutesPerTick();
-  if (!(perTick > 0)) return WORLD.MAX_SPEED;
-  const ceiling = WORLD.BAND_MINUTES_PER_TICK / perTick;
-  let best: number = WORLD.SPEED_PRESETS[0];
-  for (const speed of WORLD.SPEED_PRESETS) if (speed <= ceiling + 1e-9) best = speed;
-  return best;
+  return maxLiveSpeedFor(tickIntervalMs());
 }
 
 /** Real seconds one simulated day takes at 1x — the documented pace of the world. */

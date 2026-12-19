@@ -67,7 +67,7 @@ describe('a front burns the ground it can reach, and then it is out', () => {
     let out: number | null = null;
     let fire = rt.sim.fires[0];
     const events = [];
-    for (let i = 0; i < 4 * DAY && out == null; i++) {
+    for (let i = 0; i < 8 * DAY && out == null; i++) {
       events.push(...stepRuntime(rt));
       fire = rt.sim.fires.find((f) => f.id === 'front') ?? fire;
       if (fire.until != null) out = fire.until - tick;
@@ -128,7 +128,7 @@ describe('a front burns the ground it can reach, and then it is out', () => {
     // reflex layer answers on the body's own decision cadence, so the contract
     // is *within `BODY.DECISION_MINUTES`*, not "before the same tick".
     const standing = new Map<string, { since: number; most: number }>();
-    for (let i = 0; i < 4 * DAY; i++) {
+    for (let i = 0; i < 8 * DAY; i++) {
       // Whether the front is under a body must be read at the minute the step
       // *starts* from. The reflex layer answers inside the step, so a body that
       // was in the flame when the step began has already stepped out of it when

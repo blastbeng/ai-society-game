@@ -11,12 +11,12 @@ import { nightVeil } from '../src/render/grade';
  * midnight; so as the pace rises the light of a frame is blended toward the mean
  * of the day it is in — the same single ephemeris, read as a long exposure. These
  * tests pin the blend and, more importantly, assert on the picture: at 524288×
- * consecutive ticks are eighteen days apart and must not move the ambient, the
+ * consecutive ticks are nine days apart and must not move the ambient, the
  * phase or a strongly cast shadow enough to be seen. The control case reads the
  * same ticks with no exposure and shows that they would move.
  */
 
-const PER_TICK = 0.05 * WORLD.MAX_SPEED;
+const PER_TICK = (WORLD.TICK_INTERVAL_MS / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND * WORLD.MAX_SPEED;
 /** Latitudes the map actually contains: the equator, 31°N, 59°N. */
 const PLACES = [0, 2048, 4096];
 const X = 512;
@@ -47,19 +47,21 @@ function turn(a: number, b: number): number {
 describe('the sky at warp', () => {
   it('is one instant while a day is something the eye can follow, the mean of the day above', () => {
     const rate = WORLD.SIM_MINUTES_PER_REAL_SECOND;
-    // At 1× a world day lasts two hours and at 64× almost two minutes: the sun is
-    // drawn exactly where it is, which is the whole beauty of a time-lapse.
+    // At 1× a world day lasts four hours and at 128× almost two minutes: the sun
+    // is drawn exactly where it is, which is the whole beauty of a time-lapse.
     expect(skyWarpBlend(1, rate)).toBe(0);
     expect(skyWarpBlend(64, rate)).toBe(0);
-    // A day in 56 s: half the light is the day's mean, so the night is half lifted.
-    expect(skyWarpBlend(128, rate)).toBeCloseTo(0.482, 3);
-    expect(skyWarpBlend(256, rate)).toBeCloseTo(0.884, 3);
-    // From 512× a day is gone before the eye can follow it: the day's light, whole.
-    expect(skyWarpBlend(512, rate)).toBe(1);
+    expect(skyWarpBlend(128, rate)).toBe(0);
+    // A day in 56 s (256×): half the light is the day's mean, so the night is
+    // half lifted.
+    expect(skyWarpBlend(256, rate)).toBeCloseTo(0.482, 3);
+    expect(skyWarpBlend(512, rate)).toBeCloseTo(0.884, 3);
+    // From 1024× a day is gone before the eye can follow it: the day's light, whole.
+    expect(skyWarpBlend(1024, rate)).toBe(1);
     expect(skyWarpBlend(WORLD.MAX_SPEED, rate)).toBe(1);
     expect(skyWarpBlend(Number.NaN, rate)).toBe(0);
     expect(skyWarpBlend(0, rate)).toBe(0);
-    expect(skyWarpBlend(1024, 0)).toBe(0);
+    expect(skyWarpBlend(2048, 0)).toBe(0);
   });
 
   it('holds the light still while the calendar runs eighteen days a tick', () => {
