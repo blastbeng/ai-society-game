@@ -624,6 +624,7 @@ describe('the wrongs between two peoples outlive any one grievance between place
     taker.lastMoved = now;
     conflict.lastPressAt = now - PRESS.QUIET_MINUTES - 1;
     conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    record.since = now - PRESS.PEOPLE_QUIET_MINUTES - 100;
     record.lastWrongAt = now - PRESS.PEOPLE_QUIET_MINUTES - 1;
     const events = stepFrom(rt, now, 16);
     const closed = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'closed');

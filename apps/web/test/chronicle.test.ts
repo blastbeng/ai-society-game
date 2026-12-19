@@ -348,7 +348,7 @@ describe('a record is never shown as a record', () => {
     // A grievance between two places held by two different peoples says so; the
     // same band on both sides does not, and a record without peoples still reads.
     const grievance = event('conflict', {
-      phase: 'grievance', by: 'b-1', campA: 'c1', campB: 'c2', peopleA: 'p0:band', peopleB: 'p9:b-1',
+      phase: 'grievance', by: 'b-1', campA: 'c1', campB: 'c2', peopleA: 'p0:band', peopleB: 'p9:other',
       claimA: 'k1', claimB: 'k2', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, tiles: 6, kcal: 120,
     });
     expect(rendered('en', grievance, names)).toContain('two groups stood on the two sides');
@@ -367,8 +367,8 @@ describe('a record is never shown as a record', () => {
     // many grievances and places the record holds so far. Never a nation, a
     // war or a treaty — only what the world measured.
     const open = event('people-conflict', {
-      phase: 'open', by: 'b-1', takerPeople: 'p9:b-1', wrongedPeople: 'p0:band',
-      peopleA: 'p0:band', peopleB: 'p9:b-1', peopleConflict: 'pc:p0:band>p9:b-1:100',
+      phase: 'open', by: 'b-1', takerPeople: 'p9:other', wrongedPeople: 'p0:band',
+      peopleA: 'p0:band', peopleB: 'p9:other', peopleConflict: 'pc:p0:band>p9:other:100',
       conflict: 'cf:1', campA: 'c1', campB: 'c2', x: 10, y: 20, kcal: 220,
       grievances: 1, camps: 2, pressesA: 0, pressesB: 1, lossA: 220, lossB: 0,
     });
@@ -386,8 +386,8 @@ describe('a record is never shown as a record', () => {
 
     // Another grievance between the same two peoples joins the same record.
     const spread = event('people-conflict', {
-      phase: 'spread', by: 'b-2', takerPeople: 'p9:b-1', wrongedPeople: 'p0:band',
-      peopleA: 'p0:band', peopleB: 'p9:b-1', peopleConflict: 'pc:p0:band>p9:b-1:100',
+      phase: 'spread', by: 'b-2', takerPeople: 'p9:other', wrongedPeople: 'p0:band',
+      peopleA: 'p0:band', peopleB: 'p9:other', peopleConflict: 'pc:p0:band>p9:other:100',
       conflict: 'cf:2', campA: 'c3', campB: 'c2', x: 30, y: 40, kcal: 90,
       grievances: 2, camps: 3, pressesA: 1, pressesB: 2, lossA: 310, lossB: 60,
     });
@@ -401,8 +401,8 @@ describe('a record is never shown as a record', () => {
     // A closed record says how it closed and what it cost in all: the two
     // sides' calories are told as one measured sum, never as praise or blame.
     const quiet = event('people-conflict', {
-      phase: 'closed', how: 'quiet', peopleA: 'p0:band', peopleB: 'p9:b-1',
-      peopleConflict: 'pc:p0:band>p9:b-1:100', grievances: 2, camps: 3,
+      phase: 'closed', how: 'quiet', peopleA: 'p0:band', peopleB: 'p9:other',
+      peopleConflict: 'pc:p0:band>p9:other:100', grievances: 2, camps: 3,
       pressesA: 1, pressesB: 2, lossA: 310, lossB: 60, involved: 2,
       since: 100, duration: 1440 * 400,
     });
@@ -414,8 +414,8 @@ describe('a record is never shown as a record', () => {
     expect(rendered('it', quiet)).toContain('370 kcal · 3 prese · 400 giorni');
 
     const ended = event('people-conflict', {
-      phase: 'closed', how: 'ended', stays: 'p0:band', peopleA: 'p0:band', peopleB: 'p9:b-1',
-      peopleConflict: 'pc:p0:band>p9:b-1:100', grievances: 1, camps: 2,
+      phase: 'closed', how: 'ended', stays: 'p0:band', peopleA: 'p0:band', peopleB: 'p9:other',
+      peopleConflict: 'pc:p0:band>p9:other:100', grievances: 1, camps: 2,
       pressesA: 0, pressesB: 1, lossA: 220, lossB: 0, involved: 1,
       since: 100, duration: 1440 * 12,
     });
