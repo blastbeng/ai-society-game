@@ -73,6 +73,8 @@ interface Run {
   peopleConflictSpanning: number;
   peopleConflictMaxGrievances: number;
   peopleConflictMaxCamps: number;
+  /** Records carried on to the group that kept a wronged ground (`phase: 'carried'`). */
+  peopleConflictCarried: number;
   peopleConflictQuiet: number;
   peopleConflictEnded: number;
   peopleConflictPressesA: number;
@@ -184,6 +186,7 @@ async function run(seed: number): Promise<Run> {
     peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
+    peopleConflictCarried: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
@@ -244,9 +247,11 @@ async function run(seed: number): Promise<Run> {
           if (d.how === 'quiet') count.peopleConflictQuiet += 1;
           else if (d.how === 'ended') count.peopleConflictEnded += 1;
         }
+        if (d.phase === 'carried') count.peopleConflictCarried += 1;
         console.log(JSON.stringify({
           seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: `people-conflict-${String(d.phase)}`,
           peopleConflict: d.peopleConflict, peopleA: d.peopleA, peopleB: d.peopleB,
+          wrongs: d.wrongs, fromPeople: d.fromPeople,
           takerPeople: d.takerPeople, wrongedPeople: d.wrongedPeople,
           conflict: d.conflict, campA: d.campA, campB: d.campB, by: d.by, kcal: d.kcal,
           how: d.how, stays: d.stays, grievances: d.grievances, camps: d.camps,
@@ -312,7 +317,7 @@ async function run(seed: number): Promise<Run> {
         peopleConflictList: rt.sim.peopleConflicts.map((p) => ({
           id: p.id, a: p.a, b: p.b, until: p.until, grievances: p.grievances.length, camps: p.camps.length,
           pressesA: p.pressesA, pressesB: p.pressesB, lossA: Math.round(p.lossA), lossB: Math.round(p.lossB),
-          involved: p.involved.length, since: p.since, resolved: p.resolved,
+          involved: p.involved.length, since: p.since, succeeds: p.succeeds, resolved: p.resolved,
         })),
         accords: rt.sim.accords.length,
         openAccords: rt.sim.accords.filter((a) => a.until === null).length,
@@ -366,6 +371,7 @@ async function run(seed: number): Promise<Run> {
   count.peopleConflictSpanning = pcs.filter((p) => p.grievances.length > 1).length;
   count.peopleConflictMaxGrievances = pcs.reduce((m, p) => Math.max(m, p.grievances.length), 0);
   count.peopleConflictMaxCamps = pcs.reduce((m, p) => Math.max(m, p.camps.length), 0);
+  count.peopleConflictCarried = pcs.filter((p) => p.succeeds !== null).length;
   count.peopleConflictQuiet = pcs.filter((p) => p.resolved?.kind === 'quiet').length;
   count.peopleConflictEnded = pcs.filter((p) => p.resolved?.kind === 'ended').length;
   count.peopleConflictPressesA = pcs.reduce((s, p) => s + p.pressesA, 0);
@@ -406,6 +412,7 @@ async function main(): Promise<void> {
     peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
+    peopleConflictCarried: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
@@ -441,6 +448,7 @@ async function main(): Promise<void> {
     totals.peopleConflictSpanning += r.peopleConflictSpanning;
     totals.peopleConflictMaxGrievances = Math.max(totals.peopleConflictMaxGrievances, r.peopleConflictMaxGrievances);
     totals.peopleConflictMaxCamps = Math.max(totals.peopleConflictMaxCamps, r.peopleConflictMaxCamps);
+    totals.peopleConflictCarried += r.peopleConflictCarried;
     totals.peopleConflictQuiet += r.peopleConflictQuiet;
     totals.peopleConflictEnded += r.peopleConflictEnded;
     totals.peopleConflictPressesA += r.peopleConflictPressesA;

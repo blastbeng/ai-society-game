@@ -876,7 +876,7 @@ describe('an accord between two peoples lays their wrongs down (S6, issue #27)',
     expect(rt.sim.bodies.find((b) => b.id === keeper.id)!.peopleId).toBe(band.id);
   });
 
-  it('parts nobody when no accord was broken, and counts a later take on the new people', () => {
+  it('parts nobody when no accord was broken, carries the wrongs to the new people, and counts later takes on it', () => {
     const noAccord = openGrievance(1234, true);
     const peoplesBefore = noAccord.rt.sim.peoples.length;
     const quiet = takeAgain(noAccord, 40);
@@ -897,22 +897,177 @@ describe('an accord between two peoples lays their wrongs down (S6, issue #27)',
       && (e.data as { cause?: string }).cause === 'wrong');
     expect(split).toBeDefined();
     const newPeopleId = (split!.data as { people: string }).people;
-    const recordsBefore = rt.sim.peopleConflicts.length;
-    // The record between the old pair is closed ended when the old people is
-    // gone; the next take is counted on the new people, read off the bodies
-    // that hold the two places now.
+    // Nobody stayed in the old people: it closes, its record closes ended, and
+    // the wrongs of the ground are carried on by the people that keeps it.
     expect(band.until).not.toBeNull();
     expect(wrong.until).not.toBeNull();
     expect(wrong.resolved?.kind).toBe('ended');
+    const carried = rt.sim.peopleConflicts.find((p) => p.until === null)!;
+    expect(carried, 'the wrongs of the ground outlive the people that held it').toBeDefined();
+    expect(carried.id).not.toBe(wrong.id);
+    expect(carried.succeeds).toBe(wrong.id);
+    expect(carried.since).toBe(wrong.since);
+    expect([carried.a, carried.b].sort()).toEqual([newPeopleId, taker.peopleId!].sort());
+    expect(carried.grievances).toEqual(wrong.grievances);
+    expect(carried.camps).toEqual(wrong.camps);
+    expect(carried.pressesA + carried.pressesB).toBeGreaterThanOrEqual(wrong.pressesA + wrong.pressesB);
+    expect(carried.lossA + carried.lossB).toBeGreaterThanOrEqual(wrong.lossA + wrong.lossB - 1e-6);
+    expect(carried.sentAt).toBeGreaterThanOrEqual(wrong.sentAt);
+    const carriedEvent = first.find((e) => e.kind === 'people-conflict'
+      && (e.data as { phase?: string }).phase === 'carried');
+    expect(carriedEvent, 'the chronicle must hear that the wrongs were carried on').toBeDefined();
+    const cd = carriedEvent!.data as Record<string, unknown>;
+    expect(cd.peopleConflict).toBe(carried.id);
+    expect(cd.peopleA).toBe(carried.a);
+    expect(cd.peopleB).toBe(carried.b);
+    expect(cd.wrongs).toBe(wrong.id);
+    expect(cd.fromPeople).toBe(band.id);
+    expect(cd.by).toBe((split!.data as { by: string }).by);
+    expect(cd.grievances).toBe(carried.grievances.length);
+    expect(cd.camps).toBe(carried.camps.length);
+    expect(rt.sim.peopleConflicts.filter((p) => p.until === null)).toEqual([carried]);
+    // The next take is counted on the carried record; no second record is
+    // opened for the new pair.
+    const pressesBefore = carried.pressesA + carried.pressesB;
     const second = takeAgain(opened, 40);
-    const openEvent = second.find((e) => e.kind === 'people-conflict'
-      && (e.data as { phase?: string }).phase === 'open');
-    expect(openEvent, 'a take after the parting is a wrong between the new people and the taker').toBeDefined();
-    const d = openEvent!.data as Record<string, unknown>;
+    expect(rt.sim.peopleConflicts.filter((p) => p.until === null)).toEqual([carried]);
+    expect(carried.pressesA + carried.pressesB).toBeGreaterThan(pressesBefore);
+    expect(second.filter((e) => e.kind === 'people-conflict'
+      && (e.data as { phase?: string }).phase === 'open')).toEqual([]);
+    // The carried record and the closing of the old one survive the snapshot.
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.peopleConflicts).toEqual(rt.sim.peopleConflicts);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(rt.row, rt.sim, 0));
+  });
+
+  it('spans more than one grievance: a carried record widens when a new grievance opens', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, campA, taker, witness } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    rt.sim.accords.push(newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id }));
+    takeAgain(opened, 40);
+    const carried = rt.sim.peopleConflicts.find((p) => p.until === null)!;
+    expect(carried.succeeds).toBe(wrong.id);
+    expect(carried.grievances).toHaveLength(1);
+    const newPeopleId = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)!.id;
+    expect([carried.a, carried.b]).toContain(newPeopleId);
+    // The shared ground is picked out, the grievance ends and the rest passes:
+    // the next take opens a new occasion that joins the carried record.
+    exhaustGrievance(opened);
+    const conflict = rt.sim.conflicts[0]!;
+    expect(conflict.resolved?.kind).toBe('exhausted');
+    const tick = rt.sim.lastBodyTick;
+    conflict.resolved!.at = tick - PRESS.REST_MINUTES - 1;
+    const events = takeAgain(opened, WAIT_MINUTES, true);
+    const spread = events.find((e) => e.kind === 'people-conflict' && (e.data as { phase?: string }).phase === 'spread');
+    expect(spread, 'a second grievance between the same two peoples must widen the carried record').toBeDefined();
+    const d = spread!.data as Record<string, unknown>;
+    expect(d.peopleConflict).toBe(carried.id);
     expect(d.wrongedPeople).toBe(newPeopleId);
     expect(d.takerPeople).toBe(taker.peopleId);
-    expect(d.peopleA === newPeopleId || d.peopleB === newPeopleId).toBe(true);
-    expect(rt.sim.peopleConflicts.length).toBeGreaterThan(recordsBefore);
+    expect(d.grievances).toBe(2);
+    expect(rt.sim.peopleConflicts).toHaveLength(2);
+    expect(carried.until).toBeNull();
+    expect(carried.grievances).toHaveLength(2);
+    expect(carried.grievances).toContain(conflict.id);
+    expect(rt.sim.conflicts).toHaveLength(2);
+    expect(rt.sim.peopleConflicts.filter((p) => p.grievances.length > 1)).toEqual([carried]);
+    // The spanning record survives the snapshot and the digest.
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.peopleConflicts).toEqual(rt.sim.peopleConflicts);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(rt.row, rt.sim, 0));
+  });
+
+  it('sends both places to the shared ground while the wrongs stand, and stops once an accord is kept', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, campA, campB } = opened;
+    const now = rt.sim.lastBodyTick;
+    holdAll(rt, now);
+    const conflict = rt.sim.conflicts[0]!;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const claimA = rt.sim.claims.find((c) => c.id === conflict.claimA)!;
+    const claimB = rt.sim.claims.find((c) => c.id === conflict.claimB)!;
+    const workable = overlapOf(rt.bodyWorld, claimA, claimB).workable!;
+    expect(workable).toBeTruthy();
+    // The place-level grievance falls quiet with nobody taking; the wrongs
+    // between the peoples still stand, and they send the places back to work.
+    conflict.lastPressAt = now - PRESS.QUIET_MINUTES - 1;
+    conflict.regardedAt = now - PRESS.REGARD_MINUTES - 1;
+    wrong.sentAt = now - PRESS.SEND_EVERY_MINUTES - 1;
+    const events = stepFrom(rt, now, 8);
+    const resolved = events.find((e) => e.kind === 'conflict' && (e.data as { phase?: string }).phase === 'resolved');
+    expect(resolved).toBeDefined();
+    expect(conflict.resolved?.kind).toBe('quiet');
+    expect(wrong.until).toBeNull();
+    const sent = (): Body[] => rt.sim.bodies.filter((b) => !b.cause && b.intent?.action === 'forage'
+      && b.intent.because === 'claim:press'
+      && Math.round(b.intent.x ?? NaN) === workable.x && Math.round(b.intent.y ?? NaN) === workable.y);
+    const camps = new Set(sent().map((b) => b.campId));
+    expect(camps.has(campA.id), 'the wronged place is sent to the shared ground').toBe(true);
+    expect(camps.has(campB.id), 'the other place is sent to the shared ground').toBe(true);
+    expect(wrong.sentAt).toBeGreaterThan(now);
+
+    // Laid down in an accord that was kept: the places send nobody, and the
+    // wrongs are not put to the question again until a new take.
+    const laid = openGrievance(1234, true);
+    const lrt = laid.rt;
+    const lnow = lrt.sim.lastBodyTick;
+    holdAll(lrt, lnow);
+    const lconflict = lrt.sim.conflicts[0]!;
+    const lwrong = lrt.sim.peopleConflicts[0]!;
+    const kept = newAccord(lwrong.a, lwrong.b, lnow - ACCORD.LIFE_MINUTES, {
+      wrongs: lwrong.id, by: laid.witness.id, with: laid.taker.id,
+    });
+    lrt.sim.accords.push(kept);
+    stepFrom(lrt, lnow, 8);
+    expect(kept.resolved?.kind).toBe('kept');
+    const later = lrt.sim.lastBodyTick;
+    holdAll(lrt, later);
+    lconflict.regardedAt = later - PRESS.REGARD_MINUTES - 1;
+    lconflict.sentAt = later - PRESS.SEND_EVERY_MINUTES - 1;
+    lwrong.sentAt = later - PRESS.SEND_EVERY_MINUTES - 1;
+    stepFrom(lrt, later, 8);
+    const stillSent = lrt.sim.bodies.filter((b) => !b.cause && b.intent?.action === 'forage'
+      && b.intent.because === 'claim:press');
+    expect(stillSent, 'no errand to the shared ground while the wrongs are laid down').toEqual([]);
+    const quiet = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    expect(quiet.maybeAccord(lrt), 'the wrongs laid down are not asked again').toBeNull();
+  });
+
+  it('does not put carried wrongs to the question again until the broken accord is old enough', async () => {
+    const opened = openGrievance(1234, true);
+    const { rt, taker, witness } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const accord = newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id });
+    rt.sim.accords.push(accord);
+    takeAgain(opened, 40);
+    const carried = rt.sim.peopleConflicts.find((p) => p.until === null)!;
+    expect(carried.succeeds).toBe(wrong.id);
+    expect(carried.until).toBeNull();
+    expect(accord.resolved?.kind).toBe('broken');
+    // The wrongs are measurable due, but the accord broken over the predecessor
+    // was broken on a recent minute: asking again waits `ACCORD.RETRY_MINUTES`.
+    const tick = rt.row.tick;
+    carried.since = tick - ACCORD.MIN_MINUTES - 10;
+    carried.lossA = ACCORD.MIN_LOSS_KCAL + 100;
+    carried.lossB = ACCORD.MIN_LOSS_KCAL + 100;
+    const fresh = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    expect(fresh.maybeAccord(rt), 'a fresh mind must wait after the accord was broken').toBeNull();
+    expect(rt.sim.accords).toHaveLength(1);
+    // Once the retry window has passed the question may be put again.
+    const old = tick - ACCORD.RETRY_MINUTES - 1;
+    accord.until = old;
+    accord.resolved = { ...accord.resolved!, at: old };
+    const patient = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    const pending = patient.maybeAccord(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+    expect(rt.sim.accords).toHaveLength(2);
+    const second = rt.sim.accords[1]!;
+    expect(second.wrongs).toBe(carried.id);
+    expect([second.a, second.b]).toEqual([carried.a, carried.b]);
   });
 
   it('closes kept after a fortnight when nothing breaks it, and ended when one people is no more', () => {

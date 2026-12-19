@@ -23,8 +23,8 @@ import {
   copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
   poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, settlementSignature, standingOf, talkCandidate, windPaysForALee, wordIndex, worldTime,
   energyFraction, openCamps, openPeoples, peopleOf, peopleOfCamp, peopleSignature,
-  ACCORD, accordDue, accordQuestion, latestAccordBetween, newAccord, openAccordBetween, openPeopleConflicts,
-  parseAccordAnswer,
+  ACCORD, accordDue, accordQuestion, latestAccordOnWrongs, newAccord, openAccordBetween, openPeopleConflicts,
+  parseAccordAnswer, peopleConflictLineage,
   type Accord, type AccordReading, type PeopleConflict,
   type Body, type CollectiveCluster, type Lexeme, type People, type ReflexChoice, type Settlement, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
@@ -1917,8 +1917,13 @@ export class Deliberator {
   /** Whether the wrongs between two peoples may be put to the question again. */
   private accordAskable(rt: WorldRuntime, wrong: PeopleConflict, tick: number): boolean {
     if (openAccordBetween(rt.sim.accords, wrong.a, wrong.b)) return false;
-    const latest: Accord | null = latestAccordBetween(rt.sim.accords, wrong.a, wrong.b);
-    if (!latest || latest.wrongs !== wrong.id) return true;
+    // The accord that bears on these wrongs is the latest one made between the
+    // two peoples or over this record or any record it carries on: a wronged
+    // ground that parted carried its wrongs, and the accord broken over them
+    // was broken on that minute.
+    const lineage = peopleConflictLineage(rt.sim.peopleConflicts, wrong);
+    const latest: Accord | null = latestAccordOnWrongs(rt.sim.accords, wrong, lineage);
+    if (!latest || latest.wrongs === null || !lineage.includes(latest.wrongs)) return true;
     if (latest.resolved?.kind === 'broken') {
       return latest.until != null && tick - latest.until >= ACCORD.RETRY_MINUTES;
     }

@@ -15,8 +15,9 @@ import {
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
  restingConflictBetween, PRESS, wronged,
  newPeopleConflict, notePeoplePress, normalizePeopleConflict, openPeopleConflictBetween, resolvePeopleConflict,
+ carryPeopleConflict, peopleConflictLineage,
  type PeopleConflict,
- ACCORD, normalizeAccord, openAccordBetween, resolveAccord, type Accord,
+ ACCORD, normalizeAccord, openAccordBetween, resolveAccord, wrongsLaidDown, type Accord,
  ageYearsAt, energyFraction,
  type Camp, type Claim, type Conflict, type ConflictResolution, type PlaceName, type Settlement,
 } from '@ais/world';
@@ -1372,6 +1373,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // a record opened by a take closes when a year passes without one or when
   // one of the two peoples is no more (S6, #27).
   stepPeopleConflicts(rt, out);
+  // The wrongs a record still holds keep the two peoples' places at their
+  // shared ground once it has rested: a grievance between places is one
+  // occasion, a record of wrongs outlives it (S6, #27).
+  pressForWrongs(rt);
   // The accords between two peoples, read after the wrongs have been closed:
   // one whose peoples still stand closes `kept` when it has lasted its life,
   // and one whose people is no more closes `ended` (S6, #27).
@@ -1585,10 +1590,12 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   const wrongedPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA);
   const takerPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campB);
   let brokenAgainst: People | null = null;
+  let brokenBy: string | null = null;
   if (wrongedPeople && takerPeople && wrongedPeople.id !== takerPeople.id) {
     const accord = openAccordBetween(rt.sim.accords, wrongedPeople.id, takerPeople.id);
     if (accord && resolveAccord(accord, 'broken', tick, event.bodyId, Math.round(kcal))) {
       brokenAgainst = wrongedPeople;
+      brokenBy = takerPeople.id;
       out.push({
         kind: 'accord',
         severity: 0.5,
@@ -1614,7 +1621,7 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     }
   }
   const partIfBroken = (): void => {
-    if (brokenAgainst) partWrongedPlace(rt, brokenAgainst, holder, tick, out);
+    if (brokenAgainst) partWrongedPlace(rt, brokenAgainst, holder, brokenBy, tick, out);
   };
   let conflict = openConflictBetween(rt.sim.conflicts, campA, campB);
   if (!conflict) {
@@ -1707,8 +1714,21 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
  * stands on the ground). A people id already taken on this minute is never
  * handed out twice — the next candidate leads instead, and with none the
  * parting waits for another minute.
+ *
+ * When the old people is left with nobody standing in it, the wrongs between it
+ * and the people that took from the ground are carried on by the new people
+ * (`carryPeopleConflict`): the record follows the ground that bore the wrong,
+ * the chronicle hears `phase: 'carried'`, and the old record closes `ended` in
+ * the same tick. A people that still holds another ground keeps its record.
  */
-function partWrongedPlace(rt: WorldRuntime, wrongedPeople: People, place: Camp, tick: number, out: SimEvent[]): void {
+function partWrongedPlace(
+  rt: WorldRuntime,
+  wrongedPeople: People,
+  place: Camp,
+  takerPeopleId: string | null,
+  tick: number,
+  out: SimEvent[],
+): void {
   const parters = holdersOf(place, rt.sim.bodies).filter((body) => body.peopleId === wrongedPeople.id);
   if (!parters.length) return;
   const adults = parters.filter((body) => ageYearsAt(body, tick) >= BODY.ADULT_AGE_YEARS);
@@ -1731,6 +1751,7 @@ function partWrongedPlace(rt: WorldRuntime, wrongedPeople: People, place: Camp, 
   const people = splitPeople(wrongedPeople, leader.id, place.id, place.id, 'wrong', tick);
   rt.sim.peoples.push(people);
   joinPeople(parters, people);
+  const stayed = holdersOfPeople(wrongedPeople, rt.sim.bodies).length;
   out.push({
     kind: 'people',
     severity: 0.6,
@@ -1743,10 +1764,46 @@ function partWrongedPlace(rt: WorldRuntime, wrongedPeople: People, place: Camp, 
       cause: people.cause,
       by: leader.id,
       movers: parters.length,
-      stayed: holdersOfPeople(wrongedPeople, rt.sim.bodies).length,
+      stayed,
       clock: worldTime(tick),
     },
   });
+  // The wrongs of the ground do not die with the people that laid the accord
+  // down for it: when the wronged people is left with nobody standing in it,
+  // the new people that holds the ground carries its wrongs on — the same
+  // minute of the first wrong, the same grievances, places, takes and calories
+  // (S6, issue #27). `stepPeopleConflicts` closes the old record `ended` in
+  // this same tick; the carried one stands.
+  if (stayed === 0 && takerPeopleId) {
+    const record = openPeopleConflictBetween(rt.sim.peopleConflicts, wrongedPeople.id, takerPeopleId);
+    const carried = record ? carryPeopleConflict(record, wrongedPeople.id, people.id, tick) : null;
+    if (record && carried) {
+      rt.sim.peopleConflicts.push(carried);
+      out.push({
+        kind: 'people-conflict',
+        severity: 0.4,
+        data: {
+          phase: 'carried',
+          peopleConflict: carried.id,
+          peopleA: carried.a,
+          peopleB: carried.b,
+          wrongs: record.id,
+          fromPeople: wrongedPeople.id,
+          by: leader.id,
+          x: Math.round(place.x),
+          y: Math.round(place.y),
+          grievances: carried.grievances.length,
+          camps: carried.camps.length,
+          pressesA: carried.pressesA,
+          pressesB: carried.pressesB,
+          lossA: Math.round(carried.lossA),
+          lossB: Math.round(carried.lossB),
+          since: carried.since,
+          clock: worldTime(tick),
+        },
+      });
+    }
+  }
 }
 
 /**
@@ -1874,6 +1931,57 @@ function stepPeopleConflicts(rt: WorldRuntime, out: SimEvent[]): void {
 }
 
 /**
+ * The wrongs between two peoples keep their places at the shared ground (S6,
+ * issue #27).
+ *
+ * A grievance between places is one occasion: it ends when the shared ground is
+ * picked out, rests while the flora grows back, and of itself opens nothing
+ * new afterwards. A record of wrongs between two peoples outlives the occasion,
+ * so while it stands — and the two peoples laid nothing down in an accord that
+ * held — each of their places whose claims still overlap is sent to the shared
+ * ground on the grievance cadence, with the same gathering errand a resentful
+ * place already gives (`sendPresser`), once the ground has rested and while no
+ * occasion between the pair is open (that one sends its own). Nothing is
+ * forced: the bodies walk, gather and decide, and a take opens the next
+ * occasion and joins the same record (`notePeopleWrong`).
+ */
+function pressForWrongs(rt: WorldRuntime): void {
+  const tick = rt.sim.lastBodyTick;
+  for (const record of rt.sim.peopleConflicts) {
+    if (record.until !== null) continue;
+    if (tick - record.sentAt < PRESS.SEND_EVERY_MINUTES) continue;
+    const a = peopleOf(rt.sim.peoples, record.a);
+    const b = peopleOf(rt.sim.peoples, record.b);
+    if (!a || a.until !== null || !b || b.until !== null) continue;
+    if (openAccordBetween(rt.sim.accords, record.a, record.b)) continue;
+    if (wrongsLaidDown(rt.sim.accords, record, peopleConflictLineage(rt.sim.peopleConflicts, record))) continue;
+    const camps = openCamps(rt.sim.camps).map((camp) => ({
+      camp,
+      people: peopleOfCamp(rt.sim.peoples, rt.sim.bodies, camp.id)?.id ?? null,
+    }));
+    const campsA = camps.filter((c) => c.people === record.a).map((c) => c.camp);
+    const campsB = camps.filter((c) => c.people === record.b).map((c) => c.camp);
+    if (!campsA.length || !campsB.length) continue;
+    // One look per cadence, whether or not anyone can be sent: the record does
+    // not spend the tick measuring the same spent or resting ground.
+    record.sentAt = tick;
+    for (const campA of campsA) {
+      for (const campB of campsB) {
+        const claimA = claimOfCamp(rt.sim.claims, campA.id);
+        const claimB = claimOfCamp(rt.sim.claims, campB.id);
+        if (!claimA || claimA.until !== null || !claimB || claimB.until !== null) continue;
+        if (openConflictBetween(rt.sim.conflicts, campA.id, campB.id)) continue;
+        if (restingConflictBetween(rt.sim.conflicts, campA.id, campB.id, tick)) continue;
+        const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
+        if (overlap.tiles <= 0 || overlap.picked >= PRESS.SPENT_PICKED || !overlap.workable) continue;
+        sendPresser(rt, campA.id, overlap.workable.x, overlap.workable.y, tick);
+        sendPresser(rt, campB.id, overlap.workable.x, overlap.workable.y, tick);
+      }
+    }
+  }
+}
+
+/**
  * Close the accords between two peoples (S6, issue #27).
  *
  * Read once per tick after the wrongs between peoples have been closed. An
@@ -1985,12 +2093,17 @@ function stepConflict(rt: WorldRuntime, out: SimEvent[]): void {
     }
     if (!overlap.workable) continue;
     // Two peoples that have laid their wrongs down stop sending their own to
-    // work the shared ground while the accord stands (S6, #27). `sentAt` is
-    // not moved, so the errands resume when the accord is broken.
+    // work the shared ground while the accord stands, and for as long as the
+    // wrongs the accord held over are not taken again (S6, #27). `sentAt` is
+    // not moved, so the errands resume when the accord is broken or the wrongs
+    // are alive again.
     const heldA = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, conflict.a);
     const heldB = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, conflict.b);
-    if (heldA && heldB && heldA.id !== heldB.id
-      && openAccordBetween(rt.sim.accords, heldA.id, heldB.id)) continue;
+    if (heldA && heldB && heldA.id !== heldB.id) {
+      if (openAccordBetween(rt.sim.accords, heldA.id, heldB.id)) continue;
+      const wrongs = openPeopleConflictBetween(rt.sim.peopleConflicts, heldA.id, heldB.id);
+      if (wrongs && wrongsLaidDown(rt.sim.accords, wrongs, peopleConflictLineage(rt.sim.peopleConflicts, wrongs))) continue;
+    }
     if (tick - conflict.sentAt < PRESS.SEND_EVERY_MINUTES) continue;
     conflict.sentAt = tick;
     sendPresser(rt, conflict.a, overlap.workable.x, overlap.workable.y, tick);

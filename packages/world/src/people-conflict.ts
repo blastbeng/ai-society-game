@@ -51,6 +51,18 @@ export interface PeopleConflict {
   lossB: number;
   /** The minute of the last take either way. */
   lastWrongAt: number;
+  /**
+   * The minute the wrongs last sent the two peoples' places to work a shared
+   * ground (set once per cadence, before the walkers are chosen), so the
+   * record presses no faster than a grievance between places does.
+   */
+  sentAt: number;
+  /**
+   * The record this one carries on, when the wronged ground parted from its
+   * people and the people that held it was no more (`carryPeopleConflict`).
+   * The wrongs are the same wrongs; only the side that bore them is new.
+   */
+  succeeds: string | null;
   /** The bodies whose takes counted as wrongs between the two peoples. */
   involved: string[];
   /** How it closed, or null while it lasts. */
@@ -119,9 +131,85 @@ export function newPeopleConflict(
     lossA: 0,
     lossB: 0,
     lastWrongAt: tick,
+    sentAt: tick,
+    succeeds: null,
     involved: [],
     resolved: null,
   };
+}
+
+/**
+ * Carry a record of wrongs on to the people that now holds the wronged ground.
+ *
+ * A ground wronged after an accord was laid down parts from its people
+ * (`partWrongedPlace` in the server): when the old people is left with nobody
+ * standing in it, the wrongs it bore are the wrongs of the ground it held, and
+ * the people founded over that ground carries them on. The history is copied —
+ * the minute of the first wrong, the grievances, the places, the takes and the
+ * calories of each side, the bodies involved — with the sides put in canonical
+ * order for the new pair. A closed record, an unrelated side or a new people
+ * that already is the other side carries nothing and returns null.
+ */
+export function carryPeopleConflict(
+  record: PeopleConflict,
+  fromPeople: string,
+  toPeople: string,
+  tick: number,
+): PeopleConflict | null {
+  if (record.until !== null) return null;
+  if (!fromPeople || !toPeople || fromPeople === toPeople) return null;
+  if (toPeople === record.a || toPeople === record.b) return null;
+  const fromIsA = record.a === fromPeople;
+  const other = fromIsA ? record.b : record.b === fromPeople ? record.a : null;
+  if (!other) return null;
+  const fromLeads = toPeople <= other;
+  const [a, b] = pair(toPeople, other);
+  const fromPresses = fromIsA ? record.pressesA : record.pressesB;
+  const fromLoss = fromIsA ? record.lossA : record.lossB;
+  const otherPresses = fromIsA ? record.pressesB : record.pressesA;
+  const otherLoss = fromIsA ? record.lossB : record.lossA;
+  return {
+    id: peopleConflictId(a, b, record.since),
+    a,
+    b,
+    since: record.since,
+    until: null,
+    grievances: [...record.grievances],
+    camps: [...record.camps],
+    pressesA: fromLeads ? fromPresses : otherPresses,
+    pressesB: fromLeads ? otherPresses : fromPresses,
+    lossA: fromLeads ? fromLoss : otherLoss,
+    lossB: fromLeads ? otherLoss : fromLoss,
+    lastWrongAt: Math.max(record.lastWrongAt, tick),
+    sentAt: tick,
+    succeeds: record.id,
+    involved: [...record.involved],
+    resolved: null,
+  };
+}
+
+/**
+ * The ids of a record of wrongs and of every record it carries on, newest
+ * first. A record opened without carrying anything on has a lineage of one;
+ * a chain is walked until it ends, and a snapshot that named a cycle stops.
+ */
+export function peopleConflictLineage(records: readonly PeopleConflict[], record: PeopleConflict): string[] {
+  const out = [record.id];
+  const seen = new Set(out);
+  let current = record;
+  while (current.succeeds) {
+    const id = current.succeeds;
+    if (seen.has(id)) break;
+    const previous = records.find((r) => r.id === id) ?? null;
+    if (!previous) {
+      out.push(id);
+      break;
+    }
+    seen.add(id);
+    out.push(id);
+    current = previous;
+  }
+  return out;
 }
 
 /**
@@ -231,6 +319,8 @@ export function normalizePeopleConflict(raw: unknown): PeopleConflict | null {
     lossA,
     lossB,
     lastWrongAt: num(r.lastWrongAt, r.since),
+    sentAt: num(r.sentAt, r.since),
+    succeeds: typeof r.succeeds === 'string' && r.succeeds ? r.succeeds : null,
     involved: strings(r.involved),
     resolved,
   };

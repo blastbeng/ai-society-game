@@ -417,6 +417,26 @@ describe('a record is never shown as a record', () => {
     expect(spreadEn).toContain('3 places');
     expect(rendered('it', spread, names)).toContain('Un’altra contesa si è aggiunta ai torti tra due gruppi');
 
+    // The wronged ground parted from its people and the group that kept the
+    // ground carries the wrongs on: the same grievances and places, said as
+    // carried, with who led the parting and never a raw id.
+    const carried = event('people-conflict', {
+      phase: 'carried', peopleConflict: 'pc:p0:band>p9:other:100', peopleA: 'p0:band', peopleB: 'p9:other',
+      wrongs: 'pc:p5:x>p9:other:100', fromPeople: 'p5:x', by: 'b-1', x: 10, y: 20,
+      grievances: 1, camps: 2, pressesA: 0, pressesB: 1, lossA: 220, lossB: 0, since: 100,
+    });
+    const carriedEn = rendered('en', carried, names);
+    expect(carriedEn).toContain('A group that parted carries on the wrongs of the ground it keeps');
+    expect(carriedEn).toContain('Aru');
+    expect(carriedEn).toContain('1 grievance');
+    expect(carriedEn).toContain('2 places');
+    expect(carriedEn).not.toMatch(/b-[1-3]/);
+    const carriedIt = rendered('it', carried, names);
+    expect(carriedIt).toContain('Un gruppo che si è separato porta avanti i torti del luogo che tiene');
+    expect(carriedIt).toContain('Aru');
+    expect(carriedIt).toContain('1 contesa');
+    expect(carriedIt).toContain('2 luoghi');
+
     // A closed record says how it closed and what it cost in all: the two
     // sides' calories are told as one measured sum, never as praise or blame.
     const quiet = event('people-conflict', {
@@ -444,7 +464,7 @@ describe('a record is never shown as a record', () => {
     expect(rendered('it', ended)).toContain('I torti tra due gruppi si sono chiusi con un gruppo in meno');
     expect(rendered('it', ended)).toContain('220 kcal · 1 presa · 12 giorni');
     // A reader never sees the engine's raw form or an undefined field.
-    for (const text of [en, it_, spreadEn, quietEn, endedEn]) {
+    for (const text of [en, it_, spreadEn, carriedEn, carriedIt, quietEn, endedEn]) {
       expect(text).not.toContain('undefined');
       expect(text).not.toContain('{');
     }

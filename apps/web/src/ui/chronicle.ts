@@ -123,6 +123,7 @@ const T = {
     peopleConflict: 'Wrongs between two groups',
     peopleConflictOpen: 'A record of wrongs opened between two groups',
     peopleConflictSpread: 'Another grievance joined the wrongs between two groups',
+    peopleConflictCarried: 'A group that parted carries on the wrongs of the ground it keeps',
     peopleConflictQuiet: 'The wrongs between two groups fell quiet',
     peopleConflictEnded: 'The wrongs between two groups closed with one group gone',
     accord: 'An accord between two groups',
@@ -283,6 +284,7 @@ const T = {
     peopleConflict: 'Torti tra due gruppi',
     peopleConflictOpen: 'Un registro di torti si è aperto tra due gruppi',
     peopleConflictSpread: 'Un’altra contesa si è aggiunta ai torti tra due gruppi',
+    peopleConflictCarried: 'Un gruppo che si è separato porta avanti i torti del luogo che tiene',
     peopleConflictQuiet: 'I torti tra due gruppi si sono spenti nel silenzio',
     peopleConflictEnded: 'I torti tra due gruppi si sono chiusi con un gruppo in meno',
     accord: 'Un accordo tra due gruppi',
@@ -1099,6 +1101,13 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         const taker = typeof d.by === 'string' ? person(d.by) : null;
         const title = d.phase === 'open' ? t.peopleConflictOpen : t.peopleConflictSpread;
         return story(title, [[taker, kcal].filter(Boolean).join(' · '), grievances, places]);
+      }
+      if (d.phase === 'carried') {
+        // The wronged ground parted from its people and the people was left
+        // with nobody (`cause: 'wrong'`): the group that keeps the ground
+        // carries the wrongs on, the same grievances and places counted.
+        const leader = typeof d.by === 'string' ? person(d.by) : null;
+        return story(t.peopleConflictCarried, [leader, grievances, places]);
       }
       const how = d.how === 'ended' ? t.peopleConflictEnded : t.peopleConflictQuiet;
       const losses = typeof d.lossA === 'number' && typeof d.lossB === 'number'

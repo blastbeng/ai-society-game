@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCORD, WORLD, accordDue, accordId, accordQuestion, latestAccordBetween, newAccord, normalizeAccord,
-  openAccordBetween, openAccords, parseAccordAnswer, resolveAccord, type Accord, type AccordReading, type PeopleConflict,
+  ACCORD, WORLD, accordDue, accordId, accordQuestion, latestAccordBetween, latestAccordOnWrongs, newAccord,
+  newPeopleConflict, normalizeAccord, openAccordBetween, openAccords, parseAccordAnswer, resolveAccord,
+  wrongsLaidDown, type Accord, type AccordReading, type PeopleConflict,
 } from '../src/index';
 
 /**
@@ -69,6 +70,44 @@ describe('the accord between two peoples', () => {
     const second = opened('p:b', 'p:a', T0 + 5000);
     records.push(second);
     expect(latestAccordBetween(records, 'p:a', 'p:b')).toBe(second);
+  });
+
+  it('reads the accords of a record and of the records it carries on', () => {
+    const wrong = newPeopleConflict('p:b', 'p:z', 'cf:2', 'camp:b', 'camp:z', T0 + 500);
+    wrong.succeeds = 'pc:p:a>p:b:9000';
+    const records: Accord[] = [];
+    // An accord between the old pair over the record the new one carries on.
+    const first = newAccord('p:a', 'p:b', T0, { wrongs: 'pc:p:a>p:b:9000' });
+    records.push(first);
+    resolveAccord(first, 'broken', T0 + 400, 'b:2', 100);
+    expect(latestAccordOnWrongs(records, wrong, [wrong.id, 'pc:p:a>p:b:9000'])).toBe(first);
+    expect(latestAccordOnWrongs(records, wrong, [wrong.id])).toBeNull();
+    // A later accord made between the new pair is the latest one.
+    const second = newAccord('p:b', 'p:z', T0 + 600, { wrongs: wrong.id });
+    records.push(second);
+    expect(latestAccordOnWrongs(records, wrong, [wrong.id, 'pc:p:a>p:b:9000'])).toBe(second);
+    // An unrelated pair's accord bears on nothing here.
+    const other = newAccord('p:q', 'p:r', T0 + 700, { wrongs: 'pc:q>r:1' });
+    records.push(other);
+    expect(latestAccordOnWrongs(records, wrong, [wrong.id, 'pc:p:a>p:b:9000'])).toBe(second);
+    expect(latestAccordOnWrongs([other], wrong, [wrong.id])).toBeNull();
+  });
+
+  it('holds the wrongs laid down only while the latest accord was kept and no take came since', () => {
+    const wrong = newPeopleConflict('p:a', 'p:b', 'cf:1', 'camp:a', 'camp:b', T0);
+    const lineage = [wrong.id];
+    const kept = newAccord('p:a', 'p:b', T0, { wrongs: wrong.id });
+    resolveAccord(kept, 'kept', T0 + ACCORD.LIFE_MINUTES);
+    expect(wrongsLaidDown([kept], wrong, lineage)).toBe(true);
+    // A take after the accord closed makes the wrongs alive again.
+    wrong.lastWrongAt = kept.until! + 1;
+    expect(wrongsLaidDown([kept], wrong, lineage)).toBe(false);
+    // An open accord has not laid anything down yet; a broken one neither.
+    const open = newAccord('p:a', 'p:b', T0 + 100, { wrongs: wrong.id });
+    expect(wrongsLaidDown([kept, open], wrong, lineage)).toBe(false);
+    resolveAccord(open, 'broken', T0 + 200, 'b:1', 50);
+    expect(wrongsLaidDown([kept, open], wrong, lineage)).toBe(false);
+    expect(wrongsLaidDown([], wrong, lineage)).toBe(false);
   });
 
   it('closes once, keeps why and how much, and refuses a second close', () => {

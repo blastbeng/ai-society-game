@@ -110,6 +110,42 @@ export function latestAccordBetween(records: readonly Accord[], peopleA: string,
 }
 
 /**
+ * The latest accord that bears on a record of wrongs: one made between the two
+ * peoples of the record, or one whose `wrongs` is the record itself or a record
+ * it carries on (`peopleConflictLineage`). A ground that parted carried its
+ * wrongs, and the accord that was broken over them was broken on that minute:
+ * asking the same peoples for another accord reads the accord of the wrongs,
+ * never only the accord of their new ids.
+ */
+export function latestAccordOnWrongs(
+  records: readonly Accord[],
+  wrong: Pick<PeopleConflict, 'a' | 'b'>,
+  lineage: readonly string[],
+): Accord | null {
+  let latest: Accord | null = null;
+  for (const record of records) {
+    const pair = (record.a === wrong.a && record.b === wrong.b) || (record.a === wrong.b && record.b === wrong.a);
+    const over = record.wrongs !== null && lineage.includes(record.wrongs);
+    if (!pair && !over) continue;
+    if (!latest || record.since >= latest.since) latest = record;
+  }
+  return latest;
+}
+
+/**
+ * Whether the wrongs of a record stand laid down: the latest accord that bears
+ * on them closed `kept` (it held its whole life) and no take between the two
+ * peoples has happened since. While it holds, the places stop sending their
+ * own to the shared ground and nobody is asked to lay the same wrongs down
+ * again until a new take says they are alive.
+ */
+export function wrongsLaidDown(records: readonly Accord[], wrong: PeopleConflict, lineage: readonly string[]): boolean {
+  const latest = latestAccordOnWrongs(records, wrong, lineage);
+  if (!latest || latest.until === null || latest.resolved?.kind !== 'kept') return false;
+  return wrong.lastWrongAt <= latest.until;
+}
+
+/**
  * A record opened by two distinct peoples that laid their wrongs down.
  *
  * The two peoples are stored canonically; when the caller hands them the other
