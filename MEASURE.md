@@ -9755,3 +9755,87 @@ growing chronicle with nobody acting. **Secrecy audit:** `scripts/secrecy-scan.s
 no renderer, tile, sprite, camera or asset (simulation rules, tests, configuration doc); no
 runtime 3D. **Scale and art gates not exercised** (no pixel changed). **Purity:** green in CI.
 **Determinism and replay:** reload mismatches 0 / 0, digest mismatches 0 / 0.
+
+## Session 165 — the people, a group of living bodies that outlives the place it holds (2026-12-19, D81)
+
+S6's group primitive: a `Camp` is a place with a lifetime and a `Settlement` is that place
+measured on the ground, but neither is a group that endures — a whole move closes one place and
+opens another, a hunger split leaves two places side by side. The only thing that persists
+across those minutes is the bodies, so **who is a people is read off the bodies, not off the
+ground**. **Built (`d8710e8`):** `packages/world/src/people.ts` adds the `People` record
+(`id`, `since`, `until`, `origin` `born`/`split`, `fromId`, `by`, `fromCampId`, `toCampId`,
+`cause` `born`/`hunger`) — no name, nation, culture, territory or law in the engine —
+`Body.peopleId` (inherited from the mother, copied with the carrier of a carried child), the
+band's first people at t=0 (`foundedPeople`), a second people founded by a hunger split
+(`splitPeople` in `takePlace`, the goers join it, the stayers keep the old one), closing only
+when no living holder stands in it (`stepPeoples` → `people` `phase:'ended'`), the people of a
+place derived from the living bodies on it (`peopleOfCamp`, majority, ties to the older people
+then smaller id), the two peoples of a grievance recorded (`Conflict.peopleA/B`, rendered as
+"two groups stood on the two sides" when they differ), and the word a people is called is a
+lexicon word the band invents (`peopleSignature`, `peopleNamingPrompt`,
+`Deliberator.maybeNamePeople`, `NAMING.PEOPLE_CADENCE_MINUTES` 90, model answer or `reflexName`,
+copied with `copyWord` to the holders within earshot, read through the one `wordHeldBy` rule a
+place's name uses). Snapshot, loader and digest carry `peoples` (a snapshot written before
+peoples heals to one band at load); chronicle and i18n render `people` split/ended, `word`
+scope `people` and the two-peoples grievance in en/it.
+
+**The verified run** (`measure-conflict.yml` run `50431620626` on `d8710e8`, **400 simulated
+days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts `conflict-1234` /
+`conflict-7`):
+
+| seed | alive | people splits | people ended | peoples total | open peoples | people wars | conflicts | resolved (exhausted / yielded) | claims | first grievance | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 0 | 0 | 1 | 1 | 0 | 0 | 0 / 0 | 2 | — | 0 / 0 | true | 264 |
+| 7 | 21 | 1 | 0 | 2 | 2 | 1 | 1 | 1 / 0 | 15 | day 307, 179 tiles, 1 550 kcal | 0 / 0 | true | 1 057 |
+
+- **Criterion 1 (a parting founds a second people, and it outlives the split).** Seed 7, day 307:
+  `people-split` — people `p441990:7-0`, `fromPeople` `p0:band`, cause `hunger`, by `7-0`,
+  **7 moved / 11 stayed**, from (-1648, 1134) to (-1630, 1152). At the day-350 sample alive 19,
+  openCamps 2, **openPeoples 2**, claims 2; at day 400 alive 21, `peoplesTotal` 2,
+  `openPeoplesNow` 2, `peopleEnded` 0 — both peoples still have living holders.
+- **Criterion 2 (a grievance between two places of two peoples records both sides).** Seed 7,
+  day 307: `g: k-1648:1134:342658 > k-1630:1152:441990:442012`, **`peopleA` `p0:band`,
+  `peopleB` `p441990:7-0`**, 179 tiles, by `7-11`, 1 550 kcal, `since` 442 012.05; resolved
+  `exhausted`, presses **393 / 134**, loss **200 668 / 614 175 kcal**, **18 involved**,
+  **4 980 min**. `peopleWars` = 1 (a conflict whose two sides stood in two differing peoples).
+- **Criterion 3 (the split is not a script and no people lives in the engine).** `packages/world/src/people.ts`
+  carries no name, kind, nation, war or treaty word; the name is a lexicon word (`peopleWord`,
+  `peopleSignature`) asked the way a place's name is (`peopleNamingPrompt`,
+  `NAMING.PEOPLE_CADENCE_MINUTES` 90) with a reflex fallback (`reflexName`), and the split's
+  cause is the world's own measured `hunger`.
+- **Criterion 4 (determinism).** Reload and digest mismatches `0 / 0` and `sameAfterReload: true`
+  on both seeds; the unit tests pin snapshot/digest round-trip and the t=0 ontology
+  (`peoples` one, `origin: 'born'`, every living body `peopleId` equal to it).
+
+**Trajectory note.** Up to the first grievance's `since` (442 012.05) the run is identical to
+session 164's baseline: the day-307 grievance is byte-identical to session 164's first one
+(179 tiles, 1 550 kcal). After the split the trajectory diverges from session 164's baseline
+because the new people-naming question shares the `WILL.MAX_IN_FLIGHT` 2 gate with talk and
+naming, and people words enter the lexicons — so this run's resolution of the same grievance
+differs (4 980 min, 393 / 134, 200 668 / 614 175 kcal against session 164's 5 940 min,
+381 / 203, 306 982 / 587 188 kcal). Divergence is expected when new state is added; it is
+declared, not hidden.
+
+**Honest limits and open questions.** The measurement ran 400 days with the gateway off: the
+**model** path of people naming is covered by unit tests, not by a live model; seed 1234 never
+splits inside 400 days (one people open, 0 grievances); `peopleEnded` stays 0 because both
+peoples still have living holders; the split cause is `hunger` only — no other parting
+mechanism exists yet; two nations, a war with a declared cause beyond one grievance between
+two peoples, diplomacy and treaties remain open for S6.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit` over the
+unit diff (`8588309..40c3c92`) — three hits, all LLM-context or prompt bounds
+(`holders.slice(0, NAMING.QUESTION_PEOPLE)`, `words.slice(0, NAMING.HABIT_EXAMPLES)`,
+`because.slice(0, 200)`); no state cap, no truncation. **Sandbox audit:** the only hits are the
+substring `quest` inside `question`/`questions` in comments and prompts; no objective, no
+state machine ends the world, a people assigns the player nothing; the idle measurement run
+`50431620626` with the gateway off produced a people split and a grievance-and-resolution with
+nobody acting. **Secrecy audit:** `scripts/secrecy-scan.sh` tree and `--history` **clean**
+before the documentation commit. **2D-isometric audit:** the diff touches no renderer, tile,
+sprite, camera or asset (simulation records, lexicon, naming, server wiring, chronicle, i18n,
+tests, measurement script); no runtime 3D. **Scale and art gates not exercised** (no pixel
+changed). **Purity:** green in CI. **Determinism and replay:** reload mismatches 0 / 0, digest
+mismatches 0 / 0, `sameAfterReload: true` on both seeds. **CI:** `50433831179` on `40c3c92`
+green in all eight jobs; earlier red runs `50431595577` on `d8710e8` (typecheck and shards 2–3)
+and `50432697398` on `e8b749b` (shard 2, the split test's event loop) were fixed in `e8b749b`
+and `40c3c92`.

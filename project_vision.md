@@ -12068,3 +12068,68 @@ an ending of the world), no state machine ends the world, the idle measurement r
 produced 8 grievances and 8 resolutions with nobody acting; secrecy scan tree and
 `--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale
 and art gates not exercised. Evidence: `MEASURE.md` §"Session 164".
+
+## Decision D81 — a people is a group of living bodies that outlives the place it holds (2026-12-19, session 165)
+
+**The decision.** S6 needs groups that endure across moves and partings, but a `Camp` is a place
+with a lifetime and a `Settlement` is that place measured on the ground: when a camp moves whole
+the old place closes and a new one opens, and when it splits two places exist side by side. The
+only thing that persists across those minutes is the bodies. Since session 165 a **`People`**
+record (`packages/world/src/people.ts`) is a group of living bodies that claim a shared origin,
+held on every body as `Body.peopleId`, and it **outlives the places it holds**: a whole move
+keeps its people, a place that splits on hunger founds a new people off the one its leader stood
+in (`splitPeople` in `takePlace`, the goers join it and the stayers keep the old one), a child is
+born into its mother's people and a carried child goes with its carrier, and a people closes
+only when no living holder stands in it (`stepPeoples`, a `people` `phase:'ended'` chronicle
+event). The record is deliberately thin: `id = p<round(since)>:<by|band>`, `since`, `until`,
+`origin` (`born`/`split`), `fromId`, `by`, `fromCampId`, `toCampId`, `cause` (`born`/`hunger`).
+**There is no name, no nation, no tribe, no culture, no territory and no law in the engine.**
+
+**Why read the people off the bodies and not off the places.** A camp cannot disagree with the
+people standing on it if the question is derived every time it is asked: `peopleOfCamp(peoples,
+bodies, campId)` takes the people most living holders of that place stand in (ties to the older
+people, then the smaller id); the dead do not hold a place or a people; a single body moving
+changes the answer only if it changes who stands there most. The name of a people is a word the
+minds that stand in it say in their own lexicon (`peopleSignature` / `peopleWord`), asked the
+way a place's name is (`peopleNamingPrompt`, `NAMING.PEOPLE_CADENCE_MINUTES` 90, model answer
+or `reflexName` fallback, copied to the holders within earshot with `copyWord`), read through the
+one `wordHeldBy` rule — never a field of the record, never an authored label. A grievance between
+two places records the peoples each side stood in (`Conflict.peopleA/B`) and the chronicle says
+"two groups stood on the two sides" when they differ; it is still only a record of a take with a
+measured loss in kcal.
+
+**Trade-offs.** (1) Naming a people is a new LLM question sharing the `WILL.MAX_IN_FLIGHT` (2)
+gate with talk and naming, so after a split it can hold back another question on that turn — the
+measured trajectory diverges from session 164's after the split (declared in `MEASURE.md`).
+(2) A people is closed when its last living holder dies; a group whose people all died and whose
+splinter still lives ends without a successor record — history keeps both records and their
+`fromId` link. (3) The only parting cause the world has yet is `hunger`; the type leaves room
+for others only when a mechanism measures them, never as a written catalogue. (4) Snapshot,
+loader and digest carry `peoples`; a snapshot written before peoples heals to one band at load
+(`foundedPeople`), never inventing a parting the world did not see.
+
+**Measured** (`measure-conflict.yml` run `50431620626` on `d8710e8`, 400 simulated days, gateway
+off, both seeds success): seed 7 — one people split on day 307 (`p441990:7-0` from `p0:band`,
+cause `hunger`, by `7-0`, 7 moved / 11 stayed), the day-307 grievance carried `peopleA`
+`p0:band` / `peopleB` `p441990:7-0` (179 tiles, 1 550 kcal, resolved `exhausted` day 310 after
+4 980 min, presses 393 / 134, loss 200 668 / 614 175 kcal, 18 involved, `peopleWars` 1), **two
+peoples open** at day 400, mismatches 0 / 0, `sameAfterReload: true`, 1 057 CPU s; seed 1234 —
+no split, one people open, 0 grievances, mismatches 0 / 0, `sameAfterReload: true`, 264 CPU s.
+Up to the first grievance's `since` (442 012.05) the run is identical to session 164's baseline.
+
+**Tests.** 19 new (`packages/world/test/people.test.ts` 10, `apps/server/test/people.test.ts` 8,
+`apps/web/test/chronicle.test.ts` 1) plus conflict coverage for `Conflict.peopleA/B` (default
+null, explicit two peoples, legacy record, two-peoples grievance across save and reload), and the
+t=0 ontology test now names `peoples`. **CI** `50433831179` on `40c3c92` green in all eight jobs.
+
+**Honest limits and open questions.** 400 days with the gateway off: the model path of people
+naming is covered by unit tests only; seed 1234 does not split inside the window; `peopleEnded`
+stays 0; the parting cause is `hunger` only; two nations, a war with a declared cause beyond one
+grievance between two peoples, diplomacy and treaties remain open for S6.
+
+*Verified.* CI `50433831179` on `40c3c92` green in all eight jobs; measurement `50431620626` both
+seeds success; cap audit: three hits, all LLM-context/prompt slices, no state cap; sandbox
+audit: only `quest` inside `question(s)`, no state machine ends the world, idle measurement run
+produced a people split and a grievance with nobody acting; secrecy scan tree and `--history`
+clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale and art gates not
+exercised. Evidence: `MEASURE.md` §"Session 165".

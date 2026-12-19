@@ -984,6 +984,7 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `NAMING.CADENCE_MINUTES` | `20` | simulated minutes between two naming questions: a newborn is named inside the hour it is born |
 | `NAMING.CONCEPT_CADENCE_MINUTES` | `45` | simulated minutes between two questions for a word for an idea |
 | `NAMING.SETTLEMENT_CADENCE_MINUTES` | `90` | simulated minutes between two questions for a word for a settlement nobody has named yet: slower than an idea, because a place keeps its name as long as it is held |
+| `NAMING.PEOPLE_CADENCE_MINUTES` | `90` | simulated minutes between two questions for a word for a people nobody in it has named yet: the same cadence as a settlement, because a people outlives the ground it holds |
 | `NAMING.QUESTION_PEOPLE` | `12` | people described in one question (a context budget: the rest are named by the next cadence) |
 | `NAMING.ANSWER_TOKENS` | `1200` | room the **answer** to a naming question is given. A naming answer is a batch (an id and one to three sounds per person, in JSON); at the engine's default 700 a reasoning model spent everything it had thinking and answered nothing, and the band came back named by the reflex while a model was answering |
 | `NAMING.PARTS_MIN` / `PARTS_MAX` | `1` / `3` | words one name may hold — one is a name, three are a longer name; the world does not decide which of them is a "given" or a "family" name, because that distinction is a custom |
