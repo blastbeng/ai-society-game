@@ -1581,7 +1581,7 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   const takerPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campB);
   if (wrongedPeople && takerPeople && wrongedPeople.id !== takerPeople.id) {
     const accord = openAccordBetween(rt.sim.accords, wrongedPeople.id, takerPeople.id);
-    if (accord && resolveAccord(accord, 'broken', tick, event.bodyId, kcal)) {
+    if (accord && resolveAccord(accord, 'broken', tick, event.bodyId, Math.round(kcal))) {
       out.push({
         kind: 'accord',
         severity: 0.5,

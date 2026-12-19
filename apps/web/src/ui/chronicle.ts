@@ -460,7 +460,7 @@ function labelOf(lang: Lang, key: string): string {
  * record's own key, and calling it a person would be a lie about the record.
  */
 function isPersonKey(key: string): boolean {
-  return /Id$/.test(key) || /^(from|by|giver|source|target|to)$/.test(key);
+  return /Id$/.test(key) || /^(from|by|giver|source|target|to|with|taker)$/.test(key);
 }
 
 /** Every field of the record, labelled: the details panel, never a JSON dump. */
