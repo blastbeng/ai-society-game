@@ -117,6 +117,7 @@ const T = {
     namedGroup: 'named the group they belong to',
     people: 'A group apart',
     peopleSplit: 'A part of the band parted and took another ground',
+    peopleSchism: 'A place parted from the group it stood in and keeps its ground',
     peopleEnded: 'A group that stood apart is no more',
     conflictPeoples: 'two groups stood on the two sides',
     peopleConflict: 'Wrongs between two groups',
@@ -132,6 +133,7 @@ const T = {
     placeWhyBorn: 'born here',
     placeWhyWhole: 'the whole place moved',
     placeWhyHunger: 'the hungry set out',
+    peopleWhyWrong: 'the wrong broke the accord they had laid down',
     placeWhySpent: 'the ground was spent',
     placeWhySmall: 'the group was too small',
     placeFootprint: '{n} tiles, elevation {lo}–{hi}',
@@ -275,6 +277,7 @@ const T = {
     namedGroup: 'ha dato un nome al gruppo a cui appartiene',
     people: 'Un gruppo a parte',
     peopleSplit: 'Una parte della banda si è separata e ha preso un’altra terra',
+    peopleSchism: 'Una terra si è separata dal gruppo in cui stava e tiene il proprio suolo',
     peopleEnded: 'Un gruppo separato non c’è più',
     conflictPeoples: 'due gruppi stavano dai due lati',
     peopleConflict: 'Torti tra due gruppi',
@@ -290,6 +293,7 @@ const T = {
     placeWhyBorn: 'nato qui',
     placeWhyWhole: 'si è mossa l’intera terra',
     placeWhyHunger: 'sono partiti gli affamati',
+    peopleWhyWrong: 'il torto ha rotto l’accordo che avevano deposto',
     placeWhySpent: 'la terra era consumata',
     placeWhySmall: 'il gruppo era troppo piccolo',
     placeFootprint: '{n} tessere, livello {lo}–{hi}',
@@ -774,11 +778,14 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       // Nothing here is called a nation, a tribe or a culture.
       if (d.phase === 'split') {
         const leader = typeof d.by === 'string' ? person(d.by) : null;
-        const why = d.cause === 'hunger' ? t.placeWhyHunger : null;
+        const why = d.cause === 'hunger' ? t.placeWhyHunger
+          : d.cause === 'wrong' ? t.peopleWhyWrong : null;
         const movers = typeof d.movers === 'number' ? `${d.movers} ${lang === 'it' ? 'persone' : 'people'}` : null;
         const stayed = typeof d.stayed === 'number' && d.stayed > 0
           ? `${d.stayed} ${lang === 'it' ? 'rimaste' : 'stayed'}` : null;
-        return story(t.peopleSplit, [
+        // A parting on hunger took another ground; a ground wronged after the
+        // accord was laid down parts from its people and keeps its ground.
+        return story(d.cause === 'wrong' ? t.peopleSchism : t.peopleSplit, [
           leader ? `${lang === 'it' ? 'guidati da' : 'led by'} ${leader}` : null,
           why, movers, stayed,
         ]);

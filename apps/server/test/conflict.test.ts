@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACCORD, BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
-  foundedCamp, joinPeople, newAccord, overlapOf, rehome, splitPeople, type Body, type Camp, type Claim,
+  foundedCamp, joinPeople, newAccord, overlapOf, peopleOf, peopleOfCamp, rehome, splitPeople, type Body, type Camp, type Claim,
 } from '@ais/world';
 import { Deliberator } from '../src/deliberate';
 import {
@@ -792,6 +792,127 @@ describe('an accord between two peoples lays their wrongs down (S6, issue #27)',
     expect(record.resolved?.kcal).toBe(d.kcal);
     // The take that broke it is still a wrong between the two peoples.
     expect(wrong.pressesA + wrong.pressesB).toBeGreaterThan(pressesBefore);
+  });
+
+  it('parts the wronged ground from its people when the take breaks their accord, and nobody moves or dies', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, campA, taker, witness } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const band = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)!;
+    expect(band.id).toBe(wrong.a);
+    const record = newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id });
+    rt.sim.accords.push(record);
+    const livingBefore = rt.sim.bodies.filter((b) => !b.cause).map((b) => b.id).sort();
+    const parters = rt.sim.bodies.filter((b) => !b.cause && b.campId === campA.id && b.peopleId === band.id);
+    expect(parters.length).toBeGreaterThan(0);
+    const events = takeAgain(opened, 40);
+    const split = events.find((e) => e.kind === 'people'
+      && (e.data as { phase?: string; cause?: string }).phase === 'split'
+      && (e.data as { cause?: string }).cause === 'wrong');
+    expect(split, 'the wronged ground must part from the people that laid the wrongs down').toBeDefined();
+    const d = split!.data as Record<string, unknown>;
+    expect(d.fromPeople).toBe(band.id);
+    expect(d.from).toEqual({ x: Math.round(campA.x), y: Math.round(campA.y) });
+    expect(d.to).toEqual({ x: Math.round(campA.x), y: Math.round(campA.y) });
+    expect(parters.some((b) => b.id === d.by), 'the parting is led by a holder of the wronged ground').toBe(true);
+    expect(d.movers).toBe(parters.length);
+    expect(d.stayed).toBe(0);
+    const born = peopleOf(rt.sim.peoples, d.people as string)!;
+    expect(born.origin).toBe('split');
+    expect(born.cause).toBe('wrong');
+    expect(born.fromId).toBe(band.id);
+    expect(born.fromCampId).toBe(campA.id);
+    expect(born.toCampId).toBe(campA.id);
+    expect(born.by).toBe(d.by);
+    // The ground stays held by the people that stood on it and parted; the old
+    // people, which held nothing else, closes in the same tick.
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)?.id).toBe(born.id);
+    for (const body of parters) expect(rt.sim.bodies.find((b) => b.id === body.id)!.peopleId).toBe(born.id);
+    expect(band.until).not.toBeNull();
+    expect(events.some((e) => e.kind === 'people'
+      && (e.data as { phase?: string; people?: string }).phase === 'ended'
+      && (e.data as { people?: string }).people === band.id)).toBe(true);
+    // Nobody was moved and nobody died from the parting.
+    expect(rt.sim.bodies.filter((b) => !b.cause).map((b) => b.id).sort()).toEqual(livingBefore);
+    for (const body of parters) expect(rt.sim.bodies.find((b) => b.id === body.id)!.campId).toBe(campA.id);
+    // The record and the digest keep the parting.
+    const restored = createRuntime(prepareSave(rt));
+    expect(restored.sim.peoples).toEqual(rt.sim.peoples);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(rt.row, rt.sim, 0));
+  });
+
+  it('leaves the old people standing on the other ground it holds when one ground parts from it', () => {
+    const opened = openGrievance(1234, true);
+    const { rt, campA, taker, witness } = opened;
+    const now = rt.sim.lastBodyTick;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const band = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)!;
+    // One holder of the band keeps a second ground of its own, far from the
+    // contested lens: the band then holds two places.
+    const keeper = rt.sim.bodies.find((b) => !b.cause && b.id !== taker.id && b.id !== witness.id
+      && b.campId === campA.id && b.peopleId === band.id)!;
+    expect(keeper).toBeDefined();
+    const campC = foundedCamp(campA.x - 200, campA.y, now);
+    rt.sim.camps.push(campC);
+    rehome([keeper], campC);
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campC.id)?.id).toBe(band.id);
+    rt.sim.accords.push(newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id }));
+    const events = takeAgain(opened, 40);
+    const split = events.find((e) => e.kind === 'people'
+      && (e.data as { phase?: string; cause?: string }).phase === 'split'
+      && (e.data as { cause?: string }).cause === 'wrong');
+    expect(split).toBeDefined();
+    const d = split!.data as Record<string, unknown>;
+    expect(d.fromPeople).toBe(band.id);
+    expect(d.stayed).toBe(1);
+    const born = peopleOf(rt.sim.peoples, d.people as string)!;
+    expect(born.cause).toBe('wrong');
+    // The old people keeps the other ground and lives; the wronged ground is
+    // held by the people that parted from it.
+    expect(band.until).toBeNull();
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campC.id)?.id).toBe(band.id);
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)?.id).toBe(born.id);
+    expect(rt.sim.bodies.find((b) => b.id === keeper.id)!.peopleId).toBe(band.id);
+  });
+
+  it('parts nobody when no accord was broken, and counts a later take on the new people', () => {
+    const noAccord = openGrievance(1234, true);
+    const peoplesBefore = noAccord.rt.sim.peoples.length;
+    const quiet = takeAgain(noAccord, 40);
+    expect(quiet.some((e) => e.kind === 'people'
+      && (e.data as { phase?: string; cause?: string }).phase === 'split'
+      && (e.data as { cause?: string }).cause === 'wrong')).toBe(false);
+    expect(noAccord.rt.sim.peoples).toHaveLength(peoplesBefore);
+
+    const opened = openGrievance(1234, true);
+    const { rt, campA, taker, witness } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const band = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA.id)!;
+    rt.sim.accords.push(newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id }));
+    const first = takeAgain(opened, 40);
+    const split = first.find((e) => e.kind === 'people'
+      && (e.data as { phase?: string; cause?: string }).phase === 'split'
+      && (e.data as { cause?: string }).cause === 'wrong');
+    expect(split).toBeDefined();
+    const newPeopleId = (split!.data as { people: string }).people;
+    const recordsBefore = rt.sim.peopleConflicts.length;
+    // The record between the old pair is closed ended when the old people is
+    // gone; the next take is counted on the new people, read off the bodies
+    // that hold the two places now.
+    expect(band.until).not.toBeNull();
+    expect(wrong.until).not.toBeNull();
+    expect(wrong.resolved?.kind).toBe('ended');
+    const second = takeAgain(opened, 40);
+    const openEvent = second.find((e) => e.kind === 'people-conflict'
+      && (e.data as { phase?: string }).phase === 'open');
+    expect(openEvent, 'a take after the parting is a wrong between the new people and the taker').toBeDefined();
+    const d = openEvent!.data as Record<string, unknown>;
+    expect(d.wrongedPeople).toBe(newPeopleId);
+    expect(d.takerPeople).toBe(taker.peopleId);
+    expect(d.peopleA === newPeopleId || d.peopleB === newPeopleId).toBe(true);
+    expect(rt.sim.peopleConflicts.length).toBeGreaterThan(recordsBefore);
   });
 
   it('closes kept after a fortnight when nothing breaks it, and ended when one people is no more', () => {

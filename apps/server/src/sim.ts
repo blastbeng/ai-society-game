@@ -11,7 +11,7 @@ import {
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
- foundedPeople, joinPeople, normalizePeople, peopleOf, peopleOfCamp, splitPeople, type People,
+ foundedPeople, holdersOfPeople, joinPeople, normalizePeople, peopleId, peopleOf, peopleOfCamp, splitPeople, type People,
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
  restingConflictBetween, PRESS, wronged,
  newPeopleConflict, notePeoplePress, normalizePeopleConflict, openPeopleConflictBetween, resolvePeopleConflict,
@@ -1576,12 +1576,18 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   const y = typeof event.data.y === 'number' ? event.data.y : Math.round(holder.y);
   // A take between two peoples that have an open accord breaks it on this
   // minute: the wrong is still counted below like any other take, and the
-  // peoples' own places may go back to working the shared ground.
+  // peoples' own places may go back to working the shared ground. When the
+  // wronged ground was held by a people that had laid its wrongs down, the
+  // ground then parts from that people (`partWrongedPlace`, S6, issue #27):
+  // the wrong is counted on the record between the two peoples first, as it
+  // stood at the minute of the take, and the parting follows it.
   const wrongedPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA);
   const takerPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campB);
+  let brokenAgainst: People | null = null;
   if (wrongedPeople && takerPeople && wrongedPeople.id !== takerPeople.id) {
     const accord = openAccordBetween(rt.sim.accords, wrongedPeople.id, takerPeople.id);
     if (accord && resolveAccord(accord, 'broken', tick, event.bodyId, Math.round(kcal))) {
+      brokenAgainst = wrongedPeople;
       out.push({
         kind: 'accord',
         severity: 0.5,
@@ -1606,16 +1612,23 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
       });
     }
   }
+  const partIfBroken = (): void => {
+    if (brokenAgainst) partWrongedPlace(rt, brokenAgainst, holder, tick, out);
+  };
   let conflict = openConflictBetween(rt.sim.conflicts, campA, campB);
   if (!conflict) {
     const claimA = claimOfCamp(rt.sim.claims, campA);
     const claimB = claimOfCamp(rt.sim.claims, campB);
-    if (!claimA || !claimB) return;
+    if (!claimA || !claimB) {
+      partIfBroken();
+      return;
+    }
     if (restingConflictBetween(rt.sim.conflicts, campA, campB, tick)) {
       // The shared ground ended `exhausted` and its flora has not grown back
       // yet: the take still wrongs those close enough to see it, but no new
       // occasion opens on the same spent lens (session 164, D80).
       wrongedNear(rt, campA, x, y, event.bodyId, tick);
+      partIfBroken();
       return;
     }
     const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
@@ -1668,6 +1681,71 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   // counted on the record between those peoples, which outlives any one
   // overlap (S6, issue #27).
   notePeopleWrong(rt, conflict, campA, campB, x, y, kcal, event.bodyId, tick, out);
+  // The take that broke the accord is counted first and the wronged ground
+  // parts from its people after it: a place that has borne the wrong no longer
+  // stands in the people that laid the wrongs down.
+  partIfBroken();
+}
+
+/**
+ * The wronged place parts from the people that laid its wrongs down (S6, issue
+ * #27).
+ *
+ * A take by another people broke the accord over the wrongs on a ground the
+ * other people held (`takePress`): the holders of that ground who stood in the
+ * wronged people no longer stand in it. Nobody is moved and the ground stays
+ * occupied — the part is a people's, not a place's: a new people is founded
+ * over those holders off the old one, its cause the wrong the world measured,
+ * and the chronicle hears the parting like any other (`phase: 'split'`,
+ * `cause: 'wrong'`). A people that still holds another ground goes on holding
+ * it; when the wronged ground was its only one, nobody living stands in the
+ * old people any more and `stepPeoples` closes it later in the same tick.
+ *
+ * Who leads the parting is chosen the way a people's spokesbody is: the adult
+ * holder with the most left, ties to the smaller id (any holder when no adult
+ * stands on the ground). A people id already taken on this minute is never
+ * handed out twice — the next candidate leads instead, and with none the
+ * parting waits for another minute.
+ */
+function partWrongedPlace(rt: WorldRuntime, wrongedPeople: People, place: Camp, tick: number, out: SimEvent[]): void {
+  const parters = holdersOf(place, rt.sim.bodies).filter((body) => body.peopleId === wrongedPeople.id);
+  if (!parters.length) return;
+  const adults = parters.filter((body) => ageYearsAt(body, tick) >= BODY.ADULT_AGE_YEARS);
+  const pool = adults.length ? adults : parters;
+  const order = [...pool].sort((a, b) => {
+    const energy = energyFraction(b) - energyFraction(a);
+    if (Math.abs(energy) > 1e-9) return energy;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  let leader: Body | null = null;
+  for (const body of order) {
+    if (!peopleOf(rt.sim.peoples, peopleId(tick, body.id))) {
+      leader = body;
+      break;
+    }
+  }
+  if (!leader) return;
+  // The ground was not given up and none was taken: the place stays where it
+  // is, held by the people that stood on it and parted.
+  const people = splitPeople(wrongedPeople, leader.id, place.id, place.id, 'wrong', tick);
+  rt.sim.peoples.push(people);
+  joinPeople(parters, people);
+  out.push({
+    kind: 'people',
+    severity: 0.6,
+    data: {
+      phase: 'split',
+      people: people.id,
+      fromPeople: wrongedPeople.id,
+      from: { x: Math.round(place.x), y: Math.round(place.y) },
+      to: { x: Math.round(place.x), y: Math.round(place.y) },
+      cause: people.cause,
+      by: leader.id,
+      movers: parters.length,
+      stayed: holdersOfPeople(wrongedPeople, rt.sim.bodies).length,
+      clock: worldTime(tick),
+    },
+  });
 }
 
 /**
@@ -1692,20 +1770,14 @@ function notePeopleWrong(
   tick: number,
   out: SimEvent[],
 ): void {
-  // The side that took is the place the taker calls home: `conflict.b` is the
-  // place the grievance was first opened against. A later take may come the
-  // other way round, so the orientation is read off the take, not the record.
-  let takerPeople: string | null;
-  let wrongedPeople: string | null;
-  if (takerCamp === conflict.b) {
-    takerPeople = conflict.peopleB;
-    wrongedPeople = conflict.peopleA;
-  } else if (takerCamp === conflict.a) {
-    takerPeople = conflict.peopleA;
-    wrongedPeople = conflict.peopleB;
-  } else {
-    return;
-  }
+  // Which peoples the take was between is read off the living bodies that hold
+  // the two places at this minute, not off the pair the grievance captured
+  // when it opened (`Conflict.peopleA/B`, kept as provenance): a whole move
+  // keeps its people, but a ground can part from its people after a broken
+  // accord, and the wrong from then on is between the peoples that stand on
+  // the two places now.
+  const takerPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, takerCamp)?.id ?? null;
+  const wrongedPeople = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, wrongedCamp)?.id ?? null;
   if (!takerPeople || !wrongedPeople || takerPeople === wrongedPeople) return;
   const taker = peopleOf(rt.sim.peoples, takerPeople);
   const wrongedP = peopleOf(rt.sim.peoples, wrongedPeople);

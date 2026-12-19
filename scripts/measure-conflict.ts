@@ -20,7 +20,7 @@
 // the hot state and the digest. It writes no file and changes no state outside
 // its own process.
 
-import { WORLD, openCamps, openPeoples } from '@ais/world';
+import { WORLD, openCamps, openPeoples, peopleOfCamp } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, hotState, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
@@ -57,6 +57,10 @@ interface Run {
   openNow: number;
   /** Peoples founded by a parting (`people` split event), and closed (`ended`). */
   peopleSplits: number;
+  /** Partings where a wronged ground left its people after a broken accord (`cause: 'wrong'`). */
+  peopleSchisms: number;
+  /** Most grounds one people was seen holding at once (sampled and at the end). */
+  peopleMaxGrounds: number;
   peopleEnded: number;
   /** Grievances whose two sides stood in two different peoples. */
   peopleWars: number;
@@ -156,6 +160,19 @@ function reloadCheck(rt: WorldRuntime): { mismatch: number; digestMismatch: numb
   return { mismatch, digestMismatch, detail };
 }
 
+/** Most grounds held by any one people, read off the open camps: the people of a place is the majority of the living bodies standing on it. */
+function maxGroundsByPeople(rt: WorldRuntime): number {
+  const count = new Map<string, number>();
+  for (const camp of openCamps(rt.sim.camps)) {
+    const people = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, camp.id);
+    if (!people) continue;
+    count.set(people.id, (count.get(people.id) ?? 0) + 1);
+  }
+  let max = 0;
+  for (const n of count.values()) if (n > max) max = n;
+  return max;
+}
+
 async function run(seed: number): Promise<Run> {
   const rt: WorldRuntime = createRuntime({
     id: `conflict-${seed}`, name: `conflict-${seed}`, seed, owner_id: 'measure',
@@ -164,7 +181,7 @@ async function run(seed: number): Promise<Run> {
   const count: Run = {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
-    peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
@@ -206,6 +223,7 @@ async function run(seed: number): Promise<Run> {
         const d = e.data as Record<string, unknown>;
         if (d.phase === 'split') {
           count.peopleSplits += 1;
+          if (d.cause === 'wrong') count.peopleSchisms += 1;
           console.log(JSON.stringify({
             seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'people-split',
             people: d.people, fromPeople: d.fromPeople, cause: d.cause, by: d.by,
@@ -279,6 +297,7 @@ async function run(seed: number): Promise<Run> {
     const open = rt.sim.conflicts.filter((c) => c.until === null);
     if (open.length > count.maxOpen) count.maxOpen = open.length;
     const claims = rt.sim.claims.filter((c) => c.until === null);
+    count.peopleMaxGrounds = Math.max(count.peopleMaxGrounds, maxGroundsByPeople(rt));
     if (tick % (WORLD.MINUTES_PER_DAY * SAMPLE_DAYS) === 0) {
       console.log(JSON.stringify({
         seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'sample',
@@ -339,6 +358,7 @@ async function run(seed: number): Promise<Run> {
     && c.peopleA !== c.peopleB).length;
   count.peoplesTotal = rt.sim.peoples.length;
   count.openPeoplesNow = openPeoples(rt.sim.peoples).length;
+  count.peopleMaxGrounds = Math.max(count.peopleMaxGrounds, maxGroundsByPeople(rt));
   // The wrongs between two peoples, read off the state the run left behind.
   const pcs = rt.sim.peopleConflicts;
   count.peopleConflictTotal = pcs.length;
@@ -383,7 +403,7 @@ async function main(): Promise<void> {
   const totals = {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
-    peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictQuiet: 0, peopleConflictEnded: 0,
@@ -410,6 +430,8 @@ async function main(): Promise<void> {
     totals.openClaimsNow += r.openClaimsNow;
     totals.openNow += r.openNow;
     totals.peopleSplits += r.peopleSplits;
+    totals.peopleSchisms += r.peopleSchisms;
+    totals.peopleMaxGrounds = Math.max(totals.peopleMaxGrounds, r.peopleMaxGrounds);
     totals.peopleEnded += r.peopleEnded;
     totals.peopleWars += r.peopleWars;
     totals.peoplesTotal += r.peoplesTotal;

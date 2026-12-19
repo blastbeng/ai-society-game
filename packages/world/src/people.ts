@@ -18,7 +18,8 @@
  *
  * There is no nation, no tribe, no culture and no people's name in the engine:
  * a people is a set of living bodies that claim a shared origin, a parting has
- * a physical cause the world measured (hunger), and what the people is called is
+ * a physical cause the world measured (hunger, or a take that broke the accord
+ * the people had laid down), and what the people is called is
  * a word a mind says (`peopleSignature` / `peopleWord`), like any other word in
  * the lexicon. Two peoples clashing is a `Conflict` whose two sides carry the
  * peoples they stood in (`Conflict.peopleA` / `peopleB`) — still only a take,
@@ -30,8 +31,13 @@ import { type Lexeme, type NamedWord, wordHeldBy } from './lexicon';
 /** How a people came to exist. */
 export type PeopleOrigin = 'born' | 'split';
 
-/** Why a people came to exist, as the world measured it. */
-export type PeopleCause = 'born' | 'hunger';
+/**
+ * Why a people came to exist, as the world measured it: the band's own birth,
+ * a parting when the ground could not feed everybody (`hunger`), or a ground
+ * parting from its people when a take broke the accord they had laid down
+ * (`wrong`).
+ */
+export type PeopleCause = 'born' | 'hunger' | 'wrong';
 
 /**
  * A group of living bodies that claim a shared origin, for as long as somebody
@@ -60,7 +66,7 @@ export interface People {
   fromCampId: string | null;
   /** The place that was taken at the parting, or null at birth. */
   toCampId: string | null;
-  /** The cause the world measured, never a script: the band's birth, or hunger. */
+  /** The cause the world measured, never a script: birth, hunger, or a broken accord. */
   cause: PeopleCause;
 }
 
@@ -97,9 +103,10 @@ export function foundedPeople(tick: number): People {
  * another and the body that led them.
  *
  * The parting is a fact the world has already measured — the place was failing
- * some of its mouths and they set out (`comersTo`) — and this record only keeps
- * it: who led, which people they came from, the place given up and the place
- * taken, the cause, the minute. Handing the bodies to it is `joinPeople`.
+ * some of its mouths and they set out (`comersTo`), or a take broke the accord
+ * the people had laid down and a ground parted from it — and this record only
+ * keeps it: who led, which people they came from, the place given up and the
+ * place taken, the cause, the minute. Handing the bodies to it is `joinPeople`.
  */
 export function splitPeople(
   from: People | null,
@@ -214,8 +221,10 @@ export function normalizePeople(raw: unknown): People | null {
   if (typeof r.id !== 'string' || !r.id) return null;
   if (typeof r.since !== 'number' || !Number.isFinite(r.since)) return null;
   const origin: PeopleOrigin = r.origin === 'split' ? 'split' : 'born';
-  // A parting is a hunger parting: the only cause the mechanism has yet.
-  const cause: PeopleCause = origin === 'split' ? 'hunger' : 'born';
+  // A parting keeps the cause it was saved with; a snapshot written before a
+  // cause existed (or with an unknown one) is a hunger parting, the first the
+  // mechanism had.
+  const cause: PeopleCause = origin === 'split' ? (r.cause === 'wrong' ? 'wrong' : 'hunger') : 'born';
   return {
     id: r.id,
     since: r.since,

@@ -330,6 +330,23 @@ describe('a record is never shown as a record', () => {
     expect(it_).toContain('4 persone');
     expect(it_).toContain('3 rimaste');
 
+    // A ground wronged after its people had laid the wrongs down in an accord
+    // parts from that people and keeps its ground: the cause is the wrong, not
+    // hunger, and nobody took another ground.
+    const schism = event('people', { phase: 'split', by: 'b-1', cause: 'wrong', movers: 6, stayed: 0, from: { x: 10, y: 20 }, to: { x: 10, y: 20 } });
+    const sEn = rendered('en', schism, names);
+    expect(sEn).toContain('A place parted from the group it stood in and keeps its ground');
+    expect(sEn).toContain('led by Aru');
+    expect(sEn).toContain('the wrong broke the accord they had laid down');
+    expect(sEn).toContain('6 people');
+    expect(sEn).not.toContain('took another ground');
+    const sIt = rendered('it', schism, names);
+    expect(sIt).toContain('Una terra si è separata dal gruppo in cui stava e tiene il proprio suolo');
+    expect(sIt).toContain('guidati da Aru');
+    expect(sIt).toContain('il torto ha rotto l’accordo che avevano deposto');
+    expect(sIt).toContain('6 persone');
+    expect(sIt).not.toContain('un’altra terra');
+
     // The end of a group nobody living stands in any more: no cause, no blame,
     // only how long it lasted.
     const ended = event('people', { phase: 'ended', lastedMinutes: 1440 * 12 });

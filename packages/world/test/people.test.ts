@@ -239,4 +239,17 @@ describe('a people round-trips through a snapshot', () => {
       fromCampId: null, toCampId: null, cause: 'born',
     });
   });
+
+  it('keeps a parting on a wrong, and heals a snapshot written before the cause to hunger', () => {
+    const born = foundedPeople(0);
+    const schism = splitPeople(born, '7-5', 'k1', 'k1', 'wrong', 400);
+    expect(schism.cause).toBe('wrong');
+    expect(normalizePeople(JSON.parse(JSON.stringify(schism)))).toEqual(schism);
+    // A snapshot written before the cause existed carries none: it was a hunger
+    // parting, the first the mechanism had, and nothing is invented.
+    expect(normalizePeople({ id: 'p300:7-3', since: 300, origin: 'split' })?.cause).toBe('hunger');
+    expect(normalizePeople({ id: 'p300:7-3', since: 300, origin: 'split', cause: 'mystery' })?.cause).toBe('hunger');
+    // A people born with the band never takes a parting's cause.
+    expect(normalizePeople({ id: 'p0:band', since: 0, origin: 'born', cause: 'wrong' })?.cause).toBe('born');
+  });
 });
