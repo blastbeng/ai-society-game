@@ -19,7 +19,7 @@
 // snapshot and compares the hot state and the digest. It writes no file and
 // changes no state outside its own process.
 
-import { WORLD, openCamps } from '@ais/world';
+import { WORLD, openCamps, openPeoples } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, hotState, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
@@ -54,6 +54,13 @@ interface Run {
   claims: number;
   openClaimsNow: number;
   openNow: number;
+  /** Peoples founded by a parting (`people` split event), and closed (`ended`). */
+  peopleSplits: number;
+  peopleEnded: number;
+  /** Grievances whose two sides stood in two different peoples. */
+  peopleWars: number;
+  peoplesTotal: number;
+  openPeoplesNow: number;
   reloadMismatch: number;
   digestMismatch: number;
 }
@@ -106,6 +113,10 @@ function reloadCheck(rt: WorldRuntime): { mismatch: number; digestMismatch: numb
     mismatch += 1;
     diffPaths(JSON.parse(JSON.stringify(rt.sim.conflicts)), JSON.parse(JSON.stringify(restored.sim.conflicts)), 'conflicts', detail, 4);
   }
+  if (JSON.stringify(restored.sim.peoples) !== JSON.stringify(rt.sim.peoples)) {
+    mismatch += 1;
+    diffPaths(JSON.parse(JSON.stringify(rt.sim.peoples)), JSON.parse(JSON.stringify(restored.sim.peoples)), 'peoples', detail, 4);
+  }
   if (JSON.stringify(hotState(restored.sim)) !== beforeState) {
     mismatch += 1;
     diffPaths(JSON.parse(beforeState), JSON.parse(JSON.stringify(hotState(restored.sim))), 'state', detail, 6);
@@ -123,6 +134,7 @@ async function run(seed: number): Promise<Run> {
   const count: Run = {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
+    peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   const end = DAYS * WORLD.MINUTES_PER_DAY;
@@ -132,6 +144,24 @@ async function run(seed: number): Promise<Run> {
     rt.row.tick = tick;
     const events = stepRuntime(rt);
     for (const e of events) {
+      if (e.kind === 'people') {
+        const d = e.data as Record<string, unknown>;
+        if (d.phase === 'split') {
+          count.peopleSplits += 1;
+          console.log(JSON.stringify({
+            seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'people-split',
+            people: d.people, fromPeople: d.fromPeople, cause: d.cause, by: d.by,
+            movers: d.movers, stayed: d.stayed, from: d.from, to: d.to,
+          }));
+        } else if (d.phase === 'ended') {
+          count.peopleEnded += 1;
+          console.log(JSON.stringify({
+            seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'people-ended',
+            people: d.people, origin: d.origin, fromId: d.fromId, lastedMinutes: d.lastedMinutes,
+          }));
+        }
+        continue;
+      }
       if (e.kind !== 'conflict') continue;
       const d = e.data as Record<string, unknown>;
       if (d.phase === 'grievance') {
@@ -140,6 +170,7 @@ async function run(seed: number): Promise<Run> {
         console.log(JSON.stringify({
           seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'grievance',
           conflict: d.conflict, campA: d.campA, campB: d.campB,
+          peopleA: d.peopleA, peopleB: d.peopleB,
           claimA: d.claimA, claimB: d.claimB,
           a: d.a, b: d.b, x: d.x, y: d.y, tiles: d.tiles, by: d.by, kcal: d.kcal,
         }));
@@ -172,6 +203,7 @@ async function run(seed: number): Promise<Run> {
         seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'sample',
         alive: rt.sim.bodies.filter((b) => !b.cause).length,
         openCamps: openCamps(rt.sim.camps).length,
+        openPeoples: openPeoples(rt.sim.peoples).length,
         claims: claims.length,
         conflicts: rt.sim.conflicts.length,
         open: open.length,
@@ -209,6 +241,10 @@ async function run(seed: number): Promise<Run> {
   count.claims = rt.sim.claims.length;
   count.openClaimsNow = rt.sim.claims.filter((c) => c.until === null).length;
   count.openNow = rt.sim.conflicts.filter((c) => c.until === null).length;
+  count.peopleWars = rt.sim.conflicts.filter((c) => typeof c.peopleA === 'string' && typeof c.peopleB === 'string'
+    && c.peopleA !== c.peopleB).length;
+  count.peoplesTotal = rt.sim.peoples.length;
+  count.openPeoplesNow = openPeoples(rt.sim.peoples).length;
 
   // Reload from the world's own snapshot: the claims and the grievances are the
   // state, so they come back byte for byte and the digest covers them.
@@ -232,6 +268,7 @@ async function main(): Promise<void> {
   const totals = {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
+    peopleSplits: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   for (const seed of SEEDS) {
@@ -251,6 +288,11 @@ async function main(): Promise<void> {
     totals.claims += r.claims;
     totals.openClaimsNow += r.openClaimsNow;
     totals.openNow += r.openNow;
+    totals.peopleSplits += r.peopleSplits;
+    totals.peopleEnded += r.peopleEnded;
+    totals.peopleWars += r.peopleWars;
+    totals.peoplesTotal += r.peoplesTotal;
+    totals.openPeoplesNow += r.openPeoplesNow;
     totals.reloadMismatch += r.reloadMismatch;
     totals.digestMismatch += r.digestMismatch;
   }

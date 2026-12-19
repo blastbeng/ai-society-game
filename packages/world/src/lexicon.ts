@@ -89,6 +89,72 @@ export function wordIndex(host: { lexicon: Lexeme[] }): Map<string, Lexeme> {
   return out;
 }
 
+/** One word a group of minds speaks for one idea, and how many of them say it. */
+export interface NamedWord {
+  /** The idea the word names: the signature of the record it was given to. */
+  signature: string;
+  word: string;
+  kind: string;
+  /** How many of the minds given hold a live lexeme with this signature. */
+  holders: number;
+  /** Earliest minute the word was held under this signature. */
+  since: number;
+  /** The mind that said it first. */
+  by: string;
+  via: WordOrigin['via'];
+}
+
+/**
+ * The word a group of minds has for one idea, read off their lexicons.
+ *
+ * A word held by more minds wins; ties go to the older word and then to the
+ * lexicographically smaller one, so the answer is deterministic. Null while
+ * nobody has named the idea. One rule for every kind of thing the world names —
+ * a place, a people — never a copy of it per kind.
+ */
+export function wordHeldBy(hosts: ReadonlyArray<{ lexicon: readonly Lexeme[] }>, signature: string): NamedWord | null {
+  const byWord = new Map<string, { word: string; kind: string; hosts: Set<number>; since: number; by: string; via: WordOrigin['via'] }>();
+  hosts.forEach((host, index) => {
+    for (const lexeme of host.lexicon) {
+      if (lexeme.until !== null) continue;
+      if (lexeme.signature !== signature) continue;
+      const word = String(lexeme.word ?? '').trim();
+      if (!word) continue;
+      const key = word.toLowerCase();
+      let entry = byWord.get(key);
+      if (!entry) {
+        entry = { word, kind: lexeme.kind ?? '', hosts: new Set<number>(), since: lexeme.since, by: lexeme.origin.agent, via: lexeme.origin.via };
+        byWord.set(key, entry);
+      }
+      entry.hosts.add(index);
+      if (lexeme.since < entry.since) {
+        entry.since = lexeme.since;
+        entry.by = lexeme.origin.agent;
+        entry.via = lexeme.origin.via;
+      }
+    }
+  });
+  let best: NamedWord | null = null;
+  for (const entry of byWord.values()) {
+    const candidate: NamedWord = {
+      signature,
+      word: entry.word,
+      kind: entry.kind,
+      holders: entry.hosts.size,
+      since: entry.since,
+      by: entry.by,
+      via: entry.via,
+    };
+    if (!best
+      || candidate.holders > best.holders
+      || (candidate.holders === best.holders && candidate.since < best.since)
+      || (candidate.holders === best.holders && candidate.since === best.since && candidate.word < best.word)) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 /** The word this body uses for an idea, or null when it has none. */
 export function wordFor(host: { lexicon: Lexeme[] }, signature: string): Lexeme | null {
   let best: Lexeme | null = null;

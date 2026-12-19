@@ -22,8 +22,8 @@ import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
   copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
   poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, settlementSignature, standingOf, talkCandidate, windPaysForALee, wordIndex, worldTime,
-  energyFraction, openCamps,
-  type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Settlement, type Talk, type TalkLine, type Technique,
+  energyFraction, openCamps, openPeoples, peopleOf, peopleOfCamp, peopleSignature,
+  type Body, type CollectiveCluster, type Lexeme, type People, type ReflexChoice, type Settlement, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
 // The will lives behind its own entry point so that the browser bundle never
@@ -38,7 +38,7 @@ import {
 } from '@ais/world/speech';
 import {
   conceptNamingPrompt, conditionsOfRule, inheritedParts, nameFor, namingPrompt, parseConceptWord, parseName,
-  reflexName, settlementNamingPrompt, type BandHabit, type PersonName, type PersonToName,
+  peopleNamingPrompt, reflexName, settlementNamingPrompt, type BandHabit, type PersonName, type PersonToName,
 } from '@ais/world/naming';
 import { LlmClient, LlmUnavailable, jsonFromText, type LlmMetrics } from '@ais/llm';
 import type { MemoryStore } from '@ais/memory';
@@ -154,6 +154,12 @@ export interface WillStatus {
   namedPlaces: number;
   refusedPlaces: number;
   lastNamePlaceTick: number | null;
+  /** How often the world asks for a word for a people nobody has named yet. */
+  peopleMinutes: number;
+  /** Peoples named since the world began, and people names a validator refused. */
+  namedPeoples: number;
+  refusedPeoples: number;
+  lastNamePeopleTick: number | null;
   /**
    * How often the world asks what its shared mind should learn from next (S5).
    *
@@ -199,6 +205,8 @@ export interface DeliberatorOptions {
   wordMinutes?: number;
   /** How often the world asks for a word for a settlement nobody has named yet. */
   placeMinutes?: number;
+  /** How often the world asks for a word for a people nobody has named yet. */
+  peopleMinutes?: number;
   /** How often the world lets two people who could speak do it, simulated minutes. */
   talkMinutes?: number;
   /** How often the world asks what its shared mind should learn from next, simulated minutes. */
@@ -255,6 +263,7 @@ export class Deliberator {
   private readonly namingCadence: number;
   private readonly wordCadence: number;
   private readonly placeCadence: number;
+  private readonly peopleCadence: number;
   private readonly curateCadence: number;
   private readonly curateRetry: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
@@ -279,15 +288,19 @@ export class Deliberator {
   private lastNameTick: number | null = null;
   private lastNameConceptTick: number | null = null;
   private lastNamePlaceTick: number | null = null;
+  private lastNamePeopleTick: number | null = null;
   private nameInFlight = false;
   private wordInFlight = false;
   private placeInFlight = false;
+  private peopleInFlight = false;
   private named = 0;
   private refusedNames = 0;
   private namedIdeas = 0;
   private refusedWords = 0;
   private namedPlaces = 0;
   private refusedPlaces = 0;
+  private namedPeoples = 0;
+  private refusedPeoples = 0;
   private lastError: string | null = null;
   /** The last minute two people were let into a conversation, and how many. */
   private lastTalkTick: number | null = null;
@@ -345,6 +358,7 @@ export class Deliberator {
     this.namingCadence = opts.namingMinutes ?? NAMING.CADENCE_MINUTES;
     this.wordCadence = opts.wordMinutes ?? NAMING.CONCEPT_CADENCE_MINUTES;
     this.placeCadence = opts.placeMinutes ?? NAMING.SETTLEMENT_CADENCE_MINUTES;
+    this.peopleCadence = opts.peopleMinutes ?? NAMING.PEOPLE_CADENCE_MINUTES;
     // A conversation is the cheapest question the world asks and the most human:
     // two people standing near each other, asked what they say. It has its own
     // cadence, its own hold and its own silence.
@@ -439,6 +453,10 @@ export class Deliberator {
       namedPlaces: this.namedPlaces,
       refusedPlaces: this.refusedPlaces,
       lastNamePlaceTick: this.lastNamePlaceTick,
+      peopleMinutes: this.peopleCadence,
+      namedPeoples: this.namedPeoples,
+      refusedPeoples: this.refusedPeoples,
+      lastNamePeopleTick: this.lastNamePeopleTick,
       curateMinutes: this.curateCadence,
       curated: this.curated,
       refusedCuration: this.refusedCuration,
@@ -716,6 +734,7 @@ export class Deliberator {
     void this.maybeName(rt);
     void this.maybeNameConcept(rt);
     void this.maybeNamePlace(rt);
+    void this.maybeNamePeople(rt);
     // And the one that needs no model to be true: two people standing close
     // enough, with nothing failing on either of them, stop and turn to each
     // other. That much happens in the tick's own state before any word exists;
@@ -1526,21 +1545,7 @@ export class Deliberator {
       return a.id < b.id ? -1 : 1;
     })[0];
     if (!speaker) return;
-    const used = new Set<string>();
-    for (const body of rt.sim.bodies) {
-      for (const lexeme of body.lexicon) if (lexeme.until == null && lexeme.word) used.add(lexeme.word);
-    }
-    const taken = [...used];
-    const bandWords = new Map<string, { word: string; kind: string; holders: number }>();
-    for (const body of rt.sim.bodies) {
-      for (const lexeme of body.lexicon) {
-        if (lexeme.until != null || !lexeme.word) continue;
-        const held = bandWords.get(lexeme.word);
-        if (held) held.holders++;
-        else bandWords.set(lexeme.word, { word: lexeme.word, kind: lexeme.kind, holders: 1 });
-      }
-    }
-    const words = [...bandWords.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1));
+    const { taken, words } = this.bandWords(rt);
 
     let model: string | null = null;
     let answer = '';
@@ -1648,6 +1653,203 @@ export class Deliberator {
       latencyMs: 0,
       via: via === 'model' ? 'network' : 'outcome',
       input: { scope: 'place', signature: group.signature, campId: group.settlement.campId, holders: group.holders.map((b) => b.id) },
+      answer,
+      intention: null,
+      accepted: via === 'model',
+      reason,
+    });
+  }
+
+  /**
+   * Every word the band says right now: the taken sounds, and the words by how
+   * many living lexicons hold them (most used first), for the naming questions
+   * to show a model the habit it must fit.
+   */
+  private bandWords(rt: WorldRuntime): { taken: string[]; words: Array<{ word: string; kind: string; holders: number }> } {
+    const used = new Set<string>();
+    const wordCount = new Map<string, { word: string; kind: string; holders: number }>();
+    for (const body of rt.sim.bodies) {
+      for (const lexeme of body.lexicon) {
+        if (lexeme.until != null || !lexeme.word) continue;
+        used.add(lexeme.word);
+        const held = wordCount.get(lexeme.word);
+        if (held) held.holders++;
+        else wordCount.set(lexeme.word, { word: lexeme.word, kind: lexeme.kind, holders: 1 });
+      }
+    }
+    const words = [...wordCount.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1));
+    return { taken: [...used], words };
+  }
+
+  /**
+   * Ask for a word for a people nobody in it has named yet (S6).
+   *
+   * A people's name is a word a mind says: one of the living bodies that stand
+   * in it says it out loud (`nameIdea`) and the others within earshot adopt it
+   * (`copyWord`, with the same loss as any spoken word), like a place's name.
+   * The signature is the people's own identity (`peopleSignature`), never a
+   * label in the engine: two peoples may be called by two words, and a people
+   * nobody has named keeps no word.
+   *
+   * Only peoples somebody living stands in are asked about, and only while some
+   * holder has no word for it yet; a people that ended keeps whatever it was
+   * called.
+   */
+  maybeNamePeople(rt: WorldRuntime): Promise<void> | null {
+    if (this.peopleInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastNamePeopleTick != null && tick - this.lastNamePeopleTick < this.peopleCadence) return null;
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    const groups: Array<{ people: People; signature: string; holders: Array<WorldRuntime['sim']['bodies'][number]> }> = [];
+    for (const people of openPeoples(rt.sim.peoples)) {
+      const signature = peopleSignature(people.id);
+      const holders = living.filter((body) => body.peopleId === people.id && !wordIndex(body).has(signature));
+      if (holders.length) groups.push({ people, signature, holders });
+    }
+    if (!groups.length) return null;
+    // The people with the most holders who still have no word for it, then the
+    // oldest: the world names the people it has lived in longest first.
+    const group = groups.sort((a, b) =>
+      b.holders.length - a.holders.length
+      || a.people.since - b.people.since
+      || (a.people.id < b.people.id ? -1 : 1))[0];
+    if (!this.gate('people')) return null;
+    this.lastNamePeopleTick = tick;
+    this.peopleInFlight = true;
+    return this.namePeopleOf(rt, group, tick).finally(() => { this.peopleInFlight = false; this.settled(); });
+  }
+
+  private async namePeopleOf(
+    rt: WorldRuntime,
+    group: { people: People; signature: string; holders: Array<WorldRuntime['sim']['bodies'][number]> },
+    tick: number,
+  ): Promise<void> {
+    // The one who says it: the body that led the parting if it stands in the
+    // people and has no word yet, otherwise whoever has the most left.
+    const speaker = [...group.holders].sort((a, b) => {
+      const led = (b.id === group.people.by ? 1 : 0) - (a.id === group.people.by ? 1 : 0);
+      if (led) return led;
+      const energy = energyFraction(b) - energyFraction(a);
+      if (Math.abs(energy) > 1e-9) return energy;
+      return a.id < b.id ? -1 : 1;
+    })[0];
+    if (!speaker) return;
+    const { taken, words } = this.bandWords(rt);
+    const x = Math.round(group.holders.reduce((sum, b) => sum + b.x, 0) / group.holders.length);
+    const y = Math.round(group.holders.reduce((sum, b) => sum + b.y, 0) / group.holders.length);
+    const parent = peopleOf(rt.sim.peoples, group.people.fromId);
+    let grounds = 0;
+    for (const camp of openCamps(rt.sim.camps)) {
+      if (peopleOfCamp(rt.sim.peoples, rt.sim.bodies, camp.id)?.id === group.people.id) grounds++;
+    }
+
+    let model: string | null = null;
+    let answer = '';
+    let via: 'model' | 'reflex' = 'reflex';
+    let word: string | null = null;
+    let kind = '';
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = peopleNamingPrompt({
+          people: {
+            signature: group.signature,
+            x,
+            y,
+            togetherMinutes: Math.max(0, Math.round(tick - group.people.since)),
+            holders: group.holders.length,
+            grounds,
+            partedFrom: parent ? { id: parent.id, minutesAgo: Math.max(0, Math.round(tick - parent.since)) } : null,
+            standing: group.holders.slice(0, NAMING.QUESTION_PEOPLE).map((b) => ({
+              id: b.id,
+              name: b.name ? nameText(b.name) : null,
+              ageYears: Math.round(ageYearsAt(b, tick) * 10) / 10,
+              sex: b.sex,
+            })),
+          },
+          words: words.slice(0, NAMING.HABIT_EXAMPLES),
+          lang: 'en',
+        });
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true, maxTokens: NAMING.ANSWER_TOKENS },
+        );
+        model = completion.model;
+        answer = completion.content;
+        const verdict = parseConceptWord(jsonFromText(completion.content), { taken });
+        if (verdict.word) { word = verdict.word; kind = verdict.kind; via = 'model'; }
+        else { reason = verdict.reason; this.refusedPeoples++; }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = said(err);
+        reason = this.lastError;
+      }
+    }
+    if (!word) {
+      // No mind, no invented word: the reflex says a sound of the band's own,
+      // marked as the reflex, so the archive can tell an invented word from a
+      // fallen-back one for ever.
+      word = reflexName(group.signature, taken).join(' ');
+      reason = reason ?? 'no-model';
+      this.refusedPeoples++;
+    }
+    const named = nameIdea(speaker, {
+      id: `${speaker.id}:${Math.round(tick)}:pe`,
+      signature: group.signature,
+      word,
+      kind,
+      origin: { agent: speaker.id, tick, place: { x, y }, via: via === 'model' ? 'model' : 'outcome' },
+      tick,
+    });
+    if (!named) return;
+    this.namedPeoples++;
+    // The people hear it: everybody standing in it within earshot adopts it,
+    // with the loss of hearing it (the word drifts like any other word).
+    const heard: string[] = [];
+    for (const body of group.holders) {
+      if (body.id === speaker.id) continue;
+      if (Math.hypot(body.x - speaker.x, body.y - speaker.y) > NAMING.SPREAD_TILES) continue;
+      const copied = copyWord(named, body, {
+        id: `${body.id}:${Math.round(tick)}:pe`,
+        tick,
+        place: { x: speaker.x, y: speaker.y },
+        via: 'teaching',
+      }, Math.floor(tick / ONTOLOGY.TRANSMIT_CHECK_MINUTES));
+      if (copied) heard.push(body.id);
+    }
+    const because = typeof (jsonFromText(answer) as { because?: unknown } | null)?.because === 'string'
+      ? (jsonFromText(answer) as { because: string }).because.slice(0, 200)
+      : null;
+    this.emit?.({
+      kind: 'word',
+      severity: 0.25,
+      data: {
+        state: 'named',
+        scope: 'people',
+        signature: group.signature,
+        people: group.people.id,
+        place: { x, y },
+        word: named.word,
+        kind: named.kind,
+        holders: group.holders.length,
+        heardBy: heard.length,
+        bodyId: speaker.id,
+        via,
+        model,
+        x: Math.round(speaker.x * 10) / 10,
+        y: Math.round(speaker.y * 10) / 10,
+        because,
+      },
+    }, rt);
+    rt.sim.journal.push({
+      tick,
+      bodyId: speaker.id,
+      kind: 'name',
+      model,
+      latencyMs: 0,
+      via: via === 'model' ? 'network' : 'outcome',
+      input: { scope: 'people', signature: group.signature, people: group.people.id, holders: group.holders.map((b) => b.id) },
       answer,
       intention: null,
       accepted: via === 'model',

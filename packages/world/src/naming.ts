@@ -310,6 +310,58 @@ export function conceptNamingPrompt(ctx: {
 }
 
 /**
+ * The question for a word for a people nobody in it has named yet (S6).
+ *
+ * The same habit as a place (`settlementNamingPrompt`): the word is invented by
+ * a mind and falls back to the band's reflex sounds, and the people is described
+ * only by what the world measures of it — how long it has been together, how
+ * many stand in it, how many grounds it holds, whether it parted from another
+ * people. No cultural noun reaches the prompt because the engine has none.
+ */
+export function peopleNamingPrompt(ctx: {
+  people: {
+    /** `peopleSignature(id)`: the identity of the people, never a label. */
+    signature: string;
+    x: number;
+    y: number;
+    togetherMinutes: number;
+    holders: number;
+    grounds: number;
+    partedFrom: { id: string; minutesAgo: number } | null;
+    standing: Array<{ id: string; name: string | null; ageYears: number; sex: string }>;
+  };
+  /** The words these people already say for other things, most used first. */
+  words: Array<{ word: string; kind: string; holders: number }>;
+  lang: 'it' | 'en';
+}): { system: string; user: string } {
+  const system = [
+    'You are the naming habit of a small band of human beings who live in a world with empty hands: no writing, no books, no calendars.',
+    'These people now need the sound they will call themselves by. You produce that sound.',
+    'Invent the word yourself. Do NOT use a real word of English, Italian or any other language you know: make a new sound.',
+    'The word must fit the sounds these people already say, and it must be one to three short words. One or two is usual.',
+    'Reply with one JSON object and nothing else, exactly in this form:',
+    '{"word":"<the sound>","kind":"<one short sound for what sort of people it is>","because":"<one short sentence: what in their life made you choose this sound>"}',
+    'These people are described only by what the world measures of them (how long they have been together, how many stand in them, which grounds they hold, whether they parted from another people). Do not explain them back: name them.',
+  ].join(' ');
+  return {
+    system,
+    user: JSON.stringify({
+      the_people: {
+        signature: ctx.people.signature,
+        at: { x: ctx.people.x, y: ctx.people.y },
+        together_for_minutes: ctx.people.togetherMinutes,
+        how_many_stand_in_it: ctx.people.holders,
+        how_many_grounds_they_hold: ctx.people.grounds,
+        parted_from_another_people: ctx.people.partedFrom,
+        standing: ctx.people.standing,
+      },
+      words_this_band_already_says: ctx.words,
+      because_in: ctx.lang === 'it' ? 'italiano' : 'English',
+    }),
+  };
+}
+
+/**
  * Validate the word a model invented for an idea.
  *
  * The same gates as a name, minus the uniqueness of persons: two ideas may not

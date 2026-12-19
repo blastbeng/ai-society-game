@@ -254,6 +254,22 @@ describe('a grievance is an occasion with a measured cause', () => {
     expect(c.sentAt).toBe(100 - PRESS.SEND_EVERY_MINUTES);
   });
 
+  it('names the peoples the two places were held by, when the world could read them', () => {
+    const { a, b, overlap } = overlapping();
+    const plain = newConflict('a', 'b', a, b, overlap, 100);
+    expect(plain.peopleA).toBeNull();
+    expect(plain.peopleB).toBeNull();
+    const two = newConflict('a', 'b', a, b, overlap, 100, { a: 'p0:band', b: 'p300:7-3' });
+    expect(two.peopleA).toBe('p0:band');
+    expect(two.peopleB).toBe('p300:7-3');
+    // The record round-trips with both sides, and a legacy record without them
+    // reads as two sides nobody could name.
+    expect(normalizeConflict(JSON.parse(JSON.stringify(two)))).toEqual(two);
+    const legacy = normalizeConflict({ ...JSON.parse(JSON.stringify(two)), peopleA: undefined, peopleB: undefined });
+    expect(legacy!.peopleA).toBeNull();
+    expect(legacy!.peopleB).toBeNull();
+  });
+
   it('is found in either role while open, and never after it ended', () => {
     const { a, b, overlap } = overlapping();
     const c = newConflict('a', 'b', a, b, overlap, 100);

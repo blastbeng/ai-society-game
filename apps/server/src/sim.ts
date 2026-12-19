@@ -11,6 +11,7 @@ import {
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
+ foundedPeople, joinPeople, normalizePeople, peopleOf, peopleOfCamp, splitPeople, type People,
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
  restingConflictBetween, PRESS, wronged,
  ageYearsAt, energyFraction,
@@ -80,6 +81,21 @@ export interface SimState {
    * invent. It is the ground a group of people keeps its life on.
    */
   camps: Camp[];
+  /**
+   * The peoples: groups of living bodies that claim a shared origin, for as
+   * long as somebody stands in them (S6).
+   *
+   * A camp is a place with a lifetime; a people outlives the places it holds.
+   * The band is born in one people (`foundedPeople`) and every living body
+   * stands in it (`Body.peopleId`); a place that splits on hunger founds a new
+   * people off the one its leader stood in (`splitPeople`), and the goers —
+   * not the stayers — stand in it from that minute. A people nobody living
+   * stands in any more ends in `stepPeoples` and says so on the chronicle. No
+   * name, no nation, no culture: the name is a word in the lexicons
+   * (`peopleSignature` / `peopleWord`), and a grievance between two places of
+   * two peoples is still only the record of a take (`Conflict.peopleA/B`).
+   */
+  peoples: People[];
   /**
    * The settlements: places that were founded with a measured site, a footprint
    * on the ground with its elevation levels, and the cause the world recorded
@@ -308,6 +324,10 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
   // than the one they call home.
   const camp = foundedCamp(spawn.x, spawn.y, tick);
   rehome(bodies, camp);
+  // The band is born in one people: every living body stands in it from the
+  // first minute, and it lasts for as long as somebody living stands in it.
+  const people = foundedPeople(tick);
+  joinPeople(bodies, people);
   // The place the band is born on is already a settlement: the ground was
   // measured and its footprint recorded, and the reason is that they were born
   // there. No name and no kind — those are the world's to invent.
@@ -325,6 +345,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastEventAt: {},
     bodies,
     camps: [camp],
+    peoples: [people],
     settlements: [settlement],
     claims: [claim],
     // At t=0 there is one place, so there is no ground two places answer for
@@ -440,6 +461,28 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         body.homeX = home.x;
         body.homeY = home.y;
       }
+      /**
+       * The peoples of the bodies. A snapshot written before there were peoples
+       * holds none: the band is born into one on load, at the load's minute,
+       * because the world does not invent a parting it never saw. A body saved
+       * without a people (or naming one the record does not hold) stands in the
+       * people most of its place stands in, or in the first people the world has
+       * — never in none while it lives.
+       */
+      let peoples: People[];
+      if (Array.isArray(parsed.peoples) && parsed.peoples.length) {
+        peoples = parsed.peoples.map((p) => normalizePeople(p)).filter((p): p is People => p != null);
+      } else {
+        const born = foundedPeople(row.tick);
+        peoples = [born];
+        joinPeople(bodies, born);
+      }
+      for (const body of bodies) {
+        if (body.cause) continue;
+        if (peopleOf(peoples, body.peopleId)) continue;
+        const stand = peopleOfCamp(peoples, bodies, body.campId) ?? peoples[0] ?? null;
+        body.peopleId = stand ? stand.id : null;
+      }
       sim = {
         prevCategory: parsed.prevCategory,
         prevTemp: parsed.prevTemp,
@@ -454,6 +497,7 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         // seed: the same people, at the same places, as any other run of it.
         bodies,
         camps,
+        peoples,
         settlements,
         // A snapshot written before places answered for ground holds no claim
         // and no grievance: the past is not invented, `ensureClaims` lays the
@@ -1274,6 +1318,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // a strain is a duration and not an instant, and another ground is looked for
   // at most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
   stepCamp(rt, out);
+  // The peoples nobody living stands in any more close after the band has
+  // lived the tick: a people outlives the places it holds, and ends only when
+  // its last living holder is gone.
+  stepPeoples(rt, out);
   // The grievances between places whose ground overlaps, read once per tick
   // after the band has lived it: an overlap spent or gone quiet ends here, and
   // a place that resents sends its own people to work the ground (S6, #12).
@@ -1405,6 +1453,39 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
   });
 }
 
+/**
+ * Close the peoples nobody living stands in any more (S6).
+ *
+ * A people outlives the places it holds: when a camp closes its holders move
+ * on (`rehome`) and the people stays. It ends only when no living body stands
+ * in it any more — the last holder is dead and gone — and that minute is said
+ * on the chronicle: the end of a group is history, not a silent disappearance.
+ */
+function stepPeoples(rt: WorldRuntime, out: SimEvent[]): void {
+  const tick = rt.sim.lastBodyTick;
+  const alive = new Set<string>();
+  for (const body of rt.sim.bodies) {
+    if (body.cause || !body.peopleId) continue;
+    alive.add(body.peopleId);
+  }
+  for (const people of rt.sim.peoples) {
+    if (people.until !== null || alive.has(people.id)) continue;
+    people.until = tick;
+    out.push({
+      kind: 'people',
+      severity: 0.45,
+      data: {
+        phase: 'ended',
+        people: people.id,
+        origin: people.origin,
+        fromId: people.fromId,
+        lastedMinutes: Math.round(tick - people.since),
+        clock: worldTime(tick),
+      },
+    });
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Claims and grievances between places (S6, issue #12)                        */
 /* -------------------------------------------------------------------------- */
@@ -1457,7 +1538,15 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
       return;
     }
     const overlap = overlapOf(rt.bodyWorld, claimA, claimB);
-    conflict = newConflict(campA, campB, claimA, claimB, overlap, tick);
+    // The peoples the two places are held by, read off the living bodies that
+    // stand on them: a grievance between two places of two peoples is recorded
+    // as one, and the record names both sides (S6).
+    const heldByA = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campA);
+    const heldByB = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, campB);
+    conflict = newConflict(campA, campB, claimA, claimB, overlap, tick, {
+      a: heldByA ? heldByA.id : null,
+      b: heldByB ? heldByB.id : null,
+    });
     rt.sim.conflicts.push(conflict);
     out.push({
       kind: 'conflict',
@@ -1467,6 +1556,8 @@ function takePress(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
         conflict: conflict.id,
         campA,
         campB,
+        peopleA: conflict.peopleA,
+        peopleB: conflict.peopleB,
         claimA: claimA.id,
         claimB: claimB.id,
         a: { x: Math.round(holder.x), y: Math.round(holder.y) },
@@ -1608,6 +1699,8 @@ function resolveConflict(
       conflict: conflict.id,
       campA: conflict.a,
       campB: conflict.b,
+      peopleA: conflict.peopleA,
+      peopleB: conflict.peopleB,
       claimA: conflict.claimA,
       claimB: conflict.claimB,
       a: campA ? { x: Math.round(campA.x), y: Math.round(campA.y) } : { x: conflict.x, y: conflict.y },
@@ -1700,6 +1793,26 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     camp = foundCamp(rt.sim.camps, from, x, y, tick);
   }
   rehome(came.goers, camp);
+  // A place that splits on hunger founds a new people off the one its leader
+  // stood in: the goers — not the stayers — stand in it from this minute, and
+  // the group that parted is named by its cause (S6). A place that moved whole
+  // keeps its people: a group outlives the ground it holds. The parent is read
+  // before joining, while the leader still names it.
+  let parent: People | null = null;
+  let people: People | null = null;
+  if (came.split) {
+    parent = mover ? peopleOf(rt.sim.peoples, mover.peopleId) : null;
+    people = splitPeople(
+      parent,
+      event.bodyId ?? null,
+      from ? from.id : null,
+      camp.id,
+      came.because === 'hunger' ? 'hunger' : 'born',
+      tick,
+    );
+    rt.sim.peoples.push(people);
+    joinPeople(came.goers, people);
+  }
   // The new place answers for its own ground from this minute (S6, issue #12):
   // the claim is laid with the place, and the old claim is given up when the old
   // place closes with the move.
@@ -1765,6 +1878,24 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
       clock: worldTime(tick),
     },
   });
+  if (people) {
+    out.push({
+      kind: 'people',
+      severity: 0.55,
+      data: {
+        phase: 'split',
+        people: people.id,
+        fromPeople: parent ? parent.id : null,
+        from: from ? { x: from.x, y: from.y } : null,
+        to: { x: camp.x, y: camp.y },
+        cause: people.cause,
+        by: event.bodyId ?? null,
+        movers: came.goers.length,
+        stayed: from ? holdersOf(from, rt.sim.bodies).length : 0,
+        clock: worldTime(tick),
+      },
+    });
+  }
 }
 
 /** Is anybody still holding this idea, other than the body named? */

@@ -2612,6 +2612,12 @@ export const NAMING = {
    */
   SETTLEMENT_CADENCE_MINUTES: 90,
   /**
+   * How often the world asks for a word for a people nobody in it has named
+   * yet (simulated minutes). Like a place, a people outlives the question: the
+   * same cadence as a settlement, so the world can take its time over it.
+   */
+  PEOPLE_CADENCE_MINUTES: 90,
+  /**
    * How many people are described in one naming question. A context budget of a
    * single request, never a limit on who can be named: the next cadence names
    * the rest, and a world with a band of forty names forty people in five asks.

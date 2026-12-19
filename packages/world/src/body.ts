@@ -478,6 +478,14 @@ export interface Body {
    */
   campId: string | null;
   /**
+   * The people this body stands in (`People.id`), or null when it stands in
+   * none yet (a freshly built body before the world hands it one). A group that
+   * outlives the place it holds (S6): it is inherited from the mother, it goes
+   * with the one who carries a child, and it changes only when a parting founds
+   * a people the body leaves with — never because the place moved.
+   */
+  peopleId: string | null;
+  /**
    * A place this body was sent to make home and has not reached yet. The body
    * walks there and the place is founded when it arrives (`camp` event); the
    * errand expires after `CAMP.FOUNDING_LIMIT_MINUTES`, so a body that cannot
@@ -5941,6 +5949,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // A child is born on its mother's ground, and holds her place until it is
     // old enough to walk to another one.
     campId: mother.campId,
+    // And it is born into its mother's people: a parting is not something a
+    // child does before it can walk.
+    peopleId: mother.peopleId,
     founding: null,
     x: mother.x,
     y: mother.y,
@@ -6225,6 +6236,10 @@ function carry(bodies: Body[], tick: number): void {
     body.homeX = holder.homeX;
     body.homeY = holder.homeY;
     body.campId = holder.campId;
+    // A carried child stands in the carrier's people too: a parting takes the
+    // carrier and the child with them, and the child's people must not name the
+    // group it was carried away from.
+    body.peopleId = holder.peopleId;
     body.action = 'idle';
     body.engaged = false;
     body.goalX = null;
@@ -6406,6 +6421,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     homeX: spawn.x,
     homeY: spawn.y,
     campId: null,
+    peopleId: null,
     founding: null,
     facing: Math.floor(r(19) * 8),
     cause: null,
@@ -6654,6 +6670,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before there were places holds none, and is on no errand:
   // the world founds its place on load (`sim.restore`), which hands it the id.
   if (body.campId === undefined) body.campId = null;
+  // A snapshot written before there were peoples holds none: the world founds
+  // its first people on load and hands it to the bodies that have none.
+  if (body.peopleId === undefined) body.peopleId = null;
   if (body.founding === undefined) body.founding = null;
   for (const id of Object.keys(body.bonds)) body.bonds[id] = normalizeBond(id, body.bonds[id], tick);
   if (typeof body.distress !== 'number' || !Number.isFinite(body.distress)) body.distress = 0;

@@ -42,6 +42,8 @@ const KINDS = [
   'norm',
   // A share of a meal: the first exchange of matter between two adults.
   'share',
+  // A group of living bodies that parted and took another ground (S6).
+  'people',
 ];
 
 describe('a record is never shown as a record', () => {
@@ -306,6 +308,56 @@ describe('a record is never shown as a record', () => {
     const it_ = rendered('it', e);
     expect(it_).toContain('Aru ha restituito un pasto a Nemi');
     expect(it_).toContain('120 kcal di quanto doveva');
+  });
+
+  it('tells a people parting, its naming, and a grievance between two peoples', () => {
+    // A group of living bodies that stood apart: led by somebody, for a cause
+    // the world measured, how many went and how many stayed. Never a nation.
+    const split = event('people', { phase: 'split', by: 'b-1', cause: 'hunger', movers: 4, stayed: 3, to: { x: 10, y: 20 }, from: { x: 2, y: 3 } });
+    const en = rendered('en', split, names);
+    expect(en).toContain('A part of the band parted and took another ground');
+    expect(en).toContain('led by Aru');
+    expect(en).toContain('4 people');
+    expect(en).toContain('3 stayed');
+    expect(en).not.toMatch(/b-[1-3]/);
+    const it_ = rendered('it', split, names);
+    expect(it_).toContain('Una parte della banda si è separata');
+    expect(it_).toContain('guidati da Aru');
+    expect(it_).toContain('4 persone');
+    expect(it_).toContain('3 rimaste');
+
+    // The end of a group nobody living stands in any more: no cause, no blame,
+    // only how long it lasted.
+    const ended = event('people', { phase: 'ended', lastedMinutes: 1440 * 12 });
+    expect(rendered('en', ended)).toContain('A group that stood apart is no more');
+    expect(rendered('en', ended)).toContain('12 days');
+    expect(rendered('it', ended)).toContain('Un gruppo separato non c’è più');
+    expect(rendered('it', ended)).toContain('12 giorni');
+
+    // A word for a people is a word for what the band is, not for a place or a
+    // thing it does.
+    const named = event('word', { state: 'named', scope: 'people', bodyId: 'b-1', word: 'Karu', holders: 5 });
+    expect(rendered('en', named, names)).toContain('Aru named the group they belong to');
+    expect(rendered('en', named, names)).toContain('“Karu”');
+    expect(rendered('it', named, names)).toContain('ha dato un nome al gruppo a cui appartiene');
+    expect(rendered('en', event('word', { state: 'named', scope: 'place', bodyId: 'b-1', word: 'Karu', holders: 5 }), names))
+      .toContain('named a place the band holds');
+
+    // A grievance between two places held by two different peoples says so; the
+    // same band on both sides does not, and a record without peoples still reads.
+    const grievance = event('conflict', {
+      phase: 'grievance', by: 'b-1', campA: 'c1', campB: 'c2', peopleA: 'p0:band', peopleB: 'p9:b-1',
+      claimA: 'k1', claimB: 'k2', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, tiles: 6, kcal: 120,
+    });
+    expect(rendered('en', grievance, names)).toContain('two groups stood on the two sides');
+    expect(rendered('it', grievance, names)).toContain('due gruppi stavano dai due lati');
+    expect(rendered('en', event('conflict', {
+      phase: 'grievance', by: 'b-1', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, tiles: 6, kcal: 120,
+      peopleA: 'p0:band', peopleB: 'p0:band',
+    }), names)).not.toContain('two groups');
+    expect(rendered('en', event('conflict', {
+      phase: 'grievance', by: 'b-1', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, tiles: 6, kcal: 120,
+    }), names)).not.toContain('two groups');
   });
 
   it('does not shorten what it has no reason to shorten', () => {

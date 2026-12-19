@@ -55,6 +55,18 @@ export interface Conflict {
   /** The claim ids of the two places. */
   claimA: string;
   claimB: string;
+  /**
+   * The people most living holders of each place stood in when the grievance
+   * began (`peopleOfCamp` in `people.ts`), or null when none could be read.
+   *
+   * The two sides are two peoples exactly when both are named and they differ —
+   * a grief between a people and its own parting, for instance. It is a record
+   * and nothing more: the engine still has no word for a nation, a war or a
+   * treaty, and the only act a side takes is the gathering errand it already
+   * has (`stepConflict` in the server).
+   */
+  peopleA: string | null;
+  peopleB: string | null;
   /** The minute the grievance began. */
   since: number;
   /** The minute it ended, or null while it lasts. */
@@ -140,6 +152,7 @@ export function newConflict(
   claimB: Claim,
   overlap: ConflictOverlap,
   tick: number,
+  peoples: { a: string | null; b: string | null } = { a: null, b: null },
 ): Conflict {
   return {
     id: conflictId(campA, campB, tick),
@@ -147,6 +160,8 @@ export function newConflict(
     b: campB,
     claimA: claimA.id,
     claimB: claimB.id,
+    peopleA: peoples.a,
+    peopleB: peoples.b,
     since: tick,
     until: null,
     x: overlap.x,
@@ -267,6 +282,8 @@ export function normalizeConflict(raw: unknown): Conflict | null {
     b: r.b,
     claimA: typeof r.claimA === 'string' ? r.claimA : '',
     claimB: typeof r.claimB === 'string' ? r.claimB : '',
+    peopleA: typeof r.peopleA === 'string' ? r.peopleA : null,
+    peopleB: typeof r.peopleB === 'string' ? r.peopleB : null,
     since: r.since,
     until: typeof r.until === 'number' && Number.isFinite(r.until) ? r.until : null,
     x: num(r.x, 0),

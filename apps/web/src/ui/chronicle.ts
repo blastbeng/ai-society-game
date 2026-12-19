@@ -114,6 +114,11 @@ const T = {
     namedWord: 'named a thing the band does',
     namedPlace: 'named a place the band holds',
     namedPeople: 'named the people who had no name',
+    namedGroup: 'named the group they belong to',
+    people: 'A group apart',
+    peopleSplit: 'A part of the band parted and took another ground',
+    peopleEnded: 'A group that stood apart is no more',
+    conflictPeoples: 'two groups stood on the two sides',
     placeWhyBorn: 'born here',
     placeWhyWhole: 'the whole place moved',
     placeWhyHunger: 'the hungry set out',
@@ -257,6 +262,11 @@ const T = {
     namedWord: 'ha dato un nome a una cosa che la banda fa',
     namedPlace: 'ha dato un nome a un luogo della banda',
     namedPeople: 'ha dato un nome alle persone che non ne avevano',
+    namedGroup: 'ha dato un nome al gruppo a cui appartiene',
+    people: 'Un gruppo a parte',
+    peopleSplit: 'Una parte della banda si è separata e ha preso un’altra terra',
+    peopleEnded: 'Un gruppo separato non c’è più',
+    conflictPeoples: 'due gruppi stavano dai due lati',
     placeWhyBorn: 'nato qui',
     placeWhyWhole: 'si è mossa l’intera terra',
     placeWhyHunger: 'sono partiti gli affamati',
@@ -738,6 +748,26 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         : null;
       return story(t.campLeft, [held]);
     }
+    case 'people': {
+      // A group of living bodies that stood apart (S6): a parting founds it,
+      // and the same record closes when nobody living stands in it any more.
+      // Nothing here is called a nation, a tribe or a culture.
+      if (d.phase === 'split') {
+        const leader = typeof d.by === 'string' ? person(d.by) : null;
+        const why = d.cause === 'hunger' ? t.placeWhyHunger : null;
+        const movers = typeof d.movers === 'number' ? `${d.movers} ${lang === 'it' ? 'persone' : 'people'}` : null;
+        const stayed = typeof d.stayed === 'number' && d.stayed > 0
+          ? `${d.stayed} ${lang === 'it' ? 'rimaste' : 'stayed'}` : null;
+        return story(t.peopleSplit, [
+          leader ? `${lang === 'it' ? 'guidati da' : 'led by'} ${leader}` : null,
+          why, movers, stayed,
+        ]);
+      }
+      const lasted = typeof d.lastedMinutes === 'number' && d.lastedMinutes > 0
+        ? `${Math.max(1, Math.round(d.lastedMinutes / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
+        : null;
+      return story(t.peopleEnded, [lasted]);
+    }
     case 'arrival': {
       // A band walks into a world that is already here: the size, the day it
       // happened and the place. It says nothing about who they are, because
@@ -832,7 +862,7 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const word = typeof d.word === 'string' ? d.word : '';
       if (state === 'named') {
         return story(
-          `${who('bodyId')} ${d.scope === 'place' ? t.namedPlace : t.namedWord}`,
+          `${who('bodyId')} ${d.scope === 'place' ? t.namedPlace : d.scope === 'people' ? t.namedGroup : t.namedWord}`,
           [
             word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null,
             typeof d.holders === 'number' ? `${d.holders} ${lang === 'it' ? 'menti' : 'minds'}` : null,
@@ -999,10 +1029,13 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         ? `${num(a.x)}, ${num(a.y)} ↔ ${num(b.x)}, ${num(b.y)}`
         : null;
       const tiles = typeof d.tiles === 'number' ? t.conflictShared.replace('{n}', String(d.tiles)) : null;
+      // Two places held by two different peoples: the record names both sides.
+      const twoPeoples = typeof d.peopleA === 'string' && typeof d.peopleB === 'string' && d.peopleA !== d.peopleB
+        ? t.conflictPeoples : null;
       if (d.phase === 'grievance') {
         const taker = typeof d.by === 'string' ? person(d.by) : null;
         const kcal = typeof d.kcal === 'number' ? `${num(d.kcal, 0)} kcal` : null;
-        return story(t.conflictGrievance, [[taker, kcal].filter(Boolean).join(' · '), tiles, sides]);
+        return story(t.conflictGrievance, [[taker, kcal].filter(Boolean).join(' · '), twoPeoples, tiles, sides]);
       }
       const how = d.how === 'exhausted' ? t.conflictExhausted
         : d.how === 'yielded' ? t.conflictYielded
@@ -1017,7 +1050,7 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         ? `${Math.max(1, Math.round(d.duration / 1440))} ${lang === 'it' ? 'giorni' : 'days'}`
         : null;
       const stays = d.how === 'yielded' ? t.conflictStays : null;
-      return story(how, [[loss, presses, days].filter(Boolean).join(' · '), stays, tiles, sides]);
+      return story(how, [[loss, presses, days].filter(Boolean).join(' · '), stays, twoPeoples, tiles, sides]);
     }
     default:
       // A kind this file has never seen: the headline is the kind, read as words,

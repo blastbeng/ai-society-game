@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
-  foundedCamp, overlapOf, rehome, type Body, type Camp, type Claim,
+  foundedCamp, joinPeople, overlapOf, rehome, splitPeople, type Body, type Camp, type Claim,
 } from '@ais/world';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime,
@@ -69,7 +69,7 @@ interface Opened {
  * `completeAction`, and the grievance is opened by the server from the `press`
  * event it leaves.
  */
-function openGrievance(seed = 1234): Opened {
+function openGrievance(seed = 1234, otherPeople = false): Opened {
   const rt = createRuntime(row(seed));
   const tick = rt.sim.lastBodyTick;
   const campA = currentCamp(rt.sim.camps, rt.sim.bodies)!;
@@ -129,6 +129,14 @@ function openGrievance(seed = 1234): Opened {
     && !rt.sim.talks.some((t) => t.a === b.id || t.b === b.id))!;
   expect(taker).toBeDefined();
   rehome([taker], campB);
+  if (otherPeople) {
+    // A people that parted from the wronged one: the taker stands in it alone,
+    // so the take is between two peoples and the record must say so (S6).
+    const parent = rt.sim.peoples.find((p) => p.id === taker.peopleId)!;
+    const splinter = splitPeople(parent, taker.id, campA.id, campB.id, 'hunger', tick);
+    rt.sim.peoples.push(splinter);
+    joinPeople([taker], splinter);
+  }
   // Put the taker on the contested tile, gathering: the same state an errand
   // to that tile leaves a body in once it has arrived there.
   taker.x = p.x;
@@ -276,6 +284,32 @@ describe('a take on another place\'s ground opens a grievance with its cause on 
     expect(claimOfCamp(rt.sim.claims, campA.id)?.until).toBeNull();
     expect(claimOfCamp(rt.sim.claims, campB.id)?.until).toBeNull();
     expect(claimOfCamp(rt.sim.claims, campB.id)!.x).toBe(campB.x);
+  });
+
+  it('names the people each side stood in: one band by default, two peoples when one parted', () => {
+    const same = openGrievance();
+    const band = same.rt.sim.peoples[0]!;
+    const dSame = same.grievance.data as Record<string, unknown>;
+    expect(dSame.peopleA).toBe(band.id);
+    expect(dSame.peopleB).toBe(band.id);
+    expect(same.rt.sim.conflicts[0]!.peopleA).toBe(band.id);
+    expect(same.rt.sim.conflicts[0]!.peopleB).toBe(band.id);
+
+    const parted = openGrievance(1234, true);
+    const dParted = parted.grievance.data as Record<string, unknown>;
+    expect(typeof dParted.peopleA).toBe('string');
+    expect(typeof dParted.peopleB).toBe('string');
+    expect(dParted.peopleA).not.toBe(dParted.peopleB);
+    expect(dParted.peopleA).toBe(band.id);
+    const conflict = parted.rt.sim.conflicts[0]!;
+    expect(conflict.peopleA).toBe(dParted.peopleA);
+    expect(conflict.peopleB).toBe(dParted.peopleB);
+    // The record keeps both peoples across the save and the reload.
+    const restored = createRuntime(prepareSave(parted.rt));
+    expect(restored.sim.peoples).toEqual(parted.rt.sim.peoples);
+    expect(restored.sim.conflicts[0]!.peopleA).toBe(conflict.peopleA);
+    expect(restored.sim.conflicts[0]!.peopleB).toBe(conflict.peopleB);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(parted.rt.row, parted.rt.sim, 0));
   });
 
   it('leaves the wrong felt on the witness\'s own bond — by the measured share and nothing else', () => {

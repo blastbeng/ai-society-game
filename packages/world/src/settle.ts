@@ -25,7 +25,7 @@
 import { type BodyWorld } from './body';
 import { BODY, SETTLE } from './params';
 import { waterInReach } from './camp';
-import { type Lexeme } from './lexicon';
+import { type Lexeme, type NamedWord, wordHeldBy } from './lexicon';
 
 /** What the founders read on the ground before they took it. */
 export interface SiteReading {
@@ -221,67 +221,17 @@ export function settlementSignature(campId: string): string {
 }
 
 /** A place's name as the world speaks it: a live lexeme, held by some bodies. */
-export interface PlaceName {
-  signature: string;
-  word: string;
-  kind: string;
-  /** How many bodies have a live lexeme with this signature. */
-  holders: number;
-  /** Earliest minute the word entered the band. */
-  since: number;
-  /** The body that said it first. */
-  by: string;
-  via: 'model' | 'outcome' | 'teaching' | 'imitation';
-}
+export type PlaceName = NamedWord;
 
 /**
  * The word the world has given a settlement, read off the lexicons of the
- * bodies who say it. A word held by more people wins; ties go to the older word
- * and then to the lexicographically smaller one, so the answer is deterministic.
- * Null while nobody has named the place.
+ * bodies who say it. The rule is `wordHeldBy` in `lexicon.ts` — the same one a
+ * people's name is read with: a word held by more people wins; ties go to the
+ * older word and then to the lexicographically smaller one. Null while nobody
+ * has named the place.
  */
 export function placeWord(hosts: ReadonlyArray<{ lexicon: readonly Lexeme[] }>, campId: string): PlaceName | null {
-  const signature = settlementSignature(campId);
-  const byWord = new Map<string, { word: string; kind: string; hosts: Set<number>; since: number; by: string; via: PlaceName['via'] }>();
-  hosts.forEach((host, index) => {
-    for (const lexeme of host.lexicon) {
-      if (lexeme.until !== null) continue;
-      if (lexeme.signature !== signature) continue;
-      const word = String(lexeme.word ?? '').trim();
-      if (!word) continue;
-      const key = word.toLowerCase();
-      let entry = byWord.get(key);
-      if (!entry) {
-        entry = { word, kind: lexeme.kind ?? '', hosts: new Set<number>(), since: lexeme.since, by: lexeme.origin.agent, via: lexeme.origin.via };
-        byWord.set(key, entry);
-      }
-      entry.hosts.add(index);
-      if (lexeme.since < entry.since) {
-        entry.since = lexeme.since;
-        entry.by = lexeme.origin.agent;
-        entry.via = lexeme.origin.via;
-      }
-    }
-  });
-  let best: PlaceName | null = null;
-  for (const entry of byWord.values()) {
-    const candidate: PlaceName = {
-      signature,
-      word: entry.word,
-      kind: entry.kind,
-      holders: entry.hosts.size,
-      since: entry.since,
-      by: entry.by,
-      via: entry.via,
-    };
-    if (!best
-      || candidate.holders > best.holders
-      || (candidate.holders === best.holders && candidate.since < best.since)
-      || (candidate.holders === best.holders && candidate.since === best.since && candidate.word < best.word)) {
-      best = candidate;
-    }
-  }
-  return best;
+  return wordHeldBy(hosts, settlementSignature(campId));
 }
 
 function finite(v: unknown): number | null {
