@@ -150,7 +150,8 @@ export function holdersOfPeople(people: People | null, bodies: readonly Body[]):
  * there most. A place nobody living stands on (or whose holders all lack a
  * people in a damaged record) has none.
  */
-export function peopleOfCamp(peoples: readonly People[], bodies: readonly Body[], campId: string): People | null {
+export function peopleOfCamp(peoples: readonly People[], bodies: readonly Body[], campId: string | null): People | null {
+  if (!campId) return null;
   const count = new Map<string, number>();
   for (const body of bodies) {
     if (body.cause || body.campId !== campId || !body.peopleId) continue;

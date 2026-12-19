@@ -385,13 +385,20 @@ describe('the physical chronicle', () => {
     // been taken from it and it names nobody an enemy. `conflicts` is the list
     // of grievances between places, and at t=0 there is only one place, so no
     // ground is shared and the list is empty until the world lives an occasion.
+    // `peoples` is the group the band was born in (session 165): one people the
+    // living bodies stand in, with the cause that is the band's own birth — a
+    // group of bodies, not a culture: it has no name, no kind and no rule, and
+    // a parting founds another only when the world measures the cause.
     expect(keys).toEqual([
       'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
       'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
-      'orderSeq', 'orders', 'policy',
+      'orderSeq', 'orders', 'peoples', 'policy',
       'prevCategory', 'prevTemp', 'prevWind', 'settlements', 'soil', 'structures', 'talks', 'wetRun',
     ]);
+    expect(rt.sim.peoples).toHaveLength(1);
+    expect(rt.sim.peoples[0]!.origin).toBe('born');
+    expect(rt.sim.bodies.every((b) => b.peopleId === rt.sim.peoples[0]!.id)).toBe(true);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
       ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],

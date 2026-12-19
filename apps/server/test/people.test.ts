@@ -129,7 +129,7 @@ describe('a place that splits on hunger founds a second people for those who go'
     const band = rt.sim.peoples[0]!;
     const { camp } = starveHalf(rt);
     const setup = {
-      strain: noteStrain(rt.bodyWorld, camp!, rt.sim.lastBodyTick),
+      strain: noteStrain(rt.bodyWorld, camp!, rt.sim.bodies, rt.sim.lastBodyTick),
       next: nextPlace(rt.bodyWorld, camp!),
     };
     expect(setup.strain.failing, JSON.stringify(setup)).toBe(true);
@@ -289,21 +289,29 @@ describe('the band names the peoples it stands in', () => {
     const splinter = splitPeople(band, leader.id, null, null, 'hunger', tick + 10);
     rt.sim.peoples.push(splinter);
     joinPeople([leader], splinter);
+    // The band already has a word of its own; only the people that parted is
+    // still unnamed, so the next naming is for it and not for the band.
+    const bandSignature = peopleSignature(band.id);
+    const splinterSignature = peopleSignature(splinter.id);
+    for (const body of rt.sim.bodies) {
+      if (body.id === leader.id) continue;
+      body.lexicon.push({
+        id: `${body.id}:seed`, signature: bandSignature, word: 'Tara', kind: 'Pek',
+        origin: { agent: body.id, tick: 0, place: { x: body.x, y: body.y }, via: 'model' },
+        since: 0, until: null,
+      });
+    }
     const deliberator = new Deliberator({ ...GATE_OFF, client: null, peopleMinutes: 0 });
 
     await deliberator.maybeNamePeople(rt);
-    await deliberator.maybeNamePeople(rt);
 
-    const bandSignature = peopleSignature(band.id);
-    const splinterSignature = peopleSignature(splinter.id);
     const bandWord = peopleWord(rt.sim.bodies, band.id);
     const splinterWord = peopleWord(rt.sim.bodies, splinter.id);
-    expect(bandWord).not.toBeNull();
+    expect(bandWord?.word).toBe('Tara');
     expect(splinterWord).not.toBeNull();
-    expect(bandWord!.word).not.toBe(splinterWord!.word);
-    expect(rt.sim.bodies.some((b) => b.lexicon.some((l) => l.signature === bandSignature))).toBe(true);
+    expect(splinterWord!.word).not.toBe('Tara');
     expect(rt.sim.bodies.some((b) => b.lexicon.some((l) => l.signature === splinterSignature))).toBe(true);
-    expect(deliberator.status(0).namedPeoples).toBe(2);
+    expect(deliberator.status(0).namedPeoples).toBe(1);
 
     // A people that has closed is not asked about any more: only open peoples
     // with a living holder still in them are groups to be named.
