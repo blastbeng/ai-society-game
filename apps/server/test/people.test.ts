@@ -6,7 +6,7 @@ import {
 import { LlmClient } from '@ais/llm';
 import { Deliberator } from '../src/deliberate';
 import {
-  createRuntime, prepareSave, stateDigest, stepRuntime,
+  createRuntime, prepareSave, simMinutesPerTick, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
 } from '../src/sim';
 
@@ -30,11 +30,18 @@ function row(seed: number): WorldRow {
   };
 }
 
-/** Step the runtime over one simulated day at the band's own resolution. */
+/**
+ * Step the runtime over one simulated day at the band's own resolution: one
+ * simulated minute a step, landed on whole minutes, so a walk is walked in
+ * slices the pace of the legs and the scenario does not depend on where
+ * `SIM_MINUTES_PER_REAL_SECOND` puts the fractional tick advance.
+ */
 function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] {
   const events: SimEvent[] = [];
-  for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 4) {
-    rt.row.tick = day * WORLD.MINUTES_PER_DAY + minute;
+  const advance = simMinutesPerTick();
+  for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 1) {
+    const target = day * WORLD.MINUTES_PER_DAY + minute;
+    rt.row.tick = Math.max(rt.row.tick, target - advance);
     events.push(...stepRuntime(rt));
   }
   return events;
@@ -146,7 +153,13 @@ describe('a place that splits on hunger founds a second people for those who go'
     }
     expect(taken, 'a hunger strain must found a ground').toBeDefined();
     const data = taken!.data as { split?: boolean; because?: string; by?: string; fromId?: string; moved?: number; stayed?: number };
-    expect(data.split).toBe(true);
+    expect(data.split, JSON.stringify({
+      data,
+      setup,
+      tick: rt.sim.lastBodyTick,
+      camps: rt.sim.camps.filter((c) => c.until === null).map((c) => ({ id: c.id, x: c.x, y: c.y })),
+      holders: rt.sim.bodies.filter((b) => !b.cause && b.campId === camp!.id).length,
+    })).toBe(true);
     expect(data.because).toBe('hunger');
 
     splitPeopleEvent = events.find((e) => e.kind === 'people' && (e.data as { phase?: string }).phase === 'split');

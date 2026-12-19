@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WORLD } from '@ais/world';
 import {
   BEARD_FULL_AGE_YEARS, BEARD_MIN_AGE_YEARS, BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS,
   bodyFrame, bodyKey, bodyShadowScale, facingOf, facialHairOf, garmentOf, lyingExtent, poseFor, screenDir,
@@ -144,7 +145,9 @@ describe('a body asleep lies on the grass as a body, not as a bundle', () => {
     // once per footfall of *real* time — `GAIT_SECONDS` of it — and they are
     // still when the body is still.
     const gait = (m: number) => poseFor(look(), 2, true, m).frame;
-    expect(GAIT_SIM_SECONDS).toBeCloseTo(GAIT_SECONDS * 12, 9);
+    // The world's day lasts four real hours, so one real second is six
+    // simulated seconds: a 0.55 s footfall is 3.3 simulated seconds.
+    expect(GAIT_SIM_SECONDS).toBeCloseTo(GAIT_SECONDS * (86_400 / WORLD.REAL_SECONDS_PER_DAY), 9);
     expect(gait(0)).not.toBe(gait(GAIT_SIM_SECONDS / 60));
     // Four frames per stride now: contact, passing, contact, passing.
     const frames = new Set([0, 1, 2, 3].map((i) => gait((i * GAIT_SIM_SECONDS) / 60)));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, foundedCamp, heldGround, nextPlace, noteStrain, openCamps, rehome, type Body } from '@ais/world';
 import {
-  createRuntime, placeView, prepareSave, stateDigest, stepRuntime,
+  createRuntime, placeView, prepareSave, simMinutesPerTick, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
 } from '../src/sim';
 
@@ -22,11 +22,23 @@ function row(seed: number): WorldRow {
   };
 }
 
-/** Step the runtime over one simulated day at the band's own resolution. */
+/**
+ * Step the runtime over one simulated day at the band's own resolution.
+ *
+ * One simulated minute a step, and the tick is landed on that whole minute: a
+ * coarse four-minute jump fed the band two-minute slices (what
+ * `BODY.MAX_STEP_MINUTES` allows) and, once a walk covers twice the ground per
+ * simulated minute, made the band cross the same ground in jumps instead of
+ * steps. Sub-pacing the harness to a minute keeps the slices the pace of the
+ * legs was measured at, and landing the tick whole makes the scenario the same
+ * wherever `SIM_MINUTES_PER_REAL_SECOND` puts the fractional advance.
+ */
 function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] {
   const events: SimEvent[] = [];
-  for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 4) {
-    rt.row.tick = day * WORLD.MINUTES_PER_DAY + minute;
+  const advance = simMinutesPerTick();
+  for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 1) {
+    const target = day * WORLD.MINUTES_PER_DAY + minute;
+    rt.row.tick = Math.max(rt.row.tick, target - advance);
     events.push(...stepRuntime(rt));
   }
   return events;
@@ -35,8 +47,9 @@ function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] 
 /** Step the runtime for this many simulated minutes from a given minute. */
 function stepFrom(rt: ReturnType<typeof createRuntime>, from: number, minutes: number): SimEvent[] {
   const events: SimEvent[] = [];
-  for (let minute = 0; minute < minutes; minute += 4) {
-    rt.row.tick = from + minute;
+  const advance = simMinutesPerTick();
+  for (let minute = 0; minute < minutes; minute += 1) {
+    rt.row.tick = Math.max(rt.row.tick, from + minute - advance);
     events.push(...stepRuntime(rt));
   }
   return events;
@@ -312,7 +325,7 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     const data = taken!.data as {
       split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string; by?: string;
     };
-    expect(data.split).toBe(true);
+    expect(data.split, diagnose()).toBe(true);
     expect(data.because).toBe('hunger');
     expect(data.moved).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
     expect(data.stayed).toBeGreaterThan(0);

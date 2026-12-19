@@ -103,9 +103,10 @@ describe('a body is a mammal with needs, not a character', () => {
   }, 180_000);
 
   it('walks at the pace of a person at 1x: 1.35 metres per real second', () => {
-    // The world's day lasts two real hours, so one tick — three simulated
-    // seconds — is a quarter of a real second. In it a walking body must cover
-    // what a person covers in a quarter of a second: 0.34 m, no more.
+    // The world's day lasts four real hours, so one tick — one and a half
+    // simulated seconds — is a quarter of a real second. In it a walking body
+    // must cover what a person covers in a quarter of a second: 0.3375 m, no
+    // more.
     const spawn = findSpawn(0);
     const world = new BodyWorld(0);
     const bodies = spawnBand(0, spawn, 0, world);
@@ -116,7 +117,7 @@ describe('a body is a mammal with needs, not a character', () => {
     body.engaged = false;
     body.lastDecision = 1e9;
     body.actionUntil = 1e9;
-    const dt = 0.05;                                  // one tick at 1x
+    const dt = 0.025;                                 // one tick at 1x
     const perStep = BODY.WALK_MPS * dt * 60;           // metres walked in it
     expect(perStep).toBeCloseTo(BODY.WALK_MPS_REAL * 0.25, 9);
     let walked = 0;
