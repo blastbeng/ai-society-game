@@ -10163,3 +10163,50 @@ digest moving (`2c60cb490037b975` → `9a8f1e4d944f155a`), `stall.stalled: false
 `unmovedSeconds: 0.2`, weather `rain` at **13 °C** with **3.99** mm precipitation; the
 snapshot pushed **2 995 265 B** with `lastError: null` (`snapshots: 3`). No schema change,
 no migration, no reset (`cause: 'wrong'` heals in the loader).
+
+## Session 170 — one simulated hour costs ten real minutes, and the live ladder reaches 512× (2026-12-19, D85)
+
+**What changed.** `WORLD.REAL_SECONDS_PER_DAY` **7 200 → 14 400** (a four-real-hour day
+at 1×; one simulated hour = 600 s real), `SIM_MINUTES_PER_REAL_SECOND` **0.2 → 0.1**;
+`TICK_INTERVAL_MS` stays 250 ms and a tick now advances **0.025 simulated minutes**.
+`maxLiveSpeedFor(tickIntervalMs)` (`packages/world/src/params.ts`) derives the live
+ceiling from `BAND_MINUTES_PER_TICK = 16`: `16 / 0.025 = 640×`, so the fastest preset
+offered is **512×**; `SpeedMenu` filters presets by it and `App.tsx` reconciles the
+header with the server answer. `BODY.WALK_MPS` auto-scales **0.1125 → 0.225 m/sim-s**
+(1.35 m per real second at 1×, ~20 km per simulated day) and `GAIT_SIM_SECONDS`
+**6.6 → 3.3**.
+
+**Pace arithmetic (unit tests).** One simulated hour at 1× = 600 s real; one tick =
+0.025 simulated minutes; a simulated day = 1 440 simulated minutes = 14 400 real seconds;
+the offered ladder ends at 512× and excludes 1024×; `POST /api/world/speed` keeps 512×
+and answers 1024× with the ceiling; the stride test reads `WALK_MPS_REAL × 0.25` and the
+gait test reads `GAIT_SECONDS × 86 400 / REAL_SECONDS_PER_DAY`.
+
+**CI.** Run `50532354020` on `ea32c71` green in all eight jobs in 6 m 02 s (typecheck,
+secrecy, four test shards — 453 + 429 + 398 + 467 = **1 747 tests across 160 files**,
+build, images `linux/amd64`). The earlier run `50531114956` on `86579e4` was red on four
+tests (body stride, gait ratio, camp split, people split) and was fixed in `ea32c71`
+(test expectations read the pace; camp/people harness steps one simulated minute).
+
+**Deploy and idle growth.** `scripts/deploy.sh` on the green CI run pulled both images at
+`ea32c7185169` (`amd64`), carried the compose and restarted the unit; `/api/health`
+`{ok: true, worlds: 1, stalled: false}`; the running container read back at
+`ea32c7185169`. The world came back from its shutdown save **not reset** — tick
+**19 815.575**, chronicle **2 547** events, digest `c4f548e0857e3abf` — and, left alone
+with nobody acting, advanced tick **19 819.10 → 19 820.30** in twelve seconds
+(**+1.20 simulated minutes = 0.1 simulated minutes per real second**, the new 1×), digest
+moving (`d2ab9b2c4e03ae44` → `cc6ce808913c2a73`), `stall.stalled: false`,
+`unmovedSeconds: 0.2`; snapshot 3 144 982 B with `lastError: null` (`snapshots: 3`,
+`history: 3`). No schema change, no migration, no reset.
+
+**Audits.** Cap audit over `5e53c8b..ea32c71`: only comments/docs (`MAX_SPEED`,
+`MAX_STEP_MINUTES`) and the preset ceiling in `maxLiveSpeedFor`; no state cap. Sandbox
+audit: only the substring `quest` inside `request(s)`; no objective/end state; the
+deployed world advanced idle with nobody acting. Secrecy scan `--tree` and `--history`
+clean. 2D-isometric audit: no renderer, tile, sprite or camera changed. Scale and art
+gates not exercised (no pixel changed). Purity green in CI.
+
+**Honest limits.** No 400-day simulated measurement was re-run at the new pace; the pace
+change is a linear time scale over the parameters and is verified by unit tests and the
+live tick rate. Reaching 1024× live would need a smaller per-tick budget or batched
+steps (cohorts, S7), not a pace change.

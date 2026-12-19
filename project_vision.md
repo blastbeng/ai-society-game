@@ -12358,3 +12358,62 @@ the unit diff, no state cap; sandbox audit: no hit in the unit diff, no state ma
 the world, the idle measurement run made two schisms with nobody acting; secrecy scan tree
 and `--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera changed;
 scale and art gates not exercised. Evidence: `MEASURE.md` §"Session 169".
+
+## Decision D85 — one simulated hour costs ten real minutes at 1×, and the live speed ladder reaches 512× (2026-12-19, session 170)
+
+**The decision.** A simulated day is now **four real hours** at 1×, not two:
+`WORLD.REAL_SECONDS_PER_DAY` **7 200 → 14 400**, so one simulated hour lasts **600 real
+seconds (10 real minutes)** at 1× and `SIM_MINUTES_PER_REAL_SECOND` **0.2 → 0.1**. One
+deterministic tick stays 250 ms (`WORLD.TICK_INTERVAL_MS = 250`) and now advances
+**0.025 simulated minutes**; the tick cadence and the live ceiling rule live once in
+`@ais/world` (`TICK_INTERVAL_MS`, `maxLiveSpeedFor(tickIntervalMs)`) and are read by the
+server ticker (`apps/server/src/sim.ts`, `app.ts`) and by the UI (`apps/web/src/ui/SpeedMenu.tsx`).
+The live ceiling is derived from the band's existing budget `BAND_MINUTES_PER_TICK = 16`
+per tick: at 0.025 min/tick a 1× tick is 0.025 min, so `16 / 0.025 = 640×` is the
+hard ceiling and the fastest preset on the ladder is **512×** (12.8 min/tick, under the
+16-minute step budget; 1024× asks 25.6 and `/api/world/speed` snaps it back to 640
+then the client offers only presets ≤ ceiling). The speed select box had been listing
+all 20 presets up to 524288× while the server silently snapped above the live ceiling;
+it now offers `WORLD.SPEED_PRESETS.filter(s => s <= maxLiveSpeedFor())` (1× … 512×), and
+`App.tsx` `changeSpeed` reconciles header `speed`/`paused` with the server answer
+(reverting on refusal) instead of leaving an optimistic choice the world is not living.
+
+**Consequences and trade-offs.** `BODY.WALK_MPS` auto-scales with the day
+(`1.35 m/s × REAL_SECONDS_PER_DAY / 86 400`): **0.1125 → 0.225 metres per simulated
+second**, so a person still covers 1.35 m per real second at 1× and a simulated day of
+walking is ~20 km instead of ~10 km — the same real pace as before at half the day speed.
+`GAIT_SIM_SECONDS` halves **6.6 → 3.3** (footfall stays 0.55 real seconds at 1×).
+Everything measured in simulated hours or days (needs, hunger, growth, seasons, weather,
+cooldowns, rest, accord forbearance) keeps its simulated-time constants and therefore
+takes twice as long in real time at 1×, which is the requested slower day. **Test
+harness decision:** the camp/people tests stepped 4 simulated minutes and sliced a
+body's remaining time into 2-minute chunks; with the doubled stride a slice became 27 m,
+changing a deterministic split scenario. Their `stepDay` / `stepFrom` helpers now step
+one simulated minute and land the tick on whole minutes, preserving the scenario; body
+and gait tests read the pace from the parameters instead of hard-coding seconds.
+
+**Verified.** CI run `50532354020` on `ea32c71` green in all eight jobs in 6 m 02 s
+(typecheck, secrecy, four test shards — 453 + 429 + 398 + 467 = **1 747 tests across
+160 files**, build, images `linux/amd64`). Deploy `scripts/deploy.sh` pulled
+`ea32c7185169`, `/api/health` `{ok: true, worlds: 1, stalled: false}`, running revision
+`ea32c7185169`; the world came back not reset (tick 19 815.575, chronicle 2 547,
+digest `c4f548e0857e3abf`) and, left alone with nobody acting, advanced tick
+**19 819.10 → 19 820.30 in twelve seconds = +1.20 simulated minutes = exactly 0.1
+simulated minutes per real second** (the new 1×), digest moving, `stalled: false`,
+`unmovedSeconds: 0.2`, snapshot 3 144 982 B `lastError: null`.
+
+**Honest limits and open questions.** No 400-day simulated measurement was re-run for
+the new pace: the pace change is pure arithmetic over the parameters (a linear time
+scale that leaves every simulated-time law and its ordering intact), verified by the
+unit tests and by the live tick rate, but long-run scripted measurements from earlier
+sessions were not repeated. The 640× derived live ceiling is above the fastest preset
+512×; reaching 1024× live would need a smaller per-tick band budget or batched steps
+(cohorts, S7), not a pace change. The registry of older session decisions that quoted
+7 200 s days remains as history; the current parameters are the authority.
+
+*Verified.* CI `50532354020` on `ea32c71` green in all eight jobs; deploy
+`ea32c7185169` running and moving idle at 0.1 sim-min/real-s; cap audit: no state cap
+added (hits only in comments and the preset ceiling); sandbox audit: only `quest` inside
+`request(s)`, no end state, idle world advanced with nobody acting; secrecy scan tree and
+`--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale
+and art gates not exercised (no pixel changed). Evidence: `MEASURE.md` §"Session 170".
