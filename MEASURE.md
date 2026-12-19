@@ -10039,3 +10039,127 @@ carried `Math.round(kcal)`, fixed by rounding at the call; `isPersonKey` did not
 record's `with`/`taker` body fields so the facts panel printed raw ids, fixed by adding
 them); run `50498494387` on `6fe84be` green in all eight jobs (typecheck, secrecy, four
 shards, build, images).
+
+## Session 169 — a place wronged after the accord is broken parts from its people (2026-12-19, D84, issue #27)
+
+S6's schism: a `PeopleConflict` (session 166) and an `Accord` between two peoples
+(session 168) existed, so a take could break an accord, but the wronged people stood
+unchanged and only went back to working the shared ground. **Built (`63dc82d`):**
+`packages/world/src/people.ts` adds the parting cause **`'wrong'`** to `PeopleCause`
+(`'born' | 'hunger' | 'wrong'`, `normalizePeople` keeps `'wrong'` and heals a snapshot
+written before the cause — or with an unknown one — to `'hunger'`); `apps/server/src/sim.ts`
+adds **`partWrongedPlace`**: when a take between two peoples breaks an open accord
+(`takePress`, the same branch that resolves it `broken`), the holders of the wronged place
+who stood in the wronged people are founded into a new people by `splitPeople(wronged,
+leader.id, place.id, place.id, 'wrong', tick)` — who leads is chosen the way a people's
+spokesbody is (adult holder with the most energy left, ties the smaller id; any holder
+when no adult stands; a people id already taken on this minute is skipped) — and the
+chronicle hears a `people` `phase: 'split'` event with `cause: 'wrong'`, `by`, `movers`,
+`stayed`, `from` = `to` = the wronged place. **Nobody is moved and nobody dies**: the
+bodies stay where they stand, the ground stays held by the people that parted, and a
+people that still holds another ground lives on there; when the wronged ground was its
+only one, `stepPeoples` closes the old people in the same tick. **`notePeopleWrong` now
+reads the peoples off the living bodies that hold the two places at the minute of the
+take** (`peopleOfCamp`), not off `Conflict.peopleA/B` captured when the grievance opened
+(kept as provenance), so a wrong after a parting is counted between the new people and
+the taker. No new parameter, no new engine word for a nation, a war, a treaty or a
+secession: the parting is a `People` with the cause the world measured. `apps/web` renders
+the parting in en/it (`peopleSchism`, `peopleWhyWrong` in `ui/chronicle.ts` and
+`i18n.ts`); `scripts/measure-conflict.ts` counts `peopleSchisms` and
+`peopleMaxGrounds` (most grounds one people was seen holding at once).
+
+**The verified run** (`measure-conflict.yml` run `50517085340` on `63dc82d`, **400 simulated
+days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts `conflict-1234`
+/ `conflict-7`):
+
+| seed | alive | peoples total / open (ended) | people splits (schisms) | people-conflicts (total / open) | accords (total / open) | max grounds per people | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 1 / 1 (0) | 0 (0) | 0 / 0 | 0 / 0 | 1 | 0 / 0 | true | 460 |
+| 7 | 21 | 4 / 2 (2) | 3 (2) | 2 / 0 | 2 / 0 | 1 | 0 / 0 | true | 1 117 |
+
+- **Criterion 1 (a take that breaks the accord parts the wronged ground from its people,
+  bodies stay alive and on their ground).** Seed 7, day 309: the first accord
+  (`ac:p0:band>p441990:7-0:444896`) was broken by `7-16` of `p0:band` taking **1 605 kcal**
+  from `p441990:7-0`; the same minute `people-split` `p444914:7-4` parted from
+  `p441990:7-0`, **cause `wrong`**, led by `7-4`, **7 moved / 0 stayed**, `from` = `to`
+  `(-1630, 1152)` — the ground kept, nobody moved; `p441990:7-0` (founded day 307 on
+  hunger) closed `people-ended` the same tick after **2 926 min**.
+- **Criterion 2 (the wronged people that is the band also parts when its ground is the one
+  wronged) — and the old people closes the same tick.** Day 312: the second accord
+  (`ac:p0:band>p444914:7-4:448496`, made day 311 by `7-16` ↔ `7-0`) was broken by `7-11`
+  of `p444914:7-4` taking **1 492 kcal** from `p0:band`; `people-split` `p448792:7-16`
+  parted from `p0:band`, **cause `wrong`**, led by `7-16`, **11 moved / 0 stayed**,
+  `from` = `to` `(-1648, 1134)`; `p0:band` (born at t=0) closed `people-ended` the same
+  tick after **448 792 min**.
+- **Criterion 3 (the wrongs after a parting are counted between the new people and the
+  taker).** Day 309, one tick after the first parting: a take by `7-5` of `p0:band`
+  (`1274 kcal`) opened `pc:p0:band>p444914:7-4:444916` with `wrongedPeople`
+  `p444914:7-4` / `takerPeople` `p0:band` — the new people read off the bodies holding the
+  place, not the old pair; the old record `pc:p0:band>p441990:7-0:442012` closed `ended`
+  the same tick (`stays: p0:band`, 2 904 min, 211 / 71 takes, 116 157 / 337 048 kcal, 18
+  involved); the second record closed `ended` day 312 (`stays: p444914:7-4`, 3 876 min,
+  182 / 63 takes, 84 511 / 277 127 kcal, 18 involved).
+- **Criterion 4 (determinism, reload, digest).** Reload and digest mismatches `0 / 0`,
+  `sameAfterReload: true` on both seeds; the parting round-trips through snapshot and
+  digest; snapshots written before the cause heal to `'hunger'` (unit test).
+- **Criterion 5 (no nation, war, treaty or secession word in the engine; nothing is
+  scripted).** The parting is a `People` row with `cause: 'wrong'` founded off the holders
+  of the wronged ground; its leader is chosen by the spokesbody rule the world already
+  had; the chronicle wording is generic prose in en/it.
+- **Trajectory note.** The first grievance and its resolution are identical to sessions
+  166/168 — day 307, 179 tiles, 1 550 kcal, resolved `exhausted` day 310 after 4 980 min,
+  393 / 134 takes, 200 668 / 614 175 kcal, 18 involved. After the parting the trajectory
+  diverges from session 168 (where the people did not change): here only **2 accords** were
+  made, both broken (day 309 after 18 min; day 311–312 after 296 min — `accordKept` 0,
+  `accordMaxDuration` 296), and at day 400 the two open peoples are the two parted ones
+  (`p441990` and its successor on the old places, both places held, `openPeoplesNow` 2,
+  `peopleWars` 1, `peopleConflictSpanning` 0); after day 310 the exhausted pair rests and
+  no new grievance opened, so no further accord was asked. CPU seconds moved (seed 7 849 →
+  1 117, seed 1234 329 → 460); runner variance is not excluded and the cause is not
+  isolated. Declared. Seed 1234 holds one people all 400 days, no split, no grievance.
+
+**Tests.** 4 new unit tests plus assertions in one existing chronicle test:
+`packages/world/test/people.test.ts` 1 (a `'wrong'` parting round-trips; legacy snapshot
+without a cause or with an unknown one heals to `'hunger'`; a born people never takes a
+parting's cause); `apps/server/test/conflict.test.ts` 3 (the take that breaks the accord
+parts the wronged ground from its people with nobody moved or dead, old people closed the
+same tick, reload and digest equal; an old people holding a second ground lives on there
+while the wronged ground parts with `stayed: 1`; no accord broken → no parting, and a take
+after the parting opens a new `people-conflict` record on the new people);
+`apps/web/test/chronicle.test.ts` (the people-parting test now also asserts the schism
+event in en/it: the place kept its ground, the wrong broke the accord, 6 people, not
+"took another ground").
+
+**Honest limits and open questions.** 400 days with the gateway off: the "a people that
+keeps another ground lives on" branch (`peopleMaxGrounds` stayed 1, no parted people kept
+a second place in the live run) and the skipped-id leader tie are covered by unit tests
+only; `peopleConflictSpanning` stays 0 (no second grievance between the same peoples
+inside the window); the model path of the accord stays unit-tested only; seed 1234 never
+splits. Two nations, one war with a declared cause, diplomacy and treaties remain open
+for S6.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit`
+over the unit diff (`ba70e4f..63dc82d`) — **no hit** (no state cap; the peoples list grows
+with the partings the world makes). **Sandbox audit:** `grep` of
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+over the unit diff — **no hit**; no state machine ends the world, the parting assigns the
+player nothing; the idle measurement run `50517085340` with nobody acting (gateway off,
+probe only reloads) produced **2 schisms**, 2 people-conflicts closed `ended`, 2 accords
+broken and 2 parted peoples still standing at day 400. **Secrecy audit:**
+`scripts/secrecy-scan.sh --tree` and `--history` **clean** (checked before the push of
+`63dc82d` and again before the documentation commit). **2D-isometric audit:** the diff
+touches no renderer, tile, sprite, camera or asset (world record, server wiring,
+chronicle, i18n, tests, measurement script); no runtime 3D. **Scale and art gates not
+exercised** (no pixel changed). **Purity:** green in CI. **Determinism and replay:**
+reload mismatches 0 / 0, digest mismatches 0 / 0, `sameAfterReload: true` on both seeds.
+**CI:** run `50517063641` on `63dc82d` green in all eight jobs (8 m 52 s: typecheck,
+secrecy, four test shards, build, images `linux/amd64`). **Deploy:** `scripts/deploy.sh`
+on the green CI run pulled both images at `63dc82d54737` (`amd64`), carried the compose
+and restarted the unit; `/api/health` `{ok: true, worlds: 1, stalled: false}`, running
+revision `63dc82d54737`; the world came back from its shutdown save **not reset** — tick
+**18 985.05**, chronicle **2 439** events, digest `72deb1bd64e09453` — and, left alone
+with nobody acting, advanced tick **18 986.55 → 18 989.0** in twelve seconds with the
+digest moving (`2c60cb490037b975` → `9a8f1e4d944f155a`), `stall.stalled: false`,
+`unmovedSeconds: 0.2`, weather `rain` at **13 °C** with **3.99** mm precipitation; the
+snapshot pushed **2 995 265 B** with `lastError: null` (`snapshots: 3`). No schema change,
+no migration, no reset (`cause: 'wrong'` heals in the loader).
