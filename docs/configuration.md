@@ -365,6 +365,7 @@ mechanism — only given the gathering errand its own camp would give for food.
 | `PRESS.SEND_EVERY_MINUTES` | `120` | how often each side is sent to work the overlap while the grievance lasts |
 | `PRESS.ERRAND_MINUTES` | `180` | how long the errand to work the overlap lasts |
 | `PRESS.QUIET_MINUTES` | `10 080` (7 days) | how long an overlap may go without a take before the grievance ends quietly |
+| `PRESS.PEOPLE_QUIET_MINUTES` | `525 600` (1 year = `WORLD.DAYS_PER_YEAR × WORLD.MINUTES_PER_DAY`) | how long a record of wrongs between two peoples may go without a take either way before it closes `quiet`; a year, because the record must outlive the single overlap that opened it (session 166) |
 | `PRESS.SPENT_PICKED` | `0.55` (`CAMP.SPENT_PICKED`) | share of the overlap picked out at which the grievance ends `exhausted` |
 | `PRESS.REST_MINUTES` | `8 640` (6 days = `FLORA.REGROWTH_DAYS × WORLD.MINUTES_PER_DAY`) | how long after a grievance ends `exhausted` no new grievance opens between the same two places, while the spent ground grows back |
 | `PRESS.MIN_ENERGY` | `0.45` (`CAMP.HUNGRY_RESERVE`) | least glycogen fraction a body must have before it is sent to work the overlap |

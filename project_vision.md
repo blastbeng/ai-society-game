@@ -12133,3 +12133,34 @@ audit: only `quest` inside `question(s)`, no state machine ends the world, idle 
 produced a people split and a grievance with nobody acting; secrecy scan tree and `--history`
 clean; 2D-isometric audit: no renderer, tile, sprite or camera changed; scale and art gates not
 exercised. Evidence: `MEASURE.md` §"Session 165".
+
+
+## Decision D82 — the wrongs between two peoples outlive any one grievance (2026-12-19, session 166, closed in session 167, issue #27)
+
+**The decision.** A grievance between two places (`Conflict`) is one occasion tied to one
+overlap and ends when that ground is spent, quiet or left; a people (`D81`) outlives the
+places it holds, so a record of wrongs between **peoples** must outlive any one overlap too.
+`packages/world/src/people-conflict.ts` adds **`PeopleConflict`**: one open record per
+unordered pair of peoples, opened by the first measured take between two distinct peoples
+(the first grievance whose two places stood in different peoples), widened by every later
+grievance between the same two peoples (`grievances`, `camps` accumulate once each), charged
+to the side that made the take (`pressesA/B`, `lossA/B` from the calories actually lost),
+keeping the minute of the last take and the bodies involved, and closed either `quiet` after
+`PRESS.PEOPLE_QUIET_MINUTES` (525 600, one year — long enough to survive the seasons between
+one grievance and the next, where a place-level grievance falls quiet in a week) or `ended`
+when one of the two peoples is no more (recording the one still standing in `resolved.by`).
+No word for a nation, a war, a treaty or an alliance exists in the engine; the record holds
+the measured takes, calories, places and occasions, and what a society makes of them is the
+society's. State (`SimState.peopleConflicts`), loader (heals a snapshot written before the
+record to empty, never invented), digest, two chronicle events `people-conflict`
+(`phase: open | spread | closed`) rendered in en/it, and the conflict measurement carry it.
+
+**What was verified and what is not.** `measure-conflict.yml` run `50480410720` on `2c00fbe`
+(400 simulated days, gateway off, probe 30, both seeds success): seed 7 opened
+`pc:p0:band>p441990:7-0:442012` on day 307 (1 550 kcal, 1 grievance, 2 places), the grievance
+resolved `exhausted` day 310 (4 980 min, 393 / 134 takes, 200 668 / 614 175 kcal, 18 involved)
+and the record was still open at day 400 with the same totals; seed 1234 one people, no
+record; reload and digest mismatches 0 / 0 on both seeds. The live run saw one grievance between
+two peoples, so the spanning of a second grievance and both closing paths (`quiet`, `ended`)
+are proven by the 18 new unit tests only — declared, not hidden. Two nations, one war with a
+declared cause, diplomacy and treaties remain open for S6.

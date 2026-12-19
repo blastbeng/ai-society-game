@@ -9839,3 +9839,96 @@ mismatches 0 / 0, `sameAfterReload: true` on both seeds. **CI:** `50433831179` o
 green in all eight jobs; earlier red runs `50431595577` on `d8710e8` (typecheck and shards 2–3)
 and `50432697398` on `e8b749b` (shard 2, the split test's event loop) were fixed in `e8b749b`
 and `40c3c92`.
+
+
+## Session 166 — the wrongs between two peoples outlive any one grievance (2026-12-19, D82, issue #27)
+
+S6's wrongs between groups: a `Conflict` is tied to one overlap between two places and ends
+with it (`quiet`, `exhausted` or `yielded`), while a `People` outlives the places it holds
+(session 165). A record of wrongs between **peoples** must therefore outlive any one
+place-level grievance, or a parting would wipe the history of what happened before it.
+**Built (`91a2150`, test fix `2c00fbe`):** `packages/world/src/people-conflict.ts` (new) adds
+the **`PeopleConflict`** record (`id = pc:<a>><b>:<round(since)>` with `a`/`b` an unordered
+pair of people ids, `since`, `until`, the place-level `grievances` and `camps` that fed it,
+`pressesA`/`pressesB`, `lossA`/`lossB`, `lastWrongAt`, `involved`, `resolved`) — **no name,
+no nation, no war, no treaty, no alliance in the engine**. One open record per unordered pair:
+the first measured take between two different peoples opens it (`notePeopleWrong` in
+`apps/server/src/sim.ts`, called from `takePress` after the place-level grievance is fed),
+each later grievance between the same two peoples widens it (`notePeoplePress`), and
+`stepPeopleConflicts` closes it `quiet` after `PRESS.PEOPLE_QUIET_MINUTES` (525 600, one year)
+without a take either way or `ended` when one of the two peoples is no more (keeping the one
+still standing). Two chronicle events `people-conflict` (`phase: open | spread | closed`
+with `how`, `stays`, totals, `duration`) are rendered in en/it (`apps/web/src/i18n.ts`,
+`apps/web/src/ui/chronicle.ts`); snapshot, loader and digest carry `peopleConflicts` (a
+snapshot written before the record heals to empty, never invented); the measurement script
+reports the record's totals and checks it on reload.
+
+**The verified run** (`measure-conflict.yml` run `50480410720` on `2c00fbe`, **400 simulated
+days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts `conflict-1234` /
+`conflict-7`):
+
+| seed | alive | people splits | peoples total | open peoples | conflicts | people-conflicts (total / open / spanning) | record | reload / digest mismatch | same after reload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 23 | 0 | 1 | 1 | 0 | 0 / 0 / 0 | — | 0 / 0 | true | 366 |
+| 7 | 21 | 1 | 2 | 2 | 1 | 1 / 1 / 0 | `pc:p0:band>p441990:7-0:442012` (day 307, open at day 400) | 0 / 0 | true | 1 338 |
+
+- **Criterion 1 (a record opens on the first measured take between two peoples).** Seed 7,
+  day 307: `people-conflict` `phase: 'open'` — record `pc:p0:band>p441990:7-0:442012`,
+  `takerPeople` `p441990:7-0`, `wrongedPeople` `p0:band`, grievance
+  `g:k-1648:1134:342658>k-1630:1152:441990:442012`, `campA` `k-1648:1134:342658` (wronged),
+  `campB` `k-1630:1152:441990` (taker), by `7-11`, **1 550 kcal**, `grievances` 1, `camps` 2,
+  `pressesA` 0 / `pressesB` 1, `lossA` 1 550 / `lossB` 0, `since` 442 012.05.
+- **Criterion 2 (the record outlives the grievance that opened it).** The day-307 grievance
+  resolved `exhausted` on day 310 after **4 980 min** (presses 393 / 134, loss 200 668 /
+  614 175 kcal, 18 involved); the record of wrongs between the two peoples was still **open at
+  day 400** with the same measured totals (`pressesA` 393, `pressesB` 134, `lossA` 200 668,
+  `lossB` 614 175, `peopleConflictOpen` 1) — it did not close with the overlap.
+- **Criterion 3 (no nation, war or treaty in the engine; nothing is scripted).**
+  `packages/world/src/people-conflict.ts` holds only the takes, calories, places and
+  occasions the world measured; the closing reasons are the world's own (a year without a
+  take, or a people that is no more). No body is moved or hurt by the mechanism.
+- **Criterion 4 (determinism).** Reload and digest mismatches `0 / 0`, `sameAfterReload: true`
+  on both seeds; the t=0 ontology test names `peopleConflicts` as empty (one people, no take
+  between two); the record round-trips through snapshot and digest.
+- **Trajectory note.** The run is identical in counts and losses to session 165's run
+  `50431620626` (same day-307 split, same grievance, same 4 980-min `exhausted` resolution,
+  same 393 / 134 and 200 668 / 614 175 kcal): the record is state and feeds no decision, so
+  the live trajectory did not move. CPU seconds rose against that run (seed 7 1 057 → 1 338,
+  seed 1234 264 → 366) with the new state hashed and serialised on every probe; the cause of
+  the full difference is not isolated (CI runner variance is not excluded). Declared.
+
+**Tests.** 18 new: `packages/world/test/people-conflict.test.ts` 9 (canonical pair order and id,
+open lookup in either order, attribution and charge of a take, spanning grievances and places
+without counting twice, ignoring a take outside the two sides / unmeasured / after closing,
+the year-vs-quiet boundary and the documented parameter, round-trip, canonicalising swapped
+sides with their counters, dropping non-records and filling honest defaults) plus
+`apps/server/test/conflict.test.ts` 8 (open on
+first take, no record for one people, save/reload and digest, widening, quiet after a year,
+ended when one people is gone, healing a pre-record snapshot to empty, determinism of two
+identical preparations) and `apps/web/test/chronicle.test.ts` 1 (opening, widening and closing
+rendered in en/it), and `apps/server/test/sim.test.ts` names `peopleConflicts` in the t=0
+ontology.
+
+**Honest limits and open questions.** The run was 400 days with the gateway off: only one
+grievance between the two peoples occurred, so the **spanning** path (`peopleConflictSpanning`
+0) and the two **closing** paths (`quiet`, `ended`) are covered by unit tests, not yet by a
+live run; seed 1234 never splits inside 400 days and holds no record. There is no nation, no
+diplomacy, no treaty and no war with a declared cause here: two nations, one war with a
+declared cause beyond one grievance between two peoples, diplomacy and treaties remain open
+for S6.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit` over the
+unit diff (`9784965..2c00fbe`) — **no hit**; no state cap, no truncation (the record grows
+with the grievances and places it spans). **Sandbox audit:** no hit for
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+in the unit diff; no state machine ends the world, a people assigns the player nothing; the
+idle measurement run `50480410720` with nobody acting produced a people split, a grievance and
+its resolution, and a record of wrongs between two peoples. **Secrecy audit:**
+`scripts/secrecy-scan.sh` tree and `--history` **clean** on the tree before the documentation
+commit. **2D-isometric audit:** the diff touches no renderer, tile, sprite, camera or asset
+(simulation record, server wiring, chronicle, i18n, tests, measurement script); no runtime 3D.
+**Scale and art gates not exercised** (no pixel changed). **Purity:** green in CI.
+**Determinism and replay:** reload mismatches 0 / 0, digest mismatches 0 / 0,
+`sameAfterReload: true` on both seeds. **CI:** run `50448452758` on `2c00fbe` green in all
+eight jobs (6 m 40 s); the run on `91a2150` was cancelled by the concurrency group when
+`2c00fbe` was pushed.
