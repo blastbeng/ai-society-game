@@ -141,7 +141,7 @@ describe('a place that splits on hunger founds a second people for those who go'
     for (let day = 1; day <= 8 && !taken; day += 1) {
       for (const event of stepDay(rt, day)) {
         events.push(event);
-        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
+        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') taken = event;
       }
     }
     expect(taken, 'a hunger strain must found a ground').toBeDefined();
