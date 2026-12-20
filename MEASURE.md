@@ -10935,3 +10935,19 @@ or camera changed; scale and art gates not exercised (no pixel changed); purity
 green in CI; determinism: the camp tests' reload/digest checks and the
 reproduction harness. No schema change, no migration, no reset. The temporary
 `diag/seed7` branch (commits `ed1a008`, `fba43a4`) is removed with the session.
+
+**Deploy.** `main` CI run `50684475687` on `40cb5c2` green in all eight jobs in
+12 m 04 s (21:48:59 → 22:01:03 UTC; the four shards 160 files / 1 772 tests),
+then `scripts/deploy.sh` at `40cb5c27f73d`: both images `amd64`, the revision
+label matched `HEAD` before and after the restart, `/api/health` answered
+`{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled: false}`, the running
+container read back at `40cb5c27f73d`. The world came back from its shutdown
+save not reset — tick **642 577.275**, chronicle **12 665** events, digest
+`78fae43556433c89` — and, left alone with nobody acting, advanced tick
+**642 826.875 → 643 402.875** in 15 s (**+38.4 simulated minutes per real
+second**, the 16× pace of the ten-minute day), chronicle **12 667 → 12 679**,
+digest moving (`66a5d531fcd93dd2` → `88a94e4d4bbccd58`), `stall.stalled: false`,
+`unmovedSeconds` 0–0.1, weather `clear` 19.9 °C 0 mm → `rain` 7.2 °C 5.7 mm;
+the snapshot stands at **6 793 748 B** with `lastError: null` (`uploaded: 1`,
+`snapshots: 3`, `history: 0`). The follow-up documentation commit changes no
+runtime file; no rebuild or restart was performed for it.
