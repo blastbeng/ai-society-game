@@ -60,7 +60,7 @@ export interface FootTile {
 }
 
 /** Why a place was founded: the cause the world measured, never a script. */
-export type SettlementBecause = 'born' | 'whole' | 'hunger' | 'spent' | 'small';
+export type SettlementBecause = 'born' | 'whole' | 'hunger' | 'spent' | 'small' | 'thin';
 
 /**
  * A place that has been founded and is held.
@@ -89,7 +89,7 @@ export interface Settlement {
   footprint: FootTile[];
 }
 
-const BECAUSES: readonly SettlementBecause[] = ['born', 'whole', 'hunger', 'spent', 'small'];
+const BECAUSES: readonly SettlementBecause[] = ['born', 'whole', 'hunger', 'spent', 'small', 'thin'];
 
 function round3(v: number): number {
   return Math.round(v * 1000) / 1000;

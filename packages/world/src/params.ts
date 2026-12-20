@@ -2377,6 +2377,17 @@ export const CAMP = {
    */
   SPENT_PATIENCE_MINUTES: 4320,
   /**
+   * A *worn ground* is slower still than a spent one (3 days): the ground still
+   * feeds the band — nobody is hungry and nothing is picked out to `SPENT_PICKED`
+   * — but more of it has been taken than `FRESH_PICKED`, so it is no longer the
+   * fresh place a band would choose. After this patience the grown bodies with
+   * no small child in care set out for a fresh ground and keep the same people:
+   * the ones who carry a child keep the worn one, so one people comes to hold
+   * two grounds without parting. This is a floor on a founding, never on the
+   * state, and it reuses `FRESH_PICKED` as the line of wear.
+   */
+  THIN_PATIENCE_MINUTES: 4320,
+  /**
    * How long a place must feed its band again before a strain is over (1 day).
    *
    * The patience clock is only a reason to move if the shortage is one shortage

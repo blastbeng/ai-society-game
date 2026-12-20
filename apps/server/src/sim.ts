@@ -9,7 +9,7 @@ import {
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Structure, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
- CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
+ CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, freeHands, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  closeSettlement, normalizeSettlement, placeWord, settleAt, settlementOf,
  foundedPeople, holdersOfPeople, joinPeople, normalizePeople, peopleId, peopleOf, peopleOfCamp, splitPeople, type People,
  claimAt, claimOfCamp, closeClaim, normalizeClaim, newConflict, normalizeConflict, openConflictBetween, overlapOf,
@@ -459,6 +459,7 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
           ),
           until: typeof camp.until === 'number' ? camp.until : null,
           strainedSince: typeof camp.strainedSince === 'number' ? camp.strainedSince : null,
+          thinSince: typeof camp.thinSince === 'number' ? camp.thinSince : null,
           calmSince: typeof camp.calmSince === 'number' ? camp.calmSince : null,
           sentAt: typeof camp.sentAt === 'number' ? camp.sentAt : null,
           // A place written before the ground was read on an interval has not been
@@ -1448,6 +1449,7 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     // Nobody holds the ground any more: the place is left, and it is history.
     camp.until = tick;
     camp.strainedSince = null;
+    camp.thinSince = null;
     camp.calmSince = null;
     closeSettlement(rt.sim.settlements, camp.id, tick);
     // A place nobody holds no longer answers for its ground.
@@ -1459,7 +1461,56 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     });
     return;
   }
-  if (!strain.failing) return;
+  if (!strain.failing) {
+    // The ground is worn — eaten past `FRESH_PICKED`, still feeding everybody
+    // and not spent. After `THIN_PATIENCE_MINUTES` the grown bodies with no
+    // small child in care set out for a fresh ground, and the ones carrying a
+    // child keep the worn one: the same people holds two grounds without
+    // parting. Nobody is hungry enough to make this an emergency, so the
+    // patience is longer and the errand asks only for a ground as well fed as
+    // this one, not better (`nextPlace` margin 0).
+    if (!strain.worn) return;
+    if (camp.thinSince === null || tick - camp.thinSince < CAMP.THIN_PATIENCE_MINUTES) return;
+    if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) return;
+    const free = freeHands(holdersOf(camp, rt.sim.bodies), rt.sim.bodies, tick);
+    if (free.length < CAMP.SPLIT_MIN_HOLDERS) return;
+    let mover: Body | null = null;
+    for (const body of free) {
+      if (!mover || energyFraction(body) > energyFraction(mover)) mover = body;
+    }
+    if (!mover) return;
+    camp.sentAt = tick;
+    const site = nextPlace(rt.bodyWorld, camp, 0);
+    if (!site) return;
+    mover.intent = {
+      action: 'settle',
+      x: site.x,
+      y: site.y,
+      minutes: CAMP.FOUNDING_LIMIT_MINUTES,
+      because: 'camp:thin',
+      issuedAt: tick,
+      until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
+    };
+    out.push({
+      kind: 'camp',
+      severity: 0.4,
+      data: {
+        phase: 'set-out',
+        because: 'thin',
+        from: { x: camp.x, y: camp.y },
+        to: site,
+        by: mover.id,
+        distance: Math.round(Math.hypot(site.x - camp.x, site.y - camp.y)),
+        hungry: Math.round(strain.hungry * 100) / 100,
+        fed: Math.round(strain.fed * 100) / 100,
+        picked: Math.round(strain.picked * 100) / 100,
+        spent: strain.spent,
+        holders: strain.holders,
+        clock: worldTime(tick),
+      },
+    });
+    return;
+  }
   // Hunger is an emergency, a spent ground is a season turning: the two have
   // their own patience, and the band does not break camp for a thin afternoon.
   const patience = strain.hungry >= CAMP.HUNGRY_SHARE ? CAMP.PATIENCE_MINUTES : CAMP.SPENT_PATIENCE_MINUTES;
@@ -1494,6 +1545,7 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     severity: 0.5,
     data: {
       phase: 'set-out',
+      because: 'ground',
       from: { x: camp.x, y: camp.y },
       to: site,
       by: mover.id,
@@ -2235,10 +2287,19 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
     }
     return;
   }
+  const errand = event.data.because === 'camp:thin' ? 'thin' : 'ground';
+  if (errand === 'thin' && !mover) return;
   const living = rt.sim.bodies.filter((body) => !body.cause);
   const came = mover
-    ? comersTo(rt.bodyWorld, from, mover, rt.sim.bodies, tick)
+    ? comersTo(rt.bodyWorld, from, mover, rt.sim.bodies, tick, errand)
     : { goers: living, split: false, spent: false, because: 'whole' as const };
+  if (came.goers.length === 0) {
+    // A worn-ground errand called off — the ground recovered, the walker is
+    // not one of the free hands, or too few could go: the walk is over and
+    // nothing is founded. No place is closed and nobody changes ground.
+    if (mover) endSettleErrand(mover, tick);
+    return;
+  }
   let camp: Camp;
   if (came.split) {
     // The old ground stays open for the people it is still feeding: the new one
@@ -2256,14 +2317,18 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
   // before joining, while the leader still names it.
   let parent: People | null = null;
   let people: People | null = null;
-  if (came.split) {
+  // Only a hunger split founds a new people: a place that parted on hunger is
+  // a group that parted. A worn ground that sends its free hands founds a
+  // second ground for the *same* people — nobody parts, so both places stay in
+  // the people they already stand in.
+  if (came.split && came.because === 'hunger') {
     parent = mover ? peopleOf(rt.sim.peoples, mover.peopleId) : null;
     people = splitPeople(
       parent,
       event.bodyId ?? null,
       from ? from.id : null,
       camp.id,
-      came.because === 'hunger' ? 'hunger' : 'born',
+      'hunger',
       tick,
     );
     rt.sim.peoples.push(people);

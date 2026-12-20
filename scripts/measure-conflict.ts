@@ -62,6 +62,11 @@ interface Run {
   /** Most grounds one people was seen holding at once (sampled and at the end). */
   peopleMaxGrounds: number;
   peopleEnded: number;
+  /** Worn-ground errands: set out (`camp` set-out because thin), founded, and splits that kept the same people. */
+  thinSetOut: number;
+  thinFoundings: number;
+  thinSplits: number;
+  openCampsNow: number;
   /** Grievances whose two sides stood in two different peoples. */
   peopleWars: number;
   peoplesTotal: number;
@@ -184,6 +189,7 @@ async function run(seed: number): Promise<Run> {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    thinSetOut: 0, thinFoundings: 0, thinSplits: 0, openCampsNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictCarried: 0,
@@ -264,6 +270,25 @@ async function run(seed: number): Promise<Run> {
         const d = e.data as Record<string, unknown>;
         if (d.phase === 'made') count.accordMade += 1;
         logAccord(tick, d);
+        continue;
+      }
+      if (e.kind === 'camp') {
+        const d = e.data as Record<string, unknown>;
+        if (d.phase === 'set-out' && d.because === 'thin') {
+          count.thinSetOut += 1;
+          console.log(JSON.stringify({
+            seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'camp-thin-set-out',
+            from: d.from, to: d.to, by: d.by, distance: d.distance, holders: d.holders,
+          }));
+        } else if (d.phase === 'taken' && d.because === 'thin') {
+          count.thinFoundings += 1;
+          if (d.split === true) count.thinSplits += 1;
+          console.log(JSON.stringify({
+            seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'camp-thin-taken',
+            fromId: d.fromId, x: d.x, y: d.y, split: d.split, moved: d.moved, stayed: d.stayed,
+            holders: d.holders, by: d.by,
+          }));
+        }
         continue;
       }
       if (e.kind !== 'conflict') continue;
@@ -363,6 +388,7 @@ async function run(seed: number): Promise<Run> {
     && c.peopleA !== c.peopleB).length;
   count.peoplesTotal = rt.sim.peoples.length;
   count.openPeoplesNow = openPeoples(rt.sim.peoples).length;
+  count.openCampsNow = openCamps(rt.sim.camps).length;
   count.peopleMaxGrounds = Math.max(count.peopleMaxGrounds, maxGroundsByPeople(rt));
   // The wrongs between two peoples, read off the state the run left behind.
   const pcs = rt.sim.peopleConflicts;
@@ -410,6 +436,7 @@ async function main(): Promise<void> {
     conflicts: 0, grievanceZero: 0, resolved: 0, quiet: 0, quietZero: 0, exhausted: 0, yielded: 0, withLoss: 0,
     lossA: 0, lossB: 0, maxInvolved: 0, maxOpen: 0, claims: 0, openClaimsNow: 0, openNow: 0,
     peopleSplits: 0, peopleSchisms: 0, peopleMaxGrounds: 0, peopleEnded: 0, peopleWars: 0, peoplesTotal: 0, openPeoplesNow: 0,
+    thinSetOut: 0, thinFoundings: 0, thinSplits: 0, openCampsNow: 0,
     peopleConflictTotal: 0, peopleConflictOpen: 0, peopleConflictSpanning: 0,
     peopleConflictMaxGrievances: 0, peopleConflictMaxCamps: 0,
     peopleConflictCarried: 0,
@@ -443,6 +470,10 @@ async function main(): Promise<void> {
     totals.peopleWars += r.peopleWars;
     totals.peoplesTotal += r.peoplesTotal;
     totals.openPeoplesNow += r.openPeoplesNow;
+    totals.thinSetOut += r.thinSetOut;
+    totals.thinFoundings += r.thinFoundings;
+    totals.thinSplits += r.thinSplits;
+    totals.openCampsNow += r.openCampsNow;
     totals.peopleConflictTotal += r.peopleConflictTotal;
     totals.peopleConflictOpen += r.peopleConflictOpen;
     totals.peopleConflictSpanning += r.peopleConflictSpanning;

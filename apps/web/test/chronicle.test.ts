@@ -42,6 +42,8 @@ const KINDS = [
   'norm',
   // A share of a meal: the first exchange of matter between two adults.
   'share',
+  // A place set out for, taken or left: its ground, its people and its cause.
+  'camp',
   // A group of living bodies that parted and took another ground (S6).
   'people',
   // The measured wrongs between two peoples, wider than any one overlap (S6, #27).
@@ -119,6 +121,20 @@ describe('a record is never shown as a record', () => {
     expect(rendered('en', unnamed)).toContain('someone unnamed was born');
     expect(rendered('it', unnamed)).toContain('qualcuno senza nome');
     expect(rendered('en', unnamed)).not.toContain('b-9');
+  });
+
+  it('reads a worn ground taken with the same people, in both languages', () => {
+    const taken = event('camp', {
+      phase: 'taken', x: 12, y: 8, by: 'b-1', because: 'thin', distance: 34, holders: 9,
+      split: true, moved: 6, stayed: 3, seed: 7,
+    });
+    const en = rendered('en', taken);
+    expect(en).toContain('the ground was getting thin');
+    expect(en).toContain('Aru');
+    expect(en).not.toMatch(/[{}[\]"]|undefined|null/);
+    const it = rendered('it', taken);
+    expect(it).toContain('la terra si stava diradando');
+    expect(it).not.toMatch(/[{}[\]"]|undefined|null/);
   });
 
   it('reads the weather from the same numbers the header reads', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, CAMP, BodyWorld, ageYearsAt, campId, campOf, comersTo, currentCamp, decide, energyFraction,
-  findSpawn, foundedCamp, foundCamp, glycogenCapacity, heldGround, holdersOf, nextPlace, noteStrain,
-  openCamps, rehome, spawnBand, stepBodies,
+  findSpawn, foundedCamp, foundCamp, freeHands, glycogenCapacity, heldGround, holdersOf, nextPlace, noteStrain,
+  openCamps, rehome, spawnBand, stepBodies, type Body,
 } from '../src/index';
 
 /**
@@ -299,6 +299,108 @@ describe('a strain is a duration, not an instant', () => {
   });
 });
 
+describe('a worn ground sends the free hands and keeps the same people (session 172)', () => {
+  /** Take one share off every sample of the ground: picked ~0.35, past fresh but not spent. */
+  function wear(world: BodyWorld, camp: ReturnType<typeof foundedCamp>): void {
+    for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+      for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+        if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+        world.takeFrom(camp.x + dx, camp.y + dy, 0);
+      }
+    }
+  }
+
+  it('starts the worn clock only while the ground is worn and not failing, and clears it on failure', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    for (const body of bodies) body.energyKcal = 2_000;
+    const fresh = noteStrain(world, camp, bodies, 600);
+    expect(fresh.failing).toBe(false);
+    expect(fresh.worn).toBe(false);
+    expect(camp.thinSince).toBeNull();
+
+    wear(world, camp);
+    const ground = heldGround(world, camp.x, camp.y);
+    expect(ground.picked).toBeGreaterThanOrEqual(CAMP.FRESH_PICKED);
+    expect(ground.picked).toBeLessThan(CAMP.SPENT_PICKED);
+    const worn = noteStrain(world, camp, bodies, 700);
+    expect(worn.failing).toBe(false);
+    expect(worn.worn).toBe(true);
+    expect(camp.thinSince).toBe(700);
+    // The clock is a duration: a second look does not restart it.
+    noteStrain(world, camp, bodies, 760);
+    expect(camp.thinSince).toBe(700);
+
+    // The emergency path clears the worn clock: hunger is not the slow errand.
+    for (let i = 0; i < Math.max(1, Math.ceil(bodies.length * CAMP.HUNGRY_SHARE)); i += 1) bodies[i]!.energyKcal = 0;
+    const failing = noteStrain(world, camp, bodies, 800);
+    expect(failing.failing).toBe(true);
+    expect(camp.thinSince).toBeNull();
+  });
+
+  it('sends the grown bodies with no small child in care, and a grown body keeps the old ground', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    wear(world, camp);
+    for (const body of bodies) body.energyKcal = 2_000;
+    const grown = bodies.filter((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
+    expect(grown.length).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
+    const mother = grown.find((b) => b.sex === 'female') ?? grown[0]!;
+    const child: Body = {
+      ...mother, id: `${mother.id}.child`, bornAt: 600 - 60, motherId: mother.id,
+      carriedBy: null, pregnant: null, nursingUntil: null,
+    };
+    const all = [...bodies, child];
+    const mover = grown.find((b) => b.id !== mother.id)!;
+    expect(freeHands(holdersOf(camp, all), all, 600).map((b) => b.id)).not.toContain(mother.id);
+
+    const came = comersTo(world, camp, mover, all, 600, 'thin');
+    expect(came.because).toBe('thin');
+    expect(came.spent).toBe(false);
+    expect(came.split).toBe(true);
+    expect(came.goers).toContain(mover);
+    expect(came.goers).not.toContain(mother);
+    expect(came.goers).not.toContain(child);
+    // The mother and the small child keep the worn ground: a grown body stays.
+    const stayers = all.filter((b) => b.campId === camp.id && !came.goers.includes(b));
+    expect(stayers.some((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS)).toBe(true);
+  });
+
+  it('calls the errand off, or moves whole, instead of leaving small children alone on the ground', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    wear(world, camp);
+    const grown = bodies.filter((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
+    const mover = grown[0]!;
+
+    // Too few free hands: a handful is not a band.
+    const few = grown.slice(0, CAMP.SPLIT_MIN_HOLDERS - 1);
+    expect(comersTo(world, camp, few[0]!, few, 600, 'thin').goers).toEqual([]);
+
+    // The mover is not one of the free hands: a mother with a small child does not walk.
+    const mother = grown[1]!;
+    const child: Body = {
+      ...mother, id: `${mother.id}.child`, bornAt: 600 - 60, motherId: mother.id,
+      carriedBy: null, pregnant: null, nursingUntil: null,
+    };
+    const all = [...bodies, child];
+    expect(comersTo(world, camp, mother, all, 600, 'thin').goers).toEqual([]);
+
+    // Every grown body is free and only small children would stay: the whole band goes.
+    const orphan: Body = {
+      ...mother, id: `${mother.id}.small`, bornAt: 600 - 60, motherId: null,
+      carriedBy: null, pregnant: null, nursingUntil: null,
+    };
+    const withSmall = [...bodies, orphan];
+    const together = comersTo(world, camp, mover, withSmall, 600, 'thin');
+    expect(together.because).toBe('thin');
+    expect(together.split).toBe(false);
+    expect(together.goers).toHaveLength(withSmall.length);
+
+    // The ground grew back fresh: no reason to leave.
+    const freshWorld = new BodyWorld(SEED);
+    const freshCamp = foundedCamp(camp.x, camp.y, 600);
+    expect(comersTo(freshWorld, freshCamp, mover, all, 600, 'thin').goers).toEqual([]);
+  });
+});
+
 describe('the next place is the nearest ground that feeds the band better', () => {
   it('walks past its own spent ground for a fed, watered one, and chooses it the same way twice', () => {
     const { world, camp } = bandOnItsGround();
@@ -461,7 +563,7 @@ describe('the place is what the world says it is, never a name', () => {
     // written by hand; the world invents the words, and the place can live
     // without any (the Codex says so instead of filling the gap).
     expect(Object.keys(camp).sort()).toEqual(
-      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
+      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'thinSince', 'until', 'x', 'y'],
     );
     expect(energyFraction(bandOnItsGround().bodies[0]!)).toBeGreaterThan(0);
     expect(BODY.HOME_RADIUS_TILES).toBe(CAMP.GROUND_RADIUS_TILES);

@@ -606,7 +606,8 @@ function CodexDrawer({
                       : settlement.because === 'hunger' ? t.placeWhyHunger
                         : settlement.because === 'spent' ? t.placeWhySpent
                           : settlement.because === 'small' ? t.placeWhySmall
-                            : null)
+                            : settlement.because === 'thin' ? t.placeWhyThin
+                              : null)
                   : null;
                 const dates = place.untilYear === null
                   ? t.sinceWhen.replace('{y}', String(place.sinceYear)).replace('{d}', String(place.sinceDay))

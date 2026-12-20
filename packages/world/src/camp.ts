@@ -55,6 +55,14 @@ export interface Camp {
    */
   strainedSince: number | null;
   /**
+   * The minute the ground stopped being fresh (`CAMP.FRESH_PICKED`) while it
+   * still fed the band, or null while it is fresh or the place is failing. It
+   * is the clock of worn ground: after `CAMP.THIN_PATIENCE_MINUTES` the grown
+   * bodies with no small child in care set out for a fresh place and keep the
+   * same people, while the ones carrying a child stay on the worn ground.
+   */
+  thinSince: number | null;
+  /**
    * The minute a strained place was first read feeding its band again. The
    * strain ends only after `CAMP.EASE_MINUTES` of calm (`noteStrain`): hunger
    * that returns the next night is the same shortage, and one calm hourly look
@@ -98,6 +106,7 @@ export function foundedCamp(x: number, y: number, tick: number): Camp {
     since: tick,
     until: null,
     strainedSince: null,
+    thinSince: null,
     calmSince: null,
     sentAt: null,
     regardedAt: tick,
@@ -253,6 +262,8 @@ export interface CampStrain {
   picked: number;
   /** The ground is eaten down: more of it picked than `SPENT_PICKED`. */
   spent: boolean;
+  /** The ground is worn: picked past `FRESH_PICKED`, but not yet spent. */
+  worn: boolean;
   /** How many bodies hold this place. */
   holders: number;
   /** How bad it is, in [0,1]: the chronicle says it, the state decides on it. */
@@ -283,15 +294,26 @@ export function noteStrain(world: BodyWorld, camp: Camp, bodies: readonly Body[]
   // walking all day for a meal, which is a season turning. The caller gives them
   // their own patience (`PATIENCE_MINUTES` and `SPENT_PATIENCE_MINUTES`).
   const spent = ground.picked >= CAMP.SPENT_PICKED;
+  const worn = ground.picked >= CAMP.FRESH_PICKED;
   const failing = holders.length > 0 && (share >= CAMP.HUNGRY_SHARE || spent);
   if (failing) {
     if (camp.strainedSince === null) camp.strainedSince = tick;
     camp.calmSince = null;
-  } else if (camp.strainedSince !== null) {
-    if (camp.calmSince === null) camp.calmSince = tick;
-    if (tick - camp.calmSince >= CAMP.EASE_MINUTES) {
-      camp.strainedSince = null;
-      camp.calmSince = null;
+    // The slow way to leave does not run while the ground is failing: hunger
+    // or a spent ground is the emergency path and settles the place first.
+    camp.thinSince = null;
+  } else {
+    if (worn && holders.length > 0) {
+      if (camp.thinSince === null) camp.thinSince = tick;
+    } else {
+      camp.thinSince = null;
+    }
+    if (camp.strainedSince !== null) {
+      if (camp.calmSince === null) camp.calmSince = tick;
+      if (tick - camp.calmSince >= CAMP.EASE_MINUTES) {
+        camp.strainedSince = null;
+        camp.calmSince = null;
+      }
     }
   }
   const severity = Math.max(share, spent ? ground.picked : 0);
@@ -301,6 +323,7 @@ export function noteStrain(world: BodyWorld, camp: Camp, bodies: readonly Body[]
     fed: ground.fed,
     picked: ground.picked,
     spent,
+    worn,
     holders: holders.length,
     severity: Math.min(1, Math.max(0, severity)),
   };
@@ -325,7 +348,11 @@ function bearingOffset(id: string): number {
  * eaten down (`CAMP.FRESH_PICKED`) and feed better than the present one by
  * `CAMP.BETTER_MARGIN`. A band will not cross a valley for a rounding error.
  */
-export function nextPlace(world: BodyWorld, camp: Camp): { x: number; y: number } | null {
+export function nextPlace(
+  world: BodyWorld,
+  camp: Camp,
+  margin = CAMP.BETTER_MARGIN,
+): { x: number; y: number } | null {
   const here = heldGround(world, camp.x, camp.y);
   const start = bearingOffset(camp.id);
   for (const ring of CAMP.SEARCH_RINGS_TILES) {
@@ -338,7 +365,7 @@ export function nextPlace(world: BodyWorld, camp: Camp): { x: number; y: number 
       const ground = heldGround(world, x, y);
       if (!ground.water) continue;
       if (ground.picked > CAMP.FRESH_PICKED) continue;
-      if (ground.fed < here.fed + CAMP.BETTER_MARGIN) continue;
+      if (ground.fed < here.fed + margin) continue;
       return { x, y };
     }
   }
@@ -368,6 +395,25 @@ export function holdersOf(camp: Camp | null, bodies: readonly Body[]): Body[] {
   return bodies.filter((body) => !body.cause && body.campId === camp.id);
 }
 
+/**
+ * The holders who can walk out to a fresh ground without leaving a small child
+ * behind: grown bodies with no living child under `BODY.ADULT_AGE_YEARS` of
+ * their own. A body that carries a small child keeps the worn ground with the
+ * child; the other grown bodies walk. Nothing is voted and nothing is named:
+ * a child in care is a fact of the body, like hunger.
+ */
+export function freeHands(holders: readonly Body[], bodies: readonly Body[], tick: number): Body[] {
+  return holders.filter((body) => {
+    if (body.cause) return false;
+    if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) return false;
+    return !bodies.some((other) => !other.cause && other.motherId === body.id
+      && ageYearsAt(other, tick) < BODY.ADULT_AGE_YEARS);
+  });
+}
+
+/** Why a comers' set was chosen: the whole place, hunger, spent, thin, too small, or called off. */
+export type ComersBecause = 'whole' | 'hunger' | 'spent' | 'small' | 'thin';
+
 /** Who goes when a place's ground is taken elsewhere, and whether that is a split. */
 export interface Comers {
   /** The living bodies that take the new ground, the body that walked it included. */
@@ -376,8 +422,8 @@ export interface Comers {
   split: boolean;
   /** The ground the place came from is spent for everybody, so everybody goes. */
   spent: boolean;
-  /** Why this set: the whole place, its hunger, its spent ground, or too few to divide. */
-  because: 'whole' | 'hunger' | 'spent' | 'small';
+  /** Why this set: the whole place, its hunger, its spent ground, its worn ground, or too few to divide. */
+  because: ComersBecause;
 }
 
 /**
@@ -403,12 +449,32 @@ export function comersTo(
   mover: Body,
   bodies: readonly Body[],
   tick: number,
+  errand: 'ground' | 'thin' = 'ground',
 ): Comers {
   const holders = holdersOf(from, bodies);
   if (!from) return { goers: [mover], split: false, spent: false, because: 'whole' };
   if (holders.length === 0) return { goers: [mover], split: false, spent: false, because: 'whole' };
-  const spent = heldGround(world, from.x, from.y).picked >= CAMP.SPENT_PICKED;
+  const ground = heldGround(world, from.x, from.y);
+  const spent = ground.picked >= CAMP.SPENT_PICKED;
   if (spent) return { goers: holders, split: false, spent: true, because: 'spent' };
+  if (errand === 'thin') {
+    // A worn ground sends only the grown bodies with no small child in care: the
+    // same people stays on both grounds, so nothing parts. The errand is called
+    // off — nobody goes — when the ground is fresh again, when the walker is
+    // not one of the free hands, or when fewer than `SPLIT_MIN_HOLDERS` could go.
+    const free = ground.picked >= CAMP.FRESH_PICKED ? freeHands(holders, bodies, tick) : [];
+    if (free.length < CAMP.SPLIT_MIN_HOLDERS) return { goers: [], split: false, spent: false, because: 'thin' };
+    if (!free.some((body) => body.id === mover.id)) return { goers: [], split: false, spent: false, because: 'thin' };
+    if (free.length >= holders.length) return { goers: holders, split: false, spent: false, because: 'thin' };
+    // The old ground stays open only if a grown body stays on it: a ground kept
+    // by small children alone is not a place. A band whose grown bodies are all
+    // free hands moves whole to the fresh ground instead.
+    const stayers = holders.filter((body) => !free.includes(body));
+    if (!stayers.some((body) => ageYearsAt(body, tick) >= BODY.ADULT_AGE_YEARS)) {
+      return { goers: holders, split: false, spent: false, because: 'thin' };
+    }
+    return { goers: free, split: true, spent: false, because: 'thin' };
+  }
   const named = new Set<string>([mover.id]);
   for (const body of holders) {
     // Only a grown body is a mouth that can walk off on its own. A hungry child

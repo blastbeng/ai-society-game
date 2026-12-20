@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, foundedCamp, heldGround, nextPlace, noteStrain, openCamps, rehome, type Body } from '@ais/world';
+import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, foundedCamp, heldGround, nextPlace, noteStrain, openCamps, peopleOfCamp, rehome, type Body, type PickMark } from '@ais/world';
 import {
   createRuntime, placeView, prepareSave, simMinutesPerTick, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
@@ -492,5 +492,200 @@ describe('a strain is one shortage, not one failing hour', () => {
     expect(out).toHaveLength(1);
     expect(camp.strainedSince).toBe(strained);
     expect(camp.calmSince).toBeNull();
+  });
+});
+
+/**
+ * A worn ground sends its free hands to a fresh one and the same people holds
+ * both (session 172, S6).
+ *
+ * The band's ground is worn — picked past `CAMP.FRESH_PICKED`, still feeding
+ * everybody and not spent — and a grown holder keeps a small child in care.
+ * After `CAMP.THIN_PATIENCE_MINUTES` the grown bodies with no child walk to a
+ * fresh ground; the mother keeps the worn one. Nobody parts, so both grounds
+ * stand in the same people and no `people` split is recorded. What is proved is
+ * the wiring on the real runtime: the errand marks itself thin, the ground is
+ * taken in two places, the same people is read on both, and a reload keeps all
+ * of it with the same digest.
+ */
+describe('a worn ground sends the free hands and the same people holds both grounds', () => {
+  /** Mark the held ground worn (picked ~0.45 of it) at this minute, on the grid `heldGround` reads. */
+  function wear(rt: ReturnType<typeof createRuntime>, x: number, y: number, tick: number): void {
+    const marks: PickMark[] = [];
+    for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+      for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+        if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+        marks.push({ x: x + dx, y: y + dy, at: tick, picked: 0.45, camp: null });
+      }
+    }
+    rt.sim.foraged = marks;
+    rt.bodyWorld.setPicks(rt.sim.foraged);
+  }
+
+  it('founds a second ground for the same people without a parting, and reloads both places', () => {
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const band = rt.sim.peoples[0]!;
+    const peoplesBefore = rt.sim.peoples.length;
+    const tick = rt.sim.lastBodyTick;
+    const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === camp.id);
+    const grown = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    expect(grown.length).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
+
+    // A grown holder with a small child in care keeps the worn ground: the
+    // errand takes the free hands and leaves a grown body behind.
+    const mother = grown.find((b) => b.sex === 'female') ?? grown[0]!;
+    const child = JSON.parse(JSON.stringify({
+      ...mother,
+      id: `${mother.id}.small`,
+      bornAt: tick - 5 * WORLD.MINUTES_PER_YEAR,
+      motherId: mother.id,
+      carriedBy: null,
+      pregnant: null,
+      nursingUntil: null,
+      action: 'idle',
+      engaged: false,
+      actionUntil: tick,
+    })) as Body;
+    rt.sim.bodies.push(child);
+
+    for (const body of rt.sim.bodies) {
+      if (body.cause) continue;
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.handFor = null;
+      body.shareOf = null;
+      body.action = 'idle';
+      body.engaged = false;
+      body.actionUntil = tick;
+      body.energyKcal = 2_000;
+    }
+    wear(rt, camp.x, camp.y, tick);
+    const read = heldGround(rt.bodyWorld, camp.x, camp.y);
+    expect(read.picked).toBeGreaterThanOrEqual(CAMP.FRESH_PICKED);
+    expect(read.picked).toBeLessThan(CAMP.SPENT_PICKED);
+
+    camp.strainedSince = null;
+    camp.calmSince = null;
+    camp.thinSince = tick - CAMP.THIN_PATIENCE_MINUTES - 1;
+    camp.sentAt = null;
+    camp.regardedAt = -10_000;
+    const setup = {
+      strain: noteStrain(rt.bodyWorld, camp, rt.sim.bodies, tick),
+      next: nextPlace(rt.bodyWorld, camp, 0),
+    };
+    expect(setup.strain.failing, JSON.stringify(setup)).toBe(false);
+    expect(setup.strain.worn, JSON.stringify(setup)).toBe(true);
+    expect(setup.next).not.toBeNull();
+
+    let taken: SimEvent | undefined;
+    const campLog: unknown[] = [];
+    const days: unknown[] = [];
+    for (let day = 1; day <= 8 && !taken; day += 1) {
+      // The band keeps taking from its ground while it is worn: refresh the
+      // marks so the regrowth does not pretend the ground recovered mid-walk.
+      wear(rt, camp.x, camp.y, rt.sim.lastBodyTick);
+      for (const event of stepDay(rt, day)) {
+        if (event.kind === 'camp') campLog.push({ day, ...(event.data as object) });
+        if (event.kind === 'camp' && (event.data as { phase?: string; because?: string }).phase === 'taken'
+          && (event.data as { because?: string }).because === 'thin') { taken = event; break; }
+      }
+      days.push({
+        day,
+        thinSince: camp.thinSince,
+        sentAt: camp.sentAt,
+        regardedAt: camp.regardedAt,
+        until: camp.until,
+      });
+    }
+    const diagnose = (): string => {
+      const here = currentCamp(rt.sim.camps, rt.sim.bodies);
+      const live = rt.sim.bodies.filter((b) => !b.cause);
+      return JSON.stringify({
+        campLog: campLog.slice(-12),
+        setup: { strain: setup.strain, next: setup.next },
+        days,
+        tick: rt.sim.lastBodyTick,
+        camps: rt.sim.camps,
+        strainNow: here ? noteStrain(rt.bodyWorld, here, rt.sim.bodies, rt.sim.lastBodyTick) : null,
+        nextNow: here ? nextPlace(rt.bodyWorld, here, 0) : null,
+        holders: here ? live.filter((b) => b.campId === here.id).map((b) => [b.id, ageYearsAt(b, rt.sim.lastBodyTick), b.motherId]) : [],
+        errands: live.filter((b) => b.founding || b.intent).map((b) => [b.id, b.intent, b.founding]),
+      });
+    };
+    expect(taken, taken ? '' : diagnose()).toBeDefined();
+    const data = taken!.data as {
+      split?: boolean; because?: string; moved?: number; stayed?: number;
+      fromId?: string; by?: string; holders?: number;
+    };
+    expect(data.because, diagnose()).toBe('thin');
+    expect(data.split, diagnose()).toBe(true);
+    expect(data.moved).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
+    expect(data.stayed).toBeGreaterThan(0);
+
+    // Two places, both open, and nobody parted: one people on both grounds.
+    expect(openCamps(rt.sim.camps)).toHaveLength(2);
+    const from = rt.sim.camps.find((c) => c.id === data.fromId)!;
+    const into = openCamps(rt.sim.camps).find((c) => c.id !== from.id)!;
+    expect(from.id).toBe(camp.id);
+    expect(from.until).toBeNull();
+    expect(into.until).toBeNull();
+    expect(Math.hypot(into.x - from.x, into.y - from.y)).toBeGreaterThan(CAMP.SEARCH_RINGS_TILES[0]! - 2);
+
+    expect(rt.sim.peoples).toHaveLength(peoplesBefore);
+    expect(rt.sim.peoples[0]!.until).toBeNull();
+    expect(rt.sim.peoples[0]!.id).toBe(band.id);
+    const live = rt.sim.bodies.filter((b) => !b.cause);
+    for (const body of live) expect(body.peopleId).toBe(band.id);
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, from.id)?.id).toBe(band.id);
+    expect(peopleOfCamp(rt.sim.peoples, rt.sim.bodies, into.id)?.id).toBe(band.id);
+
+    // The mother and the small child kept the worn ground; the free hands walked.
+    expect(rt.sim.bodies.find((b) => b.id === mother.id)!.campId).toBe(from.id);
+    expect(rt.sim.bodies.find((b) => b.id === child.id)!.campId).toBe(from.id);
+    const movers = live.filter((b) => b.campId === into.id);
+    const stayers = live.filter((b) => b.campId === from.id);
+    expect(movers).toHaveLength(data.moved);
+    expect(stayers).toHaveLength(data.stayed);
+    expect(movers.some((b) => ageYearsAt(b, rt.sim.lastBodyTick) < BODY.ADULT_AGE_YEARS)).toBe(false);
+    expect(stayers.some((b) => ageYearsAt(b, rt.sim.lastBodyTick) >= BODY.ADULT_AGE_YEARS)).toBe(true);
+    for (const body of movers) { expect(body.homeX).toBe(into.x); expect(body.homeY).toBe(into.y); }
+    for (const body of stayers) { expect(body.homeX).toBe(from.x); expect(body.homeY).toBe(from.y); }
+
+    // The errand is spent the minute the ground is taken.
+    const errands = live.filter((b) => b.founding !== null || b.intent?.action === 'settle');
+    expect(errands.map((b) => [b.id, b.campId, b.intent, b.founding]), JSON.stringify(errands)).toEqual([]);
+
+    // Two open settlements: the new one carries the cause, the old stays open.
+    expect(rt.sim.settlements).toHaveLength(2);
+    const fromSettlement = rt.sim.settlements.find((s) => s.campId === from.id)!;
+    const intoSettlement = rt.sim.settlements.find((s) => s.campId === into.id)!;
+    expect(fromSettlement.until).toBeNull();
+    expect(intoSettlement.until).toBeNull();
+    expect(intoSettlement.id).toBe(into.id);
+    expect(intoSettlement.by).toBe(data.by);
+    expect(intoSettlement.fromId).toBe(from.id);
+    expect(intoSettlement.because).toBe('thin');
+    for (const s of [fromSettlement, intoSettlement]) {
+      expect(s.footprint.length).toBeGreaterThan(0);
+      for (const tile of s.footprint) {
+        expect(tile.level).toBe(rt.bodyWorld.tile(tile.x, tile.y).level);
+      }
+    }
+
+    // The reload keeps both grounds, the same people on both, and the digest.
+    const digest = stateDigest(rt.row, rt.sim, 0);
+    const restored = createRuntime(prepareSave(rt));
+    expect(openCamps(restored.sim.camps)).toHaveLength(2);
+    expect(restored.sim.peoples).toEqual(rt.sim.peoples);
+    expect(restored.sim.settlements).toEqual(rt.sim.settlements);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
+    for (const body of restored.sim.bodies.filter((b) => !b.cause)) {
+      const before = rt.sim.bodies.find((b) => b.id === body.id)!;
+      expect(body.campId).toBe(before.campId);
+      expect(body.homeX).toBe(before.homeX);
+      expect(body.homeY).toBe(before.homeY);
+    }
   });
 });

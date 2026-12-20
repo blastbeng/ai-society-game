@@ -137,6 +137,7 @@ const T = {
     peopleWhyWrong: 'the wrong broke the accord they had laid down',
     placeWhySpent: 'the ground was spent',
     placeWhySmall: 'the group was too small',
+    placeWhyThin: 'the ground was getting thin',
     placeFootprint: '{n} tiles, elevation {lo}–{hi}',
     placeFootprintOne: '{n} tiles, elevation {lo}',
     decided: 'people decided together',
@@ -298,6 +299,7 @@ const T = {
     peopleWhyWrong: 'il torto ha rotto l’accordo che avevano deposto',
     placeWhySpent: 'la terra era consumata',
     placeWhySmall: 'il gruppo era troppo piccolo',
+    placeWhyThin: 'la terra si stava diradando',
     placeFootprint: '{n} tessere, livello {lo}–{hi}',
     placeFootprintOne: '{n} tessere, livello {lo}',
     decided: 'persone hanno deciso insieme',
@@ -754,7 +756,8 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
             : d.because === 'hunger' ? t.placeWhyHunger
               : d.because === 'spent' ? t.placeWhySpent
                 : d.because === 'small' ? t.placeWhySmall
-                  : null;
+                  : d.because === 'thin' ? t.placeWhyThin
+                    : null;
         const fpr = d.footprint as { tiles?: unknown; lowLevel?: unknown; highLevel?: unknown } | undefined;
         let footprint: string | null = null;
         if (fpr && typeof fpr.tiles === 'number') {

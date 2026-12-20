@@ -409,7 +409,7 @@ describe('the physical chronicle', () => {
     expect(rt.sim.bodies.every((b) => b.peopleId === rt.sim.peoples[0]!.id)).toBe(true);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
-      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
+      ['calmSince', 'id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'thinSince', 'until', 'x', 'y'],
     );
     // The place the band is born on is already a settlement: the ground was
     // measured and its footprint recorded with the level of every tile, and the

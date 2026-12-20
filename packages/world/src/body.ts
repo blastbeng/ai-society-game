@@ -5454,7 +5454,14 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
           kind: 'camp',
           bodyId: body.id,
           severity: 0.5,
-          data: { x: body.founding.x, y: body.founding.y, ofId: body.id },
+          data: {
+            x: body.founding.x,
+            y: body.founding.y,
+            ofId: body.id,
+            // Which errand this is: a ground looked for because the place was
+            // failing, or the slow worn-ground errand that keeps the same people.
+            because: body.intent?.action === 'settle' ? body.intent.because : null,
+          },
         });
         body.founding = null;
         // The errand is over the minute the ground is reached: a body that kept
