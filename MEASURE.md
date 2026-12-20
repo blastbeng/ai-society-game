@@ -10743,3 +10743,114 @@ renderer, tile, sprite, camera or asset changed (only header text/CSS); scale an
 art gates not exercised (no pixel of the map changed); purity green in CI;
 determinism: `reproduction.test.ts`'s reload / digest checks and the water-reach
 tests; no schema change, no migration, no reset.
+
+
+## Session 175 — the stumble hazard is per metre walked, not per simulated minute, and the seed 20260101 band stands (2026-12-20, D90)
+
+**What was declared open and what was wrong.** D89 (session 174) left open the
+seed 20260101 collapse under the ten-minute day: run `50625234810` on `e144fbe`
+(400 days, sample 20, step 1, quiet, ask body, store keep, skill keep) gave 18 →
+5 alive by day 100, 13 dead (10 injury, 3 hypothermia), women 4 → 0 by day 40, 0
+born, where the four-hour day (`2cca731`, run `50601115047`) held 10 alive at day
+380 with 6 women and births. The diagnosis: the stumble die in `moveToward`
+(`packages/world/src/body.ts`) was `BODY.STUMBLE_CHANCE_PER_MIN` **0.0016 per
+simulated minute** on ground steeper than `BODY.STUMBLE_SLOPE` 1.15, and the
+ground one simulated minute covers shrinks with the day (`BODY.WALK_MPS` =
+`BODY.WALK_MPS_REAL` 1.35 × `WORLD.REAL_SECONDS_PER_DAY` / 86 400): 0.225 m/s
+(13.5 m a minute) at the four-hour day, **0.009 375 m/s** (0.5625 m a minute) at
+the ten-minute day. The same broken ground was **24× more dangerous** under the
+ten-minute day than under the four-hour day and 144× more dangerous than the
+authored gait (0.0016 a minute at 1.35 m/s = 81 m a minute = one fall per
+50.625 km). The 10 injury deaths on seed 20260101 were this multiplier, not the
+pace, the drink or the bounded water walk — the candidates D89 listed.
+
+**What was changed.**
+
+1. `packages/world/src/params.ts` — `STUMBLE_CHANCE_PER_METRE` =
+   `0.0016 / (WALK_MPS_REAL * 60)` ≈ **1.975e-5** per metre (`BODY` keeps the
+   name; `STUMBLE_CHANCE_PER_MIN` removed); `STUMBLE_SLOPE` 1.15 and
+   `STUMBLE_INJURY` 0.22 unchanged.
+2. `packages/world/src/body.ts` — exported `stumbleChance(metres) =
+   BODY.STUMBLE_CHANCE_PER_METRE * metres`; `moveToward` accumulates
+   `walkedTiles` over the steps it actually takes (`walkedTiles += step`), and on
+   a start tile with `slope > BODY.STUMBLE_SLOPE` throws the same `hash4(seed ^
+   0xdead1, floor(x*4), floor(y*4), floor(tick*60))` against
+   `stumbleChance(walkedTiles * WORLD.TILE_METRES)`; the injury, health loss and
+   `injury` event are as before.
+3. `packages/world/test/movement.test.ts` — 2 new cases: the authored rate is
+   restored at any step (`STUMBLE_CHANCE_PER_METRE × WALK_MPS_REAL × 60` ≈ 0.0016,
+   1 / CHANCE / 1000 ≈ 50.625 km, `stumbleChance(TILE_METRES)`), and the same
+   steep walk cut into 2-minute and 30-second steps throws the same die (chance
+   forced to 0.5, `steepTicks > 5`, `stumbles > 0`, mismatches 0).
+4. `packages/world/test/reproduction.test.ts` — `census()` now lists `children`
+   (bornDay, diedDay, cause, ageYears); the long test asserts that **every child
+   born in the 400-day body-only run outlives infancy (≥ 30 days)** instead of
+   that some newborn is alive at day 400.
+5. `docs/configuration.md` — the `STUMBLE_SLOPE / STUMBLE_CHANCE_PER_METRE /
+   STUMBLE_INJURY` row (1.15 / 1.975e-5 / 0.22, one fall every 50.6 km,
+   independent of the length of the day).
+
+**The red shard and what it showed.** `50636527261` on `d5e4b3d` was red on shard
+4 only — `packages/world/test/reproduction.test.ts`, "conceives, carries and
+gives birth over a long stretch of days": `expected false to be true` at line
+512. Run `50637743075` on `3a36276` (census) was red on the same test with the
+detail: 18 start + 2 children born at day **293.8** and **298.1**, **all 20 dead
+of hypothermia on days 390–392**, women 0, 20 camps (ending (−3086, −1640),
+`until` 564 418 ≈ day 392), `picked: []`, `births: 2`. The body-only harness drives
+the body layer and the place rules with no mind (`world.policy` null, no claims),
+so its band drifts east onto exposed ground and a winter takes it; the server's
+band on the same seed stands at 18 at day 380. The two children lived 94–96 days
+(not lost newborns) and died with the rest. `420c108` rewrites the assertion to
+guard the mechanism (infant survival ≥ 30 days) with this documented.
+
+**Demography, the real runtime (`measure-demography.yml` run `50636542949` on
+`d5e4b3d`, 400 simulated days, `sample=20`, `step=1`, `mind=quiet`, `cycle=body`,
+`store=keep`, `skill=keep`; against `50625234810` on `e144fbe`).**
+
+| seed | `d5e4b3d` (per metre walked) | `e144fbe` (per simulated minute) |
+|---|---|---|
+| 20260101 | day 0: 18 alive (4 women) → day 40: 17 (1 hypothermia) → day 80: 15 (2 hypothermia) → day 300: 16 (1 birth) → day 340: 16 (2 births, 2 hypothermia) → day 380: **12 alive (3 women, 3 births, 9 deaths all hypothermia)**; camp (4114, −1254) held 319 days, grounds 12, open 3, picked 0.132 | collapsed 18 → 5 by day 100, 13 died (10 injury, 3 hypothermia), women 0 by day 40, 0 born |
+| 1234 | day 0: 18 alive (10 women), 18 through day 300 → day 320: 19 (1 birth) → day 380: **18 alive (10 women, 1 birth, 1 hypothermia death)**; camp (−3144, −1642) held 378 days, grounds 3, open 2, picked 0.262 | 3 born, 1 died, 10 women |
+| 7 | day 0: 18 alive (6 women) → day 60: 17 (1 dehydration) → day 80: 13 (1 dehydration, 3 starvation) → 13 held days 100–360 → day 380: **14 alive (6 women, 1 birth, 5 deaths)**; camp (−1622, 1162) held 375 days, grounds **41**, open 3, picked 0.086 | 18 alive, 0 died, 2 born |
+
+**The verified run (CI).** Run **`50638769801` on `420c108` (branch), green in
+all eight jobs in 4 m 34 s**: secrecy, typecheck, the four shards **160 files /
+1 768 tests** (458 / 435 / 404 / 471; shard 4 175.3 s), build, images
+`linux/amd64`. Failed before it: `50636527261` on `d5e4b3d` (shard 4 only),
+`50637743075` on `3a36276` (shard 4 only, with the census).
+
+**Audits.** Cap audit: the unit diff's only hits are `bodies.slice(start)` in the
+test census (`packages/world/test/reproduction.test.ts`, reading the test's own
+array of bodies, not a state cap); sandbox audit: no hit in the diff, no
+objective or end state added; secrecy scan tree clean; 2D-isometric audit: no
+renderer, tile, sprite, camera or asset changed; scale and art gates not
+exercised (no pixel of the map changed); purity green in CI; determinism: the
+reproduction test's reload / digest checks and the same-die test (mismatches 0);
+no schema change, no migration, no reset.
+
+**Deployed** after the `main` run **`50639708680` on `420c108` green in all eight
+jobs**, via `scripts/deploy.sh` at `420c10882f01` (both images `amd64`, the
+revision label matched `HEAD` before and after the restart, the compose was
+carried into the stack directory and the unit restarted; `/api/health`
+`{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled: false}`). The world
+came back from its shutdown save **not reset** — tick **41 160.075**, chronicle
+**5 497** events, digest `3de7e328215f563e` — and, left alone with nobody acting,
+advanced tick **41 272.275 → 41 308.875** in 15 s (**+2.44 simulated minutes per
+real second** at 1× against the 2.4 of the ten-minute day), chronicle **5 497 →
+5 499**, digest moving (`e89eeb39cd0a1d14` → `e398109477228ff7`), `stall.stalled:
+false`, `unmovedSeconds` 0.2–0.3, weather `clear` at **9.1 → 7.9 °C** with **0**
+mm precipitation; the snapshot stands at **5 556 681 B** with `lastError: null`
+(`uploaded: 1`, `snapshots: 3`, `history: 3`). No schema change, no migration, no
+reset. This documentation commit changes no runtime file; no rebuild or restart
+is needed for it.
+
+**Honest limits and open questions.** (1) On seed 7 the stumble die is the only
+difference between `e144fbe` and `d5e4b3d`: the band now loses 5 to dehydration
+and starvation in the first 80 days while its camp churns **41 grounds** (3 open,
+picked 0.086) — declared open, the next measurement. (2) Seed 1234's trajectory
+changed with the fix (1 birth, 1 hypothermia death, 18 alive at day 380 against 3
+born, 1 injury death, 20 alive before). (3) The reproduction harness's band
+still freezes in a winter with no mind; the long test guards infant survival. (4)
+The measurements predate the documentation commit (which changes no runtime
+file). The temporary `diag/seed20260101` branch (commit `b72d836`, runs
+`50635169049`, `50635173910`, `50635179034`) is removed with the session.

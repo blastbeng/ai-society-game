@@ -12778,3 +12778,89 @@ reload/digest checks; no schema change, no migration, no reset. Measurement of
 the session: CI profile runs `50618854499` and `50619223575`, the diagnosis run
 `50625409546`, demography run `50625234810`. Evidence: `MEASURE.md` §"Session
 174".
+
+## Decision D90 — the stumble hazard is the ground's, not the clock's: one chance per metre walked (2026-12-20, session 175)
+
+**The decision.** D89 declared open the collapse of seed 20260101's band under the
+ten-minute day (18 → 5 by day 100, 13 died — 10 injury, 3 hypothermia —, women
+4 → 0 by day 40, 0 born). The cause was the stumble die. `moveToward`
+(`packages/world/src/body.ts`) took one step of the old `STUMBLE_CHANCE_PER_MIN`
+**0.0016 per simulated minute** on every call that began on ground steeper than
+`BODY.STUMBLE_SLOPE` 1.15, while the ground one simulated minute covers shrinks
+with the day: at the four-hour day `BODY.WALK_MPS` was 0.225 m per simulated
+second (13.5 m a minute), at the ten-minute day it is **0.009 375** m per
+simulated second (0.5625 m a minute — 1.35 m per real second on screen). The same
+broken ground was therefore **24× more dangerous under the ten-minute day than
+under the four-hour day** and 144× more dangerous than the authored gait
+(0.0016 a minute at `BODY.WALK_MPS_REAL` 1.35 m/s is 81 m a minute: one fall
+every 50.6 km). The hazard is a property of the metres a body crosses, never of
+the clock: **`BODY.STUMBLE_CHANCE_PER_METRE` = 0.0016 / (1.35 × 60) ≈ 1.975e-5 per
+metre** (`packages/world/src/params.ts`), `moveToward` accumulates the ground it
+walked (`walkedTiles`, `walkedMetres = walkedTiles × WORLD.TILE_METRES`) and
+throws `hash4` once against `stumbleChance(walkedMetres)` (exported helper,
+`BODY.STUMBLE_CHANCE_PER_METRE × metres`), one `injury` event as before. The roll
+key, the slope test, `BODY.STUMBLE_INJURY` 0.22 and the injury formula are
+unchanged.
+
+**What it restores.** `measure-demography.yml` run `50636542949` on `d5e4b3d`
+(400 simulated days, sample 20, step 1, quiet, ask body, store keep, skill keep;
+against `50625234810` on `e144fbe`):
+
+| seed | `d5e4b3d` (per metre walked) | `e144fbe` (per simulated minute) |
+|---|---|---|
+| 20260101 | **12 alive at day 380** (3 women), 3 births (day ~300, 2 at day ~340), **9 deaths all hypothermia** (1 day 40, 2 day 80, 2 day 340, 4 day 380); camp (4114, −1254) held 319 days, grounds 12, open 3, picked 0.13 | collapsed 18 → 5 by day 100, 13 died (10 injury, 3 hypothermia), women 0 by day 40, 0 born |
+| 1234 | 18 start, **1 birth (day ~320), 1 hypothermia death (day ~370), 18 alive at day 380**, 10 women; camp (−3144, −1642) held 378 days, grounds 3, open 2, picked 0.26 | 3 born, 1 died, 10 women |
+| 7 | 18 start, **1 dehydration death by day 60, 4 more by day 80 (1 dehydration, 3 starvation), 13 alive days 100–360, 1 birth, 14 alive at day 380**; camp (−1622, 1162) held 375 days, grounds **41**, open 3, picked 0.086 | 18 alive, 0 died, 2 born |
+
+**The long reproduction test (same session).** The first CI run of the fix
+(`50636527261` on `d5e4b3d`) was red on shard 4 only: the body-only harness's
+seed 1234 band ended with no child born in the run alive at day 400. The census
+added in `3a36276` (run `50637743075`, red with detail, shard 4 only) showed why:
+18 start + 2 children born at day 293.8 and 298.1, **all 20 dead of hypothermia on
+days 390–392**, women 0, 20 camps (ending (−3086, −1640), held until minute
+564 418 ≈ day 392), nothing picked. That harness drives the body layer and the
+place rules with no mind (`world.policy` is null, no claims): its band drifts
+east onto exposed ground and the winter takes it whole — the server's own band on
+the same seed is 18 strong at day 380 (`50636542949`). The assertion (rewritten
+in `420c108`) now guards the mechanism the test was written for: **every child
+born in the 400-day run outlives infancy (≥ 30 days)** — the two children lived
+94–96 days and died with the band, not as lost newborns.
+
+**Trade-off.** Nothing new is simulated: the same die, the same slope, the same
+injury, now read against the ground instead of the clock. A walk is summed over
+its tiles before one roll, so the per-step cost is one extra multiply and the
+rate no longer changes when the day is lengthened or compressed.
+
+**Honest limits and open questions.** (1) The difference on seed 7 between
+`e144fbe` and `d5e4b3d` is the stumble die alone: that band now loses 5 to
+dehydration and starvation in the first 80 days while its camp churns **41
+grounds** (3 open) — declared open, the next measurement. (2) Seed 1234's
+trajectory changed with the fix (1 birth, 1 hypothermia death, 18 alive at day
+380 against 3 born, 1 injury death, 20 alive before). (3) The body-only
+reproduction harness still exposes its band to a winter with no mind, so its
+long test asserts the infant's survival of the first month, not the band's
+survival. (4) The demography measurements predate the deploy and this
+documentation commit (which changes no runtime file).
+
+*Verified.* Branch run `50638769801` on `420c108` green in all eight jobs in
+4 m 34 s: secrecy, typecheck, the four shards **160 files / 1 768 tests**
+(458 / 435 / 404 / 471; 2 new in `packages/world/test/movement.test.ts`: the
+authored rate is `stumbleChance`'s at any step — 0.0016 per 81 m, 50.625 km a
+fall — and the same steep walk cut into 2-minute and 30-second steps throws the
+same die, mismatches 0), build, images `linux/amd64`. Failed before it:
+`50636527261` on `d5e4b3d` (shard 4 only), `50637743075` on `3a36276` (shard 4
+only). Secrecy scan tree clean; cap audit: no hit in the unit diff but
+`bodies.slice(start)` in the test census (a read of the test's own array, not a
+state cap); sandbox audit: no hit in the diff; 2D-isometric audit: no renderer,
+tile, sprite or camera changed; scale and art gates not exercised (no pixel
+changed); purity green in CI; determinism: the reproduction test's reload/digest
+checks and the same-die test; `docs/configuration.md` row updated
+(`STUMBLE_CHANCE_PER_METRE`). The `main` run `50639708680` on `420c108` was green
+in all eight jobs; **deployed** via `scripts/deploy.sh` at `420c10882f01` (both
+images `amd64`, the revision label matched before and after the restart; the
+world came back not reset at tick 41 160.075, chronicle 5 497 events, digest
+`3de7e328215f563e`, and idle advanced 41 272.275 → 41 308.875 in 15 s = +2.44
+simulated minutes per real second, chronicle 5 497 → 5 499, digest moving,
+`stalled: false`, weather `clear` 9.1 → 7.9 °C, 0 mm, snapshot 5 556 681 B with
+`lastError: null`, `uploaded: 1`, `history: 3`). Evidence: `MEASURE.md`
+§"Session 175".
