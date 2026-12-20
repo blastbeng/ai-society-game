@@ -1079,6 +1079,18 @@ export const BODY = {
 
   /** Reflex thresholds as fractions of capacity. */
   THIRST_BELOW: 0.7,
+  /**
+   * A body standing at a bank drinks its fill (`decide`, reflex 1b): it stays
+   * at the water until its store is this full, a draught of `DRINK_L` every
+   * `DRINK_MINUTES`. The line sits just below 1 because the two minutes of
+   * metabolism between two draughts take a sip of the store: a reflex that
+   * asked for exactly full would call the body back to the water for ever.
+   * Under the ten-minute day one draught is a dozen tiles of walking, so a body
+   * that left the bank the moment it was no longer below `THIRST_BELOW`
+   * carried twelve tiles of ground and turned back from anything farther
+   * (session 174).
+   */
+  DRINK_FILL_BELOW: 0.98,
   HUNGER_BELOW: 0.45,
   FORAGE_PLAN_BELOW: 0.7,
   /**

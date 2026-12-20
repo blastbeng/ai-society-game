@@ -212,6 +212,32 @@ describe('the ground a place is, is read on the ground itself', () => {
     expect(strain.spent).toBe(true);
     expect(strain.picked).toBeGreaterThanOrEqual(CAMP.SPENT_PICKED);
   });
+
+  it('reads the same ground a walking body senses, tile for tile, from the tile alone', () => {
+    // `heldGround` samples a candidate ground through `groundHere`, which reads
+    // one tile instead of the thirteen `local()` reads for canopy and shelter a
+    // place never asks for (session 174). The saving is only legitimate if the
+    // two answer the same: one formula, checked where picked ground, fresh
+    // ground and the water's edge all stand in the same walk.
+    const { world, camp } = bandOnItsGround();
+    for (let round = 0; round < 3; round += 1) {
+      for (let dy = -8; dy <= 8; dy += 4) {
+        for (let dx = -8; dx <= 8; dx += 4) world.takeFrom(camp.x + dx, camp.y + dy, 10);
+      }
+    }
+    for (let dy = -30; dy <= 30; dy += 3) {
+      for (let dx = -30; dx <= 30; dx += 3) {
+        const x = camp.x + dx;
+        const y = camp.y + dy;
+        const sense = world.local(x, y);
+        const ground = world.groundHere(x, y);
+        expect(ground.food).toBe(sense.food);
+        expect(ground.walkable).toBe(sense.walkable);
+        expect(ground.water).toBe(sense.water);
+        expect(ground.picked).toBe(world.pickedHere(x, y));
+      }
+    }
+  });
 });
 
 describe('a band is hungry when its people are (session 161)', () => {

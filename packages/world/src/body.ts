@@ -1584,7 +1584,7 @@ export class BodyWorld {
     const key = `${x},${y},${steps}`;
     const hit = this.waterWithinCache.get(key);
     if (hit !== undefined) return hit;
-    const ok = waterWithin(this.seed, this.shifts, x, y, steps);
+    const ok = waterWithin(this.seed, this.shifts, x, y, steps, (tx, ty) => this.tile(tx, ty));
     this.waterWithinCache.set(key, ok);
     if (this.waterWithinCache.size > BODY.WATER_WITHIN_CACHE) {
       const oldest = this.waterWithinCache.keys().next().value as string;
@@ -1790,6 +1790,42 @@ export class BodyWorld {
       leeId: built > sense.shelter ? (lee?.structure.id ?? null) : null,
     };
   }
+
+  /**
+   * A place's reading of one tile of its ground: what grows there now, whether
+   * a body can walk it, whether it is water, and the share already picked out.
+   *
+   * The same food and the same ground `local()` reports, taken from the tile
+   * alone — without the canopy, the windbreak and the game a walking body
+   * senses around itself. `heldGround()` samples a candidate ground at
+   * seventeen points and reads none of what it does not ask; asking `local()`
+   * for each point cost thirteen tile reads for canopy nobody read, and under
+   * the ten-minute day a camp failing on a spent ground re-reads its whole
+   * search field every `CAMP.RECONSIDER_MINUTES` — that scan was the whole
+   * cost of a long run (session 174). One tile, one formula (`standingFood`),
+   * the same answer.
+   */
+  groundHere(x: number, y: number): { food: number; picked: number; walkable: boolean; water: boolean } {
+    const t = this.tile(x, y);
+    const picked = this.pickedHere(x, y);
+    const grazed = this.grazedHere(x, y);
+    const depth = t.water ? t.water.depth : 0;
+    return {
+      food: standingFood(t, this.burntHere(x, y)) * (1 - picked) * (1 - grazed),
+      picked,
+      walkable: depth < BODY.WADE_DEPTH_M,
+      water: !!t.water,
+    };
+  }
+}
+
+/**
+ * What the ground itself gives to eat on a tile, before any picking or grazing:
+ * the one formula a walking body's sense (`localSense`) and a place's reading of
+ * its ground (`BodyWorld.groundHere`) both take their meal from.
+ */
+function standingFood(t: Tile, burnt: number): number {
+  return groundFood(t.biome, t.moisture, !!t.water) * (1 - burnt);
 }
 
 /**
@@ -1841,7 +1877,7 @@ function localSense(world: BodyWorld, x: number, y: number): LocalSense {
   const green = 1 - burnt;
   const wild = clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1);
   return {
-    food: groundFood(t.biome, t.moisture, !!t.water) * green,
+    food: standingFood(t, burnt),
     // The herds are read at the minute they are read, never cached with the
     // ground (see `local`): the pure sense carries none of them.
     graze: 0,
@@ -3410,6 +3446,28 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     }
   }
 
+  // 1b. A bank is where a body drinks its fill. One draught is what a mouth
+  //     takes in `DRINK_MINUTES`, not what the body came for: under the
+  //     ten-minute day a draught (`DRINK_L`) is about a dozen tiles of walking
+  //     and lifting, so a body that left the bank the moment it was no longer
+  //     below `THIRST_BELOW` turned back from anything farther the hour after
+  //     it arrived. Measured in CI run 50609784012 (session 174): two lone
+  //     builders given a heap 12–13 tiles from the bank carried 178/480 and
+  //     200/480 minutes of labour for a whole day of clock and never finished
+  //     it, each walk to the heap ending in a thirst that brought it back. A
+  //     body on its feet at a bank therefore stays until its store is
+  //     `DRINK_FILL_BELOW` full, one draught every `DRINK_MINUTES` as before
+  //     (`completeAction` adds the water); the line is below 1 for the sip the
+  //     two minutes between draughts take.
+  if (water < BODY.DRINK_FILL_BELOW && atWorkHere(world, 'drink', body.x, body.y)) {
+    world.setRoute(body.id, `${Math.round(body.x)},${Math.round(body.y)}`, null);
+    body.action = 'drink';
+    body.goalX = Math.round(body.x);
+    body.goalY = Math.round(body.y);
+    body.actionUntil = tick + BODY.DECISION_MINUTES;
+    return;
+  }
+
   // 2. A cry. A body lactating for a child hears it through the ground and goes
   //    to it: the milk is a reflex of her own body and the cry is what tells her
   //    where the child is. This is the first social act of the world and it is
@@ -3967,7 +4025,13 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
     // take, and a step of zero would spin here for ever.
     if (step < 1e-9) break;
     if (!slide(tx, ty, step)) {
-      if (allowRoute && body.lastDecision >= world.routeBlockedUntil(body.id)) {
+      // A thirsty body walks down the water field (`nextWaterStep`), one tile
+      // at a time, and the route branch above refuses `drink`: a path computed
+      // here was never followed, so a thirsty body standing against a terrace
+      // paid a bounded flood (`BODY.ROUTE_NODES`) on every substep for a path
+      // it could not use. Under the ten-minute day a dry spell keeps bodies at
+      // a terrace for hours (session 174).
+      if (allowRoute && body.action !== 'drink' && body.lastDecision >= world.routeBlockedUntil(body.id)) {
         // Against a wall: work out the way round it once, then follow it. Only
         // for a goal that matters — a wanderer that meets a terrace simply turns
         // away instead of paying for a flood search.

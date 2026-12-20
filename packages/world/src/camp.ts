@@ -211,8 +211,9 @@ export function waterInReach(world: BodyWorld, x: number, y: number, radius = CA
  * Three different questions, three different fields, deliberately not collapsed
  * into one number:
  *
- * - `fed` is `local().food`, the same field a body forages from, already net of
- *   what has been picked — how much food stands on the ground *now*;
+ * - `fed` is `groundHere().food` — the same food `local().food` reports to a
+ *   body, already net of what has been picked — how much food stands on the
+ *   ground *now*;
  * - `picked` is `pickedHere()`, the share of the standing forage the band has
  *   already taken out of it — *that* is what makes a ground spent, because it is
  *   the human act and not the biome's potential (a thin savanna nobody has
@@ -227,14 +228,22 @@ export function heldGround(world: BodyWorld, x: number, y: number, radius = CAMP
   let picked = 0;
   let eaten = 0;
   const take = (sx: number, sy: number): void => {
-    const sense = world.local(sx, sy);
+    // The ground a place reads is the ground a body eats from (`groundHere` is
+    // the same food and the same ground `local()` reports), taken without the
+    // canopy, the shelter and the game a walking body senses around its tile: a
+    // place looking for a ground samples every candidate at seventeen points and
+    // reads none of what it does not ask. Under the ten-minute day a camp
+    // failing on a spent ground re-reads its whole search field every
+    // `CAMP.RECONSIDER_MINUTES`, and thirteen tile reads per sample point for
+    // canopy nobody read was the whole cost of a long run (session 174).
+    const ground = world.groundHere(sx, sy);
     samples += 1;
-    if (sense.food >= BODY.EDIBLE_FOOD) fed += 1;
-    if (sense.walkable) walkable += 1;
+    if (ground.food >= BODY.EDIBLE_FOOD) fed += 1;
+    if (ground.walkable) walkable += 1;
     // Only the ground a body can stand and eat on counts for the eating: water
     // and cliff tiles are not part of what the band has drawn down.
-    if (sense.walkable && !sense.water) {
-      picked += world.pickedHere(sx, sy);
+    if (ground.walkable && !ground.water) {
+      picked += ground.picked;
       eaten += 1;
     }
   };

@@ -321,6 +321,7 @@ export function waterWithin(
   fromX: number,
   fromY: number,
   steps: number,
+  readTile?: (x: number, y: number) => Tile,
 ): boolean {
   const x0 = Math.round(fromX);
   const y0 = Math.round(fromY);
@@ -329,7 +330,13 @@ export function waterWithin(
     const key = `${x},${y}`;
     let tile = tiles.get(key);
     if (!tile) {
-      tile = tileAt(seed, x, y, shifts);
+      // The tiles a scan walks over are the ground the bodies walk on: when a
+      // reader hands over the world's own tile cache, a candidate site and its
+      // neighbours are sampled once and shared with the next site, the next
+      // scan and the bodies. Without it every bounded walk re-made the terrain
+      // of its own diamond from the seed — measured on the ten-minute day, a
+      // place looking for a ground was the whole cost of a long run (session 174).
+      tile = readTile ? readTile(x, y) : tileAt(seed, x, y, shifts);
       tiles.set(key, tile);
     }
     return tile;
