@@ -2929,13 +2929,19 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   const daylight = daylightAt(body, tick);
   const night = daylight < BODY.NIGHT_DAYLIGHT;
   /**
-   * An errand to a place comes before every reflex but hunger. It outlives the
-   * intention that began it — an intention lasts `BODY.INTENT_MINUTES` and a walk
-   * to another ground can take a day — so it is kept on the body, and the body
-   * walks it by day until it arrives or the errand expires. At night it stops and
-   * sleeps, and resumes at dawn: a band moves the way people move.
+   * An errand to a place comes before every reflex but thirst and hunger. It
+   * outlives the intention that began it — an intention lasts `BODY.INTENT_MINUTES`
+   * and a walk to another ground can take a day — so it is kept on the body, and
+   * the body walks it by day until it arrives or the errand expires. At night it
+   * stops and sleeps, and resumes at dawn: a band moves the way people move.
+   *
+   * Thirst and hunger come first (session 176). The gate read `energy` alone, so
+   * a founder walked on with its water at zero and died of it — measured on seed
+   * 7, 200 days, gateway off: the first two dead were walkers found at the bank
+   * with `W=0.00` still set to `settle`. The founding stays armed while the body
+   * drinks or eats, so the walk resumes from where it stopped.
    */
-  if (body.founding && !night && energy > CAMP.HUNGRY_RESERVE) {
+  if (body.founding && !night && energy > CAMP.HUNGRY_RESERVE && water >= BODY.THIRST_BELOW) {
     body.action = 'settle';
     body.goalX = body.founding.x;
     body.goalY = body.founding.y;
@@ -3291,6 +3297,14 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         // A place to live on: the will names the ground, the body walks to it,
         // and the place is founded when it gets there. Nobody is ordered to
         // follow — the place moves, and the place is what they come home to.
+        //
+        // A hungry body eats before it walks (session 176): the errand is the
+        // place's, not a reason to starve. Without this gate a long `settle`
+        // intent pre-empted fuel (step 4), so a walker kept `action: 'settle'`
+        // at `E=0.00` for days (seed 7, 200 days, gateway off). Refusing here
+        // falls through to fuel; the intent and the founding stay armed and the
+        // walk resumes from where it ate.
+        if (energy <= CAMP.HUNGRY_RESERVE) return false;
         if (!pointed || !pointed.sense.walkable || pointed.sense.water) return false;
         // The errand's clock starts when the body was first sent to that ground:
         // a body re-armed every decision keeps the same founding, so the

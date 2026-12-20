@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, CAMP, BodyWorld, ageYearsAt, campId, campOf, comersTo, currentCamp, decide, energyFraction,
-  findSpawn, foundedCamp, foundCamp, freeHands, glycogenCapacity, heldGround, holdersOf, nextPlace, noteStrain,
-  openCamps, rehome, spawnBand, stepBodies, type Body,
+  BODY, CAMP, WORLD, BodyWorld, ageYearsAt, campId, campOf, comersTo, currentCamp, daylightFactor, decide,
+  energyFraction, findSpawn, foundedCamp, foundCamp, freeHands, glycogenCapacity, heldGround, holdersOf,
+  latitudeAt, localMinutesAt, nextPlace, noteStrain, openCamps, regardCamp, rehome, spawnBand, stepBodies,
+  sunEphemeris, waterCapacity, type Body, type PlaceEvent, type PlaceState,
 } from '../src/index';
 
 /**
@@ -556,6 +557,193 @@ describe('a body sent to a place walks there and the world is told once', () => 
     body.goalY = body.founding.y;
     stepBodies(world, [body], CAMP.FOUNDING_LIMIT_MINUTES + 10, 5);
     expect(body.founding).toBeNull();
+  });
+});
+
+/**
+ * Session 176. The place keeps its own patience, but it sends one walker at a
+ * time, and a walker is still a body: it drinks when it is thirsty and eats
+ * when its store is empty. Measured on seed 7 (200 days, gateway off): the
+ * camp sent 256 errands in 200 days (up to nine bodies holding one at once),
+ * the walkers never reached the ground 26 tiles off, and the first dead were
+ * two of them — one with `W=0.00` still set to `settle`, one with `E=0.00`
+ * after walking three days without foraging. The three mechanisms live in
+ * `regardCamp` (`errandLive`) and in `decide` (the founder's gate and the
+ * `settle` intent); these tests pin them where the world can see them.
+ */
+describe('a place sends one walker at a time, and the walker still has needs (session 176)', () => {
+  /** Strip the held ground on the grid `heldGround` reads, so the place is spent. */
+  function stripGround(world: BodyWorld, camp: { x: number; y: number }): void {
+    for (let round = 0; round < 6; round += 1) {
+      for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+        for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+          if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+          world.takeFrom(camp.x + dx, camp.y + dy, 10);
+        }
+      }
+    }
+  }
+
+  /** Wear the held ground: one take on every sample, past fresh and short of spent. */
+  function wearGround(world: BodyWorld, camp: { x: number; y: number }): void {
+    for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+      for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+        if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+        world.takeFrom(camp.x + dx, camp.y + dy, 0);
+      }
+    }
+  }
+
+  function placeOn(world: BodyWorld, bodies: Body[], camp: ReturnType<typeof foundedCamp>): PlaceState {
+    return { world, camps: [camp], bodies, settlements: [], claims: [], peoples: [] };
+  }
+
+  /** A tick on the first world day with the sun up, so the day reflexes decide. */
+  function daylightTick(body: Body): number {
+    for (let t = 0; t < WORLD.MINUTES_PER_DAY; t += 15) {
+      const sun = sunEphemeris(localMinutesAt(t, body.x), latitudeAt(body.y));
+      if (daylightFactor(sun.altitude) > 0.5) return t;
+    }
+    return 0;
+  }
+
+  /** A dry, walkable ground a short walk from the camp, as the older tests pick one. */
+  function drySite(world: BodyWorld, camp: { x: number; y: number }): { x: number; y: number } {
+    let site: { x: number; y: number } | null = null;
+    for (let ring = 6; ring <= 14 && !site; ring += 2) {
+      for (let i = 0; i < 16 && !site; i += 1) {
+        const a = (i / 16) * Math.PI * 2;
+        const x = Math.round(camp.x + Math.cos(a) * ring);
+        const y = Math.round(camp.y + Math.sin(a) * ring);
+        const sense = world.local(x, y);
+        if (sense.walkable && !sense.water) site = { x, y };
+      }
+    }
+    expect(site).not.toBeNull();
+    return site!;
+  }
+
+  it('sends one walker for a failing ground while the errand is out, and looks again once it is spent', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    for (const body of bodies) body.energyKcal = glycogenCapacity(body) * 0.9;
+    stripGround(world, camp);
+    const place = placeOn(world, bodies, camp);
+    camp.strainedSince = 600 - CAMP.SPENT_PATIENCE_MINUTES - 1;
+    camp.sentAt = null;
+    camp.regardedAt = -10_000;
+    const out: PlaceEvent[] = [];
+    // Two days of hourly looks: the first sends a walker, the rest find the
+    // errand still out and send nobody else.
+    const end = 600 + 2 * WORLD.MINUTES_PER_DAY;
+    for (let tick = 600; tick <= end; tick += CAMP.REGARD_MINUTES) regardCamp(place, camp, tick, out);
+    const setOuts = (): PlaceEvent[] => out.filter((e) => e.kind === 'camp' && e.data.phase === 'set-out');
+    expect(setOuts()).toHaveLength(1);
+    const carrying = bodies.filter((b) => b.founding !== null || b.intent?.action === 'settle');
+    expect(carrying).toHaveLength(1);
+    expect(camp.sentAt).toBe(600);
+
+    // The walk is over (the walker arrived or gave up its errand): the next look
+    // sends the next walker, because the ground is still spent.
+    carrying[0]!.intent = null;
+    carrying[0]!.founding = null;
+    regardCamp(place, camp, end + CAMP.REGARD_MINUTES, out);
+    expect(setOuts()).toHaveLength(2);
+  });
+
+  it('holds the worn-ground errand too: the free hands walk one errand, not one an hour', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    for (const body of bodies) body.energyKcal = glycogenCapacity(body) * 0.9;
+    const grown = bodies.filter((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
+    expect(grown.length).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
+    const mother = grown.find((b) => b.sex === 'female') ?? grown[0]!;
+    const child: Body = {
+      ...mother, id: `${mother.id}.child`, bornAt: 600 - 60, motherId: mother.id,
+      carriedBy: null, pregnant: null, nursingUntil: null,
+    };
+    bodies.push(child);
+    wearGround(world, camp);
+    const place = placeOn(world, bodies, camp);
+    camp.strainedSince = null;
+    camp.calmSince = null;
+    camp.thinSince = 600 - CAMP.THIN_PATIENCE_MINUTES - 1;
+    camp.sentAt = null;
+    camp.regardedAt = -10_000;
+    const out: PlaceEvent[] = [];
+    const end = 600 + WORLD.MINUTES_PER_DAY;
+    for (let tick = 600; tick <= end; tick += CAMP.REGARD_MINUTES) regardCamp(place, camp, tick, out);
+    const setOuts = out.filter((e) => e.kind === 'camp' && e.data.phase === 'set-out');
+    expect(setOuts).toHaveLength(1);
+    expect(setOuts[0]!.data.because).toBe('thin');
+    expect(camp.sentAt).toBe(600);
+  });
+
+  it('drinks before it walks: a thirsty founder answers thirst and keeps its errand', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    const body = bodies.find((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS && b.nursingUntil == null)!;
+    const tick = daylightTick(body);
+    const site = drySite(world, camp);
+    body.waterL = waterCapacity(body) * 0.9;
+    body.energyKcal = glycogenCapacity(body) * 0.9;
+    body.storeKcal = 0;
+    body.handKcal = 0;
+    body.action = 'idle';
+    body.actionUntil = tick;
+    body.intent = {
+      action: 'settle', x: site.x, y: site.y, minutes: CAMP.FOUNDING_LIMIT_MINUTES,
+      because: 'camp:ground', issuedAt: tick, until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
+    };
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('settle');
+    expect(body.founding).not.toBeNull();
+
+    // Below `THIRST_BELOW` the next decision is drinking, not the walk; the
+    // founding is still the body's, to resume from where it drank.
+    body.waterL = waterCapacity(body) * (BODY.THIRST_BELOW - 0.1);
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('drink');
+    expect(body.founding).not.toBeNull();
+    expect(body.intent?.action).toBe('settle');
+
+    // A body that drank walks on: the errand was kept, not thrown away.
+    body.waterL = waterCapacity(body) * 0.95;
+    body.energyKcal = glycogenCapacity(body) * 0.9;
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('settle');
+    expect(body.founding?.x).toBe(site.x);
+  });
+
+  it('eats before it walks: a hungry body with a settle errand forages and resumes the walk after the meal', () => {
+    const { world, bodies, camp } = bandOnItsGround(600);
+    const body = bodies.find((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS && b.nursingUntil == null)!;
+    const tick = daylightTick(body);
+    const site = drySite(world, camp);
+    body.waterL = waterCapacity(body) * 0.9;
+    body.energyKcal = glycogenCapacity(body) * 0.9;
+    body.storeKcal = 0;
+    body.handKcal = 0;
+    body.action = 'idle';
+    body.actionUntil = tick;
+    body.intent = {
+      action: 'settle', x: site.x, y: site.y, minutes: CAMP.FOUNDING_LIMIT_MINUTES,
+      because: 'camp:ground', issuedAt: tick, until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
+    };
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('settle');
+    expect(body.founding).not.toBeNull();
+
+    // The store is gone: the errand does not outrank fuel — a walker kept
+    // `action: 'settle'` at `E=0.00` for days before this gate.
+    body.energyKcal = 0;
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('forage');
+    expect(body.founding).not.toBeNull();
+    expect(body.intent?.action).toBe('settle');
+
+    // Fed again, the errand is still there to be walked.
+    body.energyKcal = glycogenCapacity(body) * 0.9;
+    decide(world, body, tick, bodies);
+    expect(body.action).toBe('settle');
+    expect(body.founding?.x).toBe(site.x);
   });
 });
 

@@ -57,6 +57,26 @@ export function endSettleErrand(body: Body, tick: number): void {
   }
 }
 
+/**
+ * A place sends one walker at a time (session 176).
+ *
+ * The errand outlives the hour that sent it: a holder carrying a `settle`
+ * intent still in force, or a founding it was given for a ground, is already
+ * the place's look at the horizon. Looking again while that walker is still out
+ * sent a second, third and ninth body after the same ground — measured on seed
+ * 7, 200 days, gateway off: 256 set-outs and 12 grounds taken, up to nine of
+ * eighteen bodies holding an errand at once, the best-fed holder chosen anew
+ * every six hours while the last one had not yet walked 26 tiles. The ground is
+ * still strained and still regarded while the walk is under way; what waits is
+ * only the sending.
+ */
+function errandLive(camp: Camp, bodies: readonly Body[], tick: number): boolean {
+  return holdersOf(camp, bodies).some((body) => {
+    if (body.founding && tick - body.founding.since <= CAMP.FOUNDING_LIMIT_MINUTES) return true;
+    return body.intent?.action === 'settle' && body.intent.until >= tick;
+  });
+}
+
 /** One place, read on its own clock: the strain, the patience, the errand. */
 export function regardCamp(place: PlaceState, camp: Camp, tick: number, out: PlaceEvent[]): void {
   // An hour is enough resolution for a strain that lasts days, and the ground is
@@ -97,6 +117,7 @@ export function regardCamp(place: PlaceState, camp: Camp, tick: number, out: Pla
     if (!strain.worn) return;
     if (camp.thinSince === null || tick - camp.thinSince < CAMP.THIN_PATIENCE_MINUTES) return;
     if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) return;
+    if (errandLive(camp, place.bodies, tick)) return;
     const holders = holdersOf(camp, place.bodies);
     const free = freeHands(holders, place.bodies, tick);
     if (free.length < CAMP.SPLIT_MIN_HOLDERS) return;
@@ -144,6 +165,7 @@ export function regardCamp(place: PlaceState, camp: Camp, tick: number, out: Pla
   const patience = strain.hungry >= CAMP.HUNGRY_SHARE ? CAMP.PATIENCE_MINUTES : CAMP.SPENT_PATIENCE_MINUTES;
   if (tick - (camp.strainedSince ?? tick) < patience) return;
   if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) return;
+  if (errandLive(camp, place.bodies, tick)) return;
   // One look at the horizon, then patience again even if nothing was found: a
   // band that searched the whole country this morning does not search it again
   // this afternoon.
