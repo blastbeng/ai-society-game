@@ -351,7 +351,7 @@ function bearingOffset(id: string): number {
 export function nextPlace(
   world: BodyWorld,
   camp: Camp,
-  margin = CAMP.BETTER_MARGIN,
+  margin: number = CAMP.BETTER_MARGIN,
 ): { x: number; y: number } | null {
   const here = heldGround(world, camp.x, camp.y);
   const start = bearingOffset(camp.id);
