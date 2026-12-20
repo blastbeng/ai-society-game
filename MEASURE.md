@@ -10469,3 +10469,106 @@ precipitation; the snapshot stands at **3 477 099 B** with `lastError: null` (`s
 3`, `history: 3`). No schema change, no migration, no reset (`thinSince` heals to `null`
 in the loader). This documentation commit changes no runtime file; no rebuild or restart
 is needed for it.
+
+## Session 173 — a worn ground with no grown stayer sends nobody, so a worn camp stops relocating whole (2026-12-20, D88, issue #27)
+
+Session 172's worn-ground founding sent `thinSplits` 0 and `peopleMaxGrounds` 1 on both
+seeds while seed 7 churned: 24 whole-move foundings by day 118 (25 thin set-outs in 400
+days) because every grown holder of the worn ground was a free hand, so the whole-move
+branch relocated the camp every few days (CPU 425 → 988 s, declared). **Changed
+(`fa171ba`):** a worn ground whose grown holders are all free hands has nobody to keep
+it open, so the thin errand is called off instead of moving the place whole — the place
+stays whole until the hunger or spent path moves it. `packages/world/src/camp.ts`
+`comersTo(..., 'thin')` now returns `goers: []` / `split: false` when no grown holder
+would stay; `apps/server/src/sim.ts` `regardCamp`'s thin branch carries the same stayer
+guard before naming a mover (it does not stamp `sentAt`, does not ask `nextPlace`, and
+sends no intent). No new state, record, parameter or engine word; no schema change, no
+migration, no reset. `apps/server/test/camp.test.ts` adds 1 test (the no-grown-stayer
+scenario on the real runtime: no `set-out`, camps and settlements unchanged, `until`
+stays `null`, all living bodies stay on the camp); `packages/world/test/camp.test.ts`
+rewrites the third worn-ground case to expect `goers: []` both when every grown holder
+is free and when only small children would stay.
+
+**The verified run** (`measure-conflict.yml` run `50584080319` on `fa171ba`, **400
+simulated days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts
+`conflict-1234` / `conflict-7`; `868dfe7` differs from `fa171ba` in that test assertion
+only — no runtime file changed, and the measurement ran the runtime of `fa171ba`):
+
+| seed | alive | open camps | open peoples | thin set-out / foundings / splits | peopleMaxGrounds | conflicts (resolved) | people-conflicts (spanning, max grievances / camps) | accords made / kept / broken (longest min) | reload / digest | sameAfterReload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 21 | 2 | 3 | 0 / 0 / 0 | 1 | 1 (0) | 58 (0; 1 / 2) | 57 / 0 / 57 (474) | 0 / 0 | true | 723 |
+| 7 | 21 | 3 | 4 | 1 / 1 / 1 | 2 | 10 (10: 1 quiet, 1 exhausted, 8 yielded) | 15 (11; 7 / 10) | 14 / 1 / 12 (20 160) | 0 / 0 | true | 708 |
+
+- **Criterion 1 (the whole-move churn is gone).** Seed 7: `thinSetOut` **25 → 1**,
+  `thinFoundings` **24 → 1**, CPU **988 → 708 s** against session 172's run
+  `50570690955` (same 400 days, gateway off, probe 30). The one thin errand happened on
+  day 359 at the worn camp `k-1646:1128:480600` (`holders` 8, set out at 480 600 by
+  `7-11` to (-1636, 1104), 26 tiles) and was taken the same day, `split: true`, **moved
+  6 / stayed 2**. Seed 1234 made 0 thin errands, as before (its trajectory is unchanged
+  in every count: 1 conflict open, 58 splits / 57 schisms, 57 accords all broken).
+- **Criterion 2 (the same people holds both grounds — observed in a real run).** Seed 7
+  day 359: the thin founding was a **split** (`split: true`, moved 6 / stayed 2),
+  `thinSplits` **1** and `peopleMaxGrounds` **2** — the first time the same-people-two-
+  grounds split occurred in a measured run (session 172 had it unit-tested only). The
+  worn ground kept the 2 stayers and the same `peopleId` held both grounds; 2 open
+  peoples apart from the new ground's, 4 open peoples at day 400 (14 total, 10 ended).
+- **Criterion 3 (determinism, reload, digest).** Reload and digest mismatches **0 / 0**,
+  `sameAfterReload: true` on both seeds. One thin errand instead of 25 also changes the
+  trajectory's other counters (declared, not hidden): seed 7 holds 10 conflicts (all
+  resolved: 1 `quiet`, 1 `exhausted`, 8 `yielded`), 12 schisms, 15 people-conflicts (11
+  spanning, max 7 grievances / 10 camps, 10 carried), 14 accords (1 kept, 12 broken, 1
+  open), 4 open peoples at day 400, against session 172's 15 conflicts, 19 schisms, 32
+  people-conflicts (14 spanning), 25 accords (5 kept), 5 open peoples.
+- **Criterion 4 (Rule Zero, sandbox).** No new record kind, no new parameter, no word
+  for a colony, a village or a nation; the errand remains an ordinary `settle` intent
+  with `because: 'camp:thin'`; no state machine ends the world; the idle measurement run
+  with nobody acting produced a split founding, conflicts, schisms and accords.
+
+**Tests.** 1 new case (`apps/server/test/camp.test.ts`: a worn ground with no grown
+holder who would stay sends nobody — 3 simulated days, `setOut` 0, same camps and
+settlements, `until` null, every living body still holds the camp) and 1 rewritten
+(`packages/world/test/camp.test.ts`: the errand called off when every grown holder is
+free or only small children would stay, instead of moving whole); no key-list or
+web/chronicle change (no new field, no new event). CI: 160 files / **1 762 tests**
+across the four shards (40 + 40 + 40 + 40 files; 458 + 432 + 402 + 470 tests).
+
+**Honest limits and open questions.** 400 simulated days, gateway off (the model path
+remains unit-tested only); spent 20 minutes per seed on the runner (708 / 723 CPU s).
+The 400-day window saw exactly one thin split on seed 7 (day 359) and none on seed 1234;
+what happens to the second ground over longer deep time is not measured here (a 1 000-day
+run was dispatched with the same commit — run `50584086511`, still in progress when this
+session closed, so its result is not claimed here; it does not change the 400-day claim
+above). The whole-move branch for a worn ground is gone, so a ground that is worn
+but still feeding everybody now stays where it is until hunger or the spent path moves
+it — that is the intended consequence of D88, to be judged in the deeper run.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit`
+over the unit diff (`2da35c0..868dfe7`) — **no hit**; no state cap. **Sandbox audit:**
+`grep` of
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+over the unit diff — **no hit**; no state machine ends the world, the thin errand
+assigns the player nothing; the idle measurement run `50584080319` with nobody acting
+(gateway off, probe only reloads) produced a thin split and 1 conflict on seed 7 and 1
+conflict on seed 1234. **Secrecy audit:** `scripts/secrecy-scan.sh` tree clean (checked
+before the pushes of `fa171ba` and `868dfe7`); `scripts/secrecy-scan.sh --history`
+clean (checked before the documentation commit); `git diff --check` clean.
+**2D-isometric audit:** the diff touches no renderer, tile, sprite, camera or asset
+(world camp logic, server wiring, tests); no runtime 3D. **Scale and art gates not
+exercised** (no pixel changed). **Purity:** green in CI. **Determinism and replay:**
+reload mismatches 0 / 0, digest mismatches 0 / 0, `sameAfterReload: true` on both seeds.
+**CI:** run `50584328151` on `868dfe7` green in all eight jobs (7 m 36 s: secrecy,
+typecheck, four test shards 160 files / 1 762 tests, build, images `linux/amd64`); the
+first run `50584046176` on `fa171ba` was red on shard 1 only — the new server test
+assumed the band at t=0 had no small children, while the band includes 11 under-16
+holders (none in a grown holder's care, so the guard still aborts; `868dfe7` asserts
+that instead), the other jobs were green there. **Deploy:** `scripts/deploy.sh` on the
+green run pulled both images at `868dfe7a4570` (`amd64`), the revision label matched
+`HEAD` before the restart, the compose was carried and the unit restarted; `/api/health`
+`{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled: false}`, running revision
+`868dfe7a4570`; the world came back from its shutdown save **not reset** — tick
+**23 060.475**, chronicle **2 920** events, digest `85b150d43ed26e2b` — and, left alone
+with nobody acting, advanced tick **23 061.725 → 23 062.925** in twelve seconds, digest
+moving (`9b02194c66bc19d3` → `b548b2a1ffa46bca`), `stall.stalled: false`,
+`unmovedSeconds` 0.1, weather `clear` at **10.1 °C** with **0** mm precipitation; the
+snapshot stands at **3 572 856 B** with `lastError: null` (`snapshots: 3`). No schema
+change, no migration, no reset.

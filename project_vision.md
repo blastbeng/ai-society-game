@@ -12562,3 +12562,61 @@ audit no hit in the unit diff, the idle measurement run made 24 foundings with n
 acting; secrecy scan tree and `--history` clean; 2D-isometric audit: no renderer, tile,
 sprite or camera changed; scale and art gates not exercised (no pixel changed). Evidence:
 `MEASURE.md` §"Session 172".
+
+## Decision D88 — a worn ground with no grown stayer sends nobody: a worn camp stays whole until it fails, and the same-people-two-grounds split is observed in a measured run (2026-12-20, session 173, issue #27)
+
+**The decision.** A worn ground (picked past `CAMP.FRESH_PICKED` 0.25, still feeding
+every holder, not spent) with nobody grown to keep it open must not relocate the whole
+place: keeping a second ground needs a second ground to keep, and that is a grown carer.
+`comersTo(..., 'thin')` (`packages/world/src/camp.ts`) now calls the errand off
+(`goers: []`, `split: false`) when no grown holder would stay on the worn ground, instead
+of moving the place whole; `regardCamp` (`apps/server/src/sim.ts`) carries the same
+stayer guard before naming a mover, so it does not stamp `sentAt`, does not ask
+`nextPlace` and sends no `settle` intent. The worn ground therefore stays whole until
+the hunger or spent path moves it (which are the existing whole-move paths, unchanged).
+No new state, record, parameter or engine word; no schema change, no migration, no reset.
+
+**Trade-off and measured consequence.** In `measure-conflict.yml` run `50584080319`
+(`fa171ba`, 400 simulated days, gateway off, probe 30), seed 7 went from session 172's
+25 thin set-outs / 24 thin foundings (every one whole-move, CPU 988 s) to **1 thin
+set-out / 1 thin founding / 1 thin split**, CPU **708 s** (−28 %), and the one thin
+errand — day 359 at `k-1646:1128:480600`, 8 holders, set out by `7-11` to (-1636, 1104),
+26 tiles — was taken the same day **`split: true`, moved 6 / stayed 2**:
+`peopleMaxGrounds` **2** — the same-people-two-grounds split is now observed in a real
+run, closing session 172's unit-tested-only limit. Seed 1234 made 0 thin errands, its
+counts unchanged (1 conflict open, 58 splits / 57 schisms, 57 accords all broken), CPU
+723 s vs 696 s (runner variance, no thin event on it). The churn is gone; the trajectory
+changed as a consequence (declared, not silent): seed 7 at day 400 holds 10 conflicts
+(all resolved: 1 `quiet`, 1 `exhausted`, 8 `yielded`), 12 schisms, 15 people-conflicts
+(11 spanning, max 7 grievances / 10 camps, 10 carried), 14 accords (1 kept, 12 broken,
+1 open), 4 open peoples, against session 172's 15 conflicts, 19 schisms, 32
+people-conflicts (14 spanning), 25 accords (5 kept), 5 open peoples. Reload / digest
+mismatches 0 / 0, `sameAfterReload: true` on both seeds.
+
+**Consequences.** The whole-move branch for a worn ground is gone: a ground that is
+worn but still feeding everybody stays where it is until hunger or the spent path moves
+it; a second ground opens for the same people only when a grown body stays behind. Unit
+tests pin the no-grown-stayer abort both at the rule (`packages/world/test/camp.test.ts`,
+rewritten third case: `goers: []` when every grown holder is free or only small children
+stay) and on the real runtime (`apps/server/test/camp.test.ts`, new test: no `set-out`,
+camps and settlements unchanged, `until` null, every living body still holds the camp).
+No key-list, snapshot or web change (no new field or event).
+
+**Honest limits and open questions.** 400 simulated days, gateway off (the model path is
+unit-tested only); the window saw exactly one thin split on seed 7 (day 359) and none on
+seed 1234; the second ground's fate over deeper time is not measured here (a 1 000-day
+run was dispatched with the same commit). The gate's remaining clauses (two nations, one
+war with a declared cause, diplomacy and treaties) are untouched by this unit.
+
+*Verified.* CI `50584328151` on `868dfe7` green in all eight jobs (7 m 36 s: secrecy,
+typecheck, four test shards 160 files / 1 762 tests, build, images `linux/amd64`; the
+first run `50584046176` on `fa171ba` was red on shard 1 only because the new server test
+assumed the band at t=0 had no small children — it has 11 under-16 holders, none in a
+grown holder's care — fixed in `868dfe7`); measurement `50584080319` both seeds success;
+deploy `868dfe7a4570` running and moving idle (tick 23 060.475 / 2 920 events, idle
+23 061.725 → 23 062.925 in 12 s, digest moving, `stalled: false`, snapshot 3 572 856 B
+`lastError: null`); cap audit no hit in the unit diff; sandbox audit no hit, the idle
+measurement run produced a thin split and conflicts with nobody acting; secrecy scan
+tree and `--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera
+changed; scale and art gates not exercised (no pixel changed). Evidence: `MEASURE.md`
+§"Session 173".
