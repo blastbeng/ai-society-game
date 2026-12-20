@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, CAMP, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, campOf, comersTo, cycleDay, energyFraction,
-  fatCapacity, fertileNow, findSpawn, foundedCamp, foundCamp, heightForAge, heldGround, holdersOf, inFertileWindow,
-  massForHeight, metabolize, milkYield, nextPlace, noteStrain, nursedSince, normalizeBody, openCamps, rehome,
-  reserveFraction, spawnBand, stepBodies, waterFraction, type Body, type BodyEvent, type Camp,
+  BODY, BodyWorld, CAMP, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, cycleDay, energyFraction,
+  fatCapacity, fertileNow, findSpawn, foundedCamp, heightForAge, heldGround, inFertileWindow,
+  massForHeight, metabolize, milkYield, nursedSince, normalizeBody, openCamps, regardCamp, rehome,
+  reserveFraction, spawnBand, stepBodies, takePlace, waterFraction, type Body, type BodyEvent, type PlaceEvent,
+  type PlaceState,
 } from '../src/index';
 
 /**
@@ -46,95 +47,61 @@ function advance(world: BodyWorld, bodies: Body[], from: number, minutes: number
  * A band on a place: its birth ground opened as a camp and every body handed it
  * (`foundedCamp` + `rehome`), which is what the world does when it opens.
  */
-function placed(seed: number): { bodies: Body[]; world: BodyWorld; camps: Camp[] } {
+function placed(seed: number): { bodies: Body[]; world: BodyWorld; place: PlaceState } {
   const spawn = findSpawn(seed);
   const world = new BodyWorld(seed);
   const bodies = spawnBand(seed, spawn, 0, world);
   const camps = [foundedCamp(spawn.x, spawn.y, 0)];
   rehome(bodies, camps[0]!);
-  return { bodies, world, camps };
+  const place: PlaceState = { world, camps, bodies, settlements: [], claims: [], peoples: [] };
+  return { bodies, world, place };
 }
 
 /**
- * The place, kept the way the world keeps it (`regardCamp` / `takePlace` in
- * the server, over the rules of `camp.ts`).
+ * The place, kept the way the world keeps it: by the server's own rules.
  *
  * The ground is not a backdrop. Eighteen mouths eat the ground of their birth
  * down in days, and under the ten-minute day a body walks 0.140625 tiles a
  * simulated minute and is leashed to ~20 tiles around its home
  * (`BODY.HOME_RADIUS_TILES`), so a band whose home never moves cannot reach
- * fresh ground. Measured on 2cca731 (session 174): seed 1234 with a fixed home
- * at the spawn — the body layer alone, no place record — had nobody die and
- * nobody conceive in 400 days, while the same seed and the same body layer in
- * the server of the demography run 50600934670 moved its camp on day 2 to a
- * better ground 26 tiles off and held it there. So the probe that asks whether
- * a band renews itself steps a band that has a place: the hour's look at the
- * ground and on the bodies (`noteStrain`), the failed ground's patience, one
- * look for a fresh place (`nextPlace`), the best-fed grown holder sent with a
- * `settle` errand, and the ground handed to the comers when the walker arrives
- * (`comersTo`, `foundCamp`/`foundedCamp`, `rehome`).
+ * fresh ground. The rules of keeping it — the hour's look at the ground and on
+ * the bodies (`noteStrain`), the worn ground's errand, the failed ground's
+ * patience, one look for a fresh place (`nextPlace`), the best-fed grown holder
+ * sent with a `settle` errand, the ground handed to the comers when the walker
+ * arrives, the `settle` errand spent when it is answered — live in
+ * `packages/world/src/place.ts` (`regardCamp`, `takePlace`), and this calls
+ * them: the tick and the probe read one formula.
+ *
+ * This harness used to keep a hand-written copy of those rules, and the copy
+ * fell behind: no worn-ground errand, no `endSettleErrand`, and the camp events
+ * were read an hour late, so it reported a band that died out over four hundred
+ * days on seed 1234 where the server's own rules bore three children in the
+ * same span (session 174).
  */
-function keepPlace(world: BodyWorld, bodies: Body[], camps: Camp[], tick: number, raw: BodyEvent[]): void {
+function keepPlace(place: PlaceState, tick: number, raw: BodyEvent[], out: PlaceEvent[]): void {
   for (const event of raw) {
-    if (event.kind !== 'camp') continue;
-    const mover = bodies.find((b) => b.id === event.bodyId) ?? null;
-    const from = campOf(camps, mover?.campId ?? null);
-    const x = Math.round(Number(event.data.x));
-    const y = Math.round(Number(event.data.y));
-    if (!from) continue;
-    if (Math.round(from.x) === x && Math.round(from.y) === y) continue;
-    if (camps.some((c) => c.until === null && Math.round(c.x) === x && Math.round(c.y) === y)) continue;
-    const errand = event.data.because === 'camp:thin' ? 'thin' : 'ground';
-    const came = mover
-      ? comersTo(world, from, mover, bodies, tick, errand)
-      : { goers: bodies.filter((b) => !b.cause), split: false, spent: false, because: 'whole' as const };
-    if (came.goers.length === 0) continue;
-    const camp = came.split ? foundedCamp(x, y, tick) : foundCamp(camps, from, x, y, tick);
-    if (came.split) camps.push(camp);
-    rehome(came.goers, camp);
-    for (const body of came.goers) if (body.intent?.action === 'settle') body.intent = null;
+    if (event.kind === 'camp') takePlace(place, event, tick, out);
   }
-  for (const camp of openCamps(camps)) {
-    if (tick - camp.regardedAt < CAMP.REGARD_MINUTES) continue;
-    camp.regardedAt = tick;
-    const strain = noteStrain(world, camp, bodies, tick);
-    if (!strain.holders) {
-      camp.until = tick;
-      continue;
-    }
-    if (!strain.failing) continue;
-    const patience = strain.hungry >= CAMP.HUNGRY_SHARE ? CAMP.PATIENCE_MINUTES : CAMP.SPENT_PATIENCE_MINUTES;
-    if (tick - (camp.strainedSince ?? tick) < patience) continue;
-    if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) continue;
-    camp.sentAt = tick;
-    const site = nextPlace(world, camp);
-    if (!site) continue;
-    let mover: Body | null = null;
-    for (const body of holdersOf(camp, bodies)) {
-      if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) continue;
-      if (!mover || energyFraction(body) > energyFraction(mover)) mover = body;
-    }
-    if (!mover) continue;
-    mover.intent = {
-      action: 'settle', x: site.x, y: site.y, minutes: CAMP.FOUNDING_LIMIT_MINUTES,
-      because: 'camp:ground', issuedAt: tick, until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
-    };
-  }
+  for (const camp of openCamps(place.camps)) regardCamp(place, camp, tick, out);
 }
 
-/** Advance a band on its place for `minutes`; return the events. One look an
- *  hour, the cadence the place itself is regarded at (`CAMP.REGARD_MINUTES`):
- *  `stepBodies` cuts the hour into the tick's two-minute slices. */
-function advanceOnPlace(world: BodyWorld, bodies: Body[], camps: Camp[], from: number, minutes: number): string[] {
+/**
+ * Advance a band on its place for `minutes` in the slices the tick lives in —
+ * `BODY.MAX_STEP_MINUTES` apiece, the slice the server hands the body layer —
+ * and keep the place on the minute each event lands in. Returns the body
+ * layer's events.
+ */
+function advanceOnPlace(place: PlaceState, from: number, minutes: number): string[] {
   const events: string[] = [];
+  const out: PlaceEvent[] = [];
   let t = from;
   const end = from + minutes;
   while (t < end) {
-    const dt = Math.min(CAMP.REGARD_MINUTES, end - t);
+    const dt = Math.min(BODY.MAX_STEP_MINUTES, end - t);
     t += dt;
-    const raw = stepBodies(world, bodies, t, dt);
+    const raw = stepBodies(place.world, place.bodies, t, dt);
     for (const e of raw) events.push(`${e.kind}:${e.bodyId}`);
-    keepPlace(world, bodies, camps, t, raw);
+    keepPlace(place, t, raw, out);
   }
   return events;
 }
@@ -506,9 +473,10 @@ describe('a pregnancy and a lactation overlap at a price', () => {
 
 describe('the band renews itself, deterministically', () => {
   it('conceives, carries and gives birth over a long stretch of days', () => {
-    const { bodies, world, camps } = placed(1234);
+    const { bodies, world, place } = placed(1234);
+    const camps = place.camps;
     const start = bodies.length;
-    const events = advanceOnPlace(world, bodies, camps, 0, 400 * DAY);
+    const events = advanceOnPlace(place, 0, 400 * DAY);
     const births = events.filter((e) => e.startsWith('birth:'));
     const living = bodies.filter((b) => !b.cause);
     const mean = (pick: (b: Body) => number): number => (living.length
@@ -549,7 +517,9 @@ describe('the band renews itself, deterministically', () => {
    * matters: a world of people who never conceive, or who deliver at once.
    */
   it('conceives within the first weeks, and a child comes at the end of the term', () => {
-    const { bodies, world, camps } = placed(20260101);
+    const { bodies, world, place } = placed(20260101);
+    const camps = place.camps;
+    const out: PlaceEvent[] = [];
     const conceptionDue = 60 * DAY;
     let tick = 0;
     let conceived: { id: string; at: number } | null = null;
@@ -566,7 +536,7 @@ describe('the band renews itself, deterministically', () => {
       const dt = 10;
       tick += dt;
       const raw = stepBodies(world, bodies, tick, dt);
-      keepPlace(world, bodies, camps, tick, raw);
+      keepPlace(place, tick, raw, out);
       const motherId = conceived?.id ?? null;
       if (motherId == null) {
         const woman = bodies.find((b) => b.pregnant && !b.cause);

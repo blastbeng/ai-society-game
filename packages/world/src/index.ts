@@ -40,6 +40,7 @@ export * from './camp';
 export * from './settle';
 export * from './people';
 export * from './claim';
+export * from './place';
 export * from './conflict';
 export * from './people-conflict';
 export * from './accord';
