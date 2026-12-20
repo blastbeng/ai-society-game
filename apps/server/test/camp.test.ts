@@ -33,7 +33,12 @@ function row(seed: number): WorldRow {
  * legs was measured at, and landing the tick whole makes the scenario the same
  * wherever `SIM_MINUTES_PER_REAL_SECOND` puts the fractional advance.
  */
-function stepDay(rt: ReturnType<typeof createRuntime>, day: number, each?: () => void): SimEvent[] {
+function stepDay(
+  rt: ReturnType<typeof createRuntime>,
+  day: number,
+  each?: () => void,
+  stop?: (event: SimEvent) => boolean,
+): SimEvent[] {
   const events: SimEvent[] = [];
   const advance = simMinutesPerTick();
   for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 1) {
@@ -42,7 +47,12 @@ function stepDay(rt: ReturnType<typeof createRuntime>, day: number, each?: () =>
     each?.();
     const target = day * WORLD.MINUTES_PER_DAY + minute;
     rt.row.tick = Math.max(rt.row.tick, target - advance);
-    events.push(...stepRuntime(rt));
+    const out = stepRuntime(rt);
+    events.push(...out);
+    // A scenario that ends on an event ends on the minute of the event: the
+    // rest of the day is the world after the thing the test is about, and
+    // under the ten-minute day that is hours of walking (session 174).
+    if (stop && out.some(stop)) break;
   }
   return events;
 }
@@ -67,13 +77,20 @@ function stepFrom(rt: ReturnType<typeof createRuntime>, from: number, minutes: n
  * again four minutes after being stripped).
  */
 function strip(rt: ReturnType<typeof createRuntime>, x: number, y: number): void {
+  // A new list, not a push into the one the body layer already indexes: a
+  // runtime opened from the snapshot hands `sim.foraged` to `setPicks` by
+  // reference, and `setPicks` does not re-index a list it is already holding
+  // (the same reference is the same ground). Pushing and handing it back left
+  // the ground reading fresh (picked 0, measured session 174).
+  const marks: PickMark[] = [...rt.sim.foraged];
   for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
     for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
       if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
-      rt.sim.foraged.push({ x: x + dx, y: y + dy, at: 0, picked: 0.9 });
+      marks.push({ x: x + dx, y: y + dy, at: 0, picked: 0.9 });
     }
   }
-  rt.bodyWorld.setPicks(rt.sim.foraged);
+  rt.sim.foraged = marks;
+  rt.bodyWorld.setPicks(marks);
 }
 
 describe('a world nobody has touched is already somebody\'s place', () => {
@@ -159,11 +176,12 @@ describe('a spent ground moves the band, and the band moves together', () => {
 
     const events: SimEvent[] = [];
     let taken: SimEvent | undefined;
+    const byTaken = (event: SimEvent) =>
+      event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken';
     for (let day = 1; day <= 4 && !taken; day += 1) {
-      for (const event of stepDay(rt, day)) {
-        events.push(event);
-        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') taken = event;
-      }
+      const out = stepDay(rt, day, undefined, byTaken);
+      events.push(...out);
+      taken = out.find(byTaken);
     }
 
     const setOut = events.find((e) => e.kind === 'camp' && (e.data as { phase?: string }).phase === 'set-out');
@@ -328,11 +346,14 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     let taken: SimEvent | undefined;
     const campLog: unknown[] = [];
     const days: unknown[] = [];
+    const byTaken = (event: SimEvent) =>
+      event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken';
     for (let day = 1; day <= 8 && !taken; day += 1) {
-      for (const event of stepDay(rt, day, () => holdFamine(rt, camp!, starved))) {
+      const out = stepDay(rt, day, () => holdFamine(rt, camp!, starved), byTaken);
+      for (const event of out) {
         if (event.kind === 'camp') campLog.push({ day, ...(event.data as object) });
-        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
       }
+      taken = out.find(byTaken);
       days.push(camp ? { day, strainedSince: camp.strainedSince, sentAt: camp.sentAt, regardedAt: camp.regardedAt, until: camp.until } : null);
     }
     const diagnose = (): string => {

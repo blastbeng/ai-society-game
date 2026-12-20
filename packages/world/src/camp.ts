@@ -186,17 +186,22 @@ export interface HeldGround {
  *
  * The answer is the walk, not the distance: the terraced world can put a lake
  * ten tiles away behind a wall the body cannot climb. So this asks the same
- * flood the bodies ask (`BodyWorld.waterPath`) — one formula for "water I can
- * reach", never a second notion of water grown next to it.
+ * walk the bodies ask (`canStep`, the same drink rule) — one formula for "water
+ * I can reach", never a second notion of water grown next to it.
  *
  * It used to sample a coarse disc for a bank, which read the ground a band
  * actually drinks from as dry: a river is two tiles wide and a sampling step of
- * eight walks straight past it (measured at the spawn, 2026-11-22).
+ * eight walks straight past it (measured at the spawn, 2026-11-22). It then
+ * read the flood of the walkers' disc (`BodyWorld.waterPath`), which for a
+ * place looking for a ground meant a 48-tile flood — grown to 96 — for every
+ * candidate site; under the ten-minute day that was the whole cost of a long
+ * run (session 174). The question is bounded (`BodyWorld.waterWithin`), so the
+ * walk it asks for is the only walk it takes.
  */
 export function waterInReach(world: BodyWorld, x: number, y: number, radius = CAMP.WATER_REACH_TILES): boolean {
-  const path = world.waterPath(x, y);
-  // The walk ends on the bank, so a bank `radius` tiles away is `radius + 1` steps.
-  return path !== null && path.length <= radius + 1;
+  // The walk ends where water can be drunk, so a bank `radius` tiles away is
+  // `radius + 1` steps.
+  return world.waterWithin(x, y, radius + 1);
 }
 
 /**
@@ -212,7 +217,7 @@ export function waterInReach(world: BodyWorld, x: number, y: number, radius = CA
  *   already taken out of it — *that* is what makes a ground spent, because it is
  *   the human act and not the biome's potential (a thin savanna nobody has
  *   touched is a hard place, not an exhausted one);
- * - `water` is `waterPath()`, the walk a body would make.
+ * - `water` is `waterInReach()`, the bounded walk to a bank a body would make.
  */
 export function heldGround(world: BodyWorld, x: number, y: number, radius = CAMP.GROUND_RADIUS_TILES): HeldGround {
   const step = CAMP.SAMPLE_STEP_TILES;

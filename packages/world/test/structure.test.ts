@@ -3,7 +3,8 @@ import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
   heapBaseM, heapLabourKcal, labourKcalOf, leeIn, leePaysForItsHours, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn,
-  shelterIndexOf, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, windPaysForALee,
+  shelterIndexOf, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, waterFraction,
+  windPaysForALee,
   workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
@@ -609,11 +610,27 @@ describe('the labour stops when the body itself says stop', () => {
     // horizon (`BODY.TRAVEL_LIMIT_MINUTES`, 960) has to let it return rather
     // than drop the heap — the defect that kept this loop from finishing
     // (session 174).
+    const trace: unknown[] = [];
+    let last = '';
     for (let i = 0; i < 600 && world.structuresOf().length === 0; i++) {
       tick += 30;
       events.push(...stepBodies(world, [body], tick, 30));
+      const now = `${body.action}/${body.cause ?? ''}`;
+      if (now !== last || i % 20 === 0) {
+        last = now;
+        trace.push({
+          tick: Math.round(tick), action: body.action, cause: body.cause,
+          x: Math.round(body.x * 10) / 10, y: Math.round(body.y * 10) / 10,
+          worked: body.raising ? Math.round(body.raising.worked) : null,
+          minutes: body.raising ? body.raising.minutes : null,
+          energy: Math.round(energyFraction(body) * 100) / 100,
+          water: Math.round(waterFraction(body) * 100) / 100,
+          coreC: Math.round(body.coreC * 10) / 10, fatigue: Math.round(body.fatigue * 100) / 100,
+          heap: { x: at.x, y: at.y },
+        });
+      }
     }
-    expect(world.structuresOf()).toHaveLength(1);
+    expect(world.structuresOf().length, JSON.stringify(trace.slice(-40))).toBe(1);
     expect(events.filter((e) => e.kind === 'structure')).toHaveLength(1);
   });
 
@@ -837,12 +854,28 @@ describe('the idea a body that pays for the wind works out is the heap it then s
     const stepMinutes = 10;
     const budgetMinutes = workMinutesFor(effect.matterKg) * 20;
     const budgetSteps = Math.ceil(budgetMinutes / stepMinutes);
+    const trace: unknown[] = [];
+    let last = '';
     for (let i = 0; i < budgetSteps && world.structuresOf().length === 0; i++) {
       tick += stepMinutes;
       events.push(...stepBodies(world, [body], tick, stepMinutes));
+      const now = `${body.action}/${body.cause ?? ''}`;
+      if (now !== last || i % 60 === 0) {
+        last = now;
+        trace.push({
+          tick: Math.round(tick), action: body.action, cause: body.cause,
+          x: Math.round(body.x * 10) / 10, y: Math.round(body.y * 10) / 10,
+          worked: body.raising ? Math.round(body.raising.worked) : null,
+          minutes: body.raising ? body.raising.minutes : null,
+          energy: Math.round(energyFraction(body) * 100) / 100,
+          water: Math.round(waterFraction(body) * 100) / 100,
+          coreC: Math.round(body.coreC * 10) / 10, fatigue: Math.round(body.fatigue * 100) / 100,
+          heap: { x: at.x, y: at.y },
+        });
+      }
     }
     const built = events.filter((e) => e.kind === 'structure');
-    expect(built).toHaveLength(1);
+    expect(built, JSON.stringify(trace.slice(-40))).toHaveLength(1);
     expect((built[0].data as Record<string, unknown>).matterKg).toBe(effect.matterKg);
     const heap = world.structuresOf()[0];
     // The world the idea was worked out in has changed: ground that gave no lee

@@ -1570,6 +1570,9 @@ export const BODY = {
   TILE_CACHE: 24000,
   WEATHER_CACHE: 4096,
   LOCAL_CACHE: 8192,
+  /** Bounded answers of `BodyWorld.waterWithin` (a pure function of seed, ground
+   *  and place): evictable, and only ever a cost cache, never a cap. */
+  WATER_WITHIN_CACHE: 8192,
 } as const;
 
 /**

@@ -273,25 +273,87 @@ const CODE_KIND: Array<WaterKind | null> = [null, 'sea', 'lake', 'river'];
  * Can a body drink from this tile's place? Drinking happens at the edge of the
  * water, so a dry tile beside drinkable water counts, and so does shallow water
  * deep enough to stand in but not deep enough to be out of one's depth.
+ *
+ * One formula for both the disc flood and the bounded walk (`waterWithin`):
+ * `neighbour` answers for the eight tiles around the place, or null beyond the
+ * ground the caller reads.
  */
-function drinkHere(at: (i: number, j: number) => Tile, i: number, j: number, tile: Tile, radius: number): number {
-  const size = radius * 2 + 1;
+function drinkCode(tile: Tile, neighbour: (dx: number, dy: number) => Tile | null): number {
   if (tile.water) {
     if (tile.water.depth > BODY.DRINK_DEPTH_M) return 0;
     return KIND_CODE[tile.water.kind as WaterKind] ?? 0;
   }
-  for (let dj = -1; dj <= 1; dj++) {
-    for (let di = -1; di <= 1; di++) {
-      if (di === 0 && dj === 0) continue;
-      const ni = i + di;
-      const nj = j + dj;
-      if (ni < 0 || nj < 0 || ni >= size || nj >= size) continue;
-      const n = at(ni, nj);
-      if (!n.water) continue;
-      if (n.water.depth >= BODY.DRINK_DEPTH_M) continue;
-      const code = KIND_CODE[n.water.kind as WaterKind];
-      if (code) return code;
-    }
+  for (const [di, dj] of NEIGHBOURS) {
+    const n = neighbour(di, dj);
+    if (!n || !n.water) continue;
+    if (n.water.depth >= BODY.DRINK_DEPTH_M) continue;
+    const code = KIND_CODE[n.water.kind as WaterKind];
+    if (code) return code;
   }
   return 0;
+}
+
+function drinkHere(at: (i: number, j: number) => Tile, i: number, j: number, tile: Tile, radius: number): number {
+  const size = radius * 2 + 1;
+  return drinkCode(tile, (di, dj) => {
+    const ni = i + di;
+    const nj = j + dj;
+    if (ni < 0 || nj < 0 || ni >= size || nj >= size) return null;
+    return at(ni, nj);
+  });
+}
+
+/**
+ * Can a body drink within `steps` walking steps of a point?
+ *
+ * The bounded form of the flood's question, for a caller that only cares about
+ * water *within reach* of a place (the band looking for a ground to live on,
+ * `CAMP.WATER_REACH_TILES`). Same eight directions, same `canStep` rule, same
+ * drink rule as the flood — a breadth-first walk that stops at `steps` and
+ * never touches the shared disc the walkers read. A place asking about up to
+ * `CAMP.SEARCH_BEARINGS × CAMP.SEARCH_RINGS_TILES` candidate sites used to
+ * flood a 48-tile disc (and grow to 96) per site; under the ten-minute day that
+ * flood per candidate was the whole of a long run (session 174).
+ */
+export function waterWithin(
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  fromX: number,
+  fromY: number,
+  steps: number,
+): boolean {
+  const x0 = Math.round(fromX);
+  const y0 = Math.round(fromY);
+  const tiles = new Map<string, Tile>();
+  const at = (x: number, y: number): Tile => {
+    const key = `${x},${y}`;
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = tileAt(seed, x, y, shifts);
+      tiles.set(key, tile);
+    }
+    return tile;
+  };
+  const drinkable = (x: number, y: number): boolean => drinkCode(at(x, y), (dx, dy) => at(x + dx, y + dy)) !== 0;
+  if (drinkable(x0, y0)) return true;
+  const seen = new Set<string>([`${x0},${y0}`]);
+  let frontier: Array<{ x: number; y: number }> = [{ x: x0, y: y0 }];
+  for (let d = 0; d < steps && frontier.length; d += 1) {
+    const next: Array<{ x: number; y: number }> = [];
+    for (const p of frontier) {
+      const here = at(p.x, p.y);
+      for (const [dx, dy] of NEIGHBOURS) {
+        const nx = p.x + dx;
+        const ny = p.y + dy;
+        const key = `${nx},${ny}`;
+        if (seen.has(key)) continue;
+        if (!canStep(here, at(nx, ny))) continue;
+        if (drinkable(nx, ny)) return true;
+        seen.add(key);
+        next.push({ x: nx, y: ny });
+      }
+    }
+    frontier = next;
+  }
+  return false;
 }

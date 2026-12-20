@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WaterReach, canStep, findSpawn, groundShapeOf, spawnBand, stepBodies, tileAt, waterCapacity,
+  BODY, BodyWorld, CAMP, WaterReach, canStep, findSpawn, groundShapeOf, spawnBand, stepBodies, tileAt, waterCapacity,
   type GroundShift,
 } from '../src';
 
@@ -236,5 +236,31 @@ describe('the walk to water reads the ground a hand moved', () => {
     }
     expect(body.cause).toBeNull();
     expect(body.waterL).toBeGreaterThan(before);
+  }, 120_000);
+});
+
+describe('the bounded reach agrees with the flood', () => {
+  it('says yes exactly where the walk the flood counts fits in the steps asked', () => {
+    const seed = 1234;
+    const spawn = findSpawn(seed);
+    const world = new BodyWorld(seed);
+    const cx = Math.round(spawn.x);
+    const cy = Math.round(spawn.y);
+    const steps = CAMP.WATER_REACH_TILES + 1;
+    // One flood at the centre covers the whole lattice below, so every `distance`
+    // read is final (no label read from the rim of the disc).
+    world.water.cover(cx, cy);
+    let yes = 0;
+    for (let dy = -10; dy <= 10; dy += 5) {
+      for (let dx = -10; dx <= 10; dx += 5) {
+        const x = cx + dx;
+        const y = cy + dy;
+        const d = world.water.distance(x, y, false);
+        const bounded = world.waterWithin(x, y, steps);
+        expect(bounded, `(${x},${y}) flood ${d} steps ${steps}`).toBe(d >= 0 && d <= steps);
+        if (bounded) yes += 1;
+      }
+    }
+    expect(yes).toBeGreaterThan(0);
   }, 120_000);
 });

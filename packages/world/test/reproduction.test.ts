@@ -22,13 +22,20 @@ function band(seed: number): { bodies: Body[]; world: BodyWorld } {
   return { bodies: spawnBand(seed, spawn, 0, world), world };
 }
 
-/** Advance a band for `minutes` in the slices the tick uses; return the events. */
+/**
+ * Advance a band for `minutes` in the slices the tick uses; return the events.
+ *
+ * Hour-long chunks: `stepBodies` cuts every chunk into the two-minute slices
+ * the tick lives in, so the chunk is only how often the harness looks. A
+ * three-minute chunk cut every call into a two-minute and a one-minute slice
+ * (session 174), which was a harness of its own and doubled the calls.
+ */
 function advance(world: BodyWorld, bodies: Body[], from: number, minutes: number): string[] {
   const events: string[] = [];
   let t = from;
   const end = from + minutes;
   while (t < end) {
-    const dt = Math.min(3, end - t);
+    const dt = Math.min(CAMP.REGARD_MINUTES, end - t);
     t += dt;
     for (const e of stepBodies(world, bodies, t, dt)) events.push(`${e.kind}:${e.bodyId}`);
   }
@@ -115,13 +122,15 @@ function keepPlace(world: BodyWorld, bodies: Body[], camps: Camp[], tick: number
   }
 }
 
-/** Advance a band on its place for `minutes`; return the events. */
+/** Advance a band on its place for `minutes`; return the events. One look an
+ *  hour, the cadence the place itself is regarded at (`CAMP.REGARD_MINUTES`):
+ *  `stepBodies` cuts the hour into the tick's two-minute slices. */
 function advanceOnPlace(world: BodyWorld, bodies: Body[], camps: Camp[], from: number, minutes: number): string[] {
   const events: string[] = [];
   let t = from;
   const end = from + minutes;
   while (t < end) {
-    const dt = Math.min(3, end - t);
+    const dt = Math.min(CAMP.REGARD_MINUTES, end - t);
     t += dt;
     const raw = stepBodies(world, bodies, t, dt);
     for (const e of raw) events.push(`${e.kind}:${e.bodyId}`);

@@ -21,7 +21,7 @@ import {
   predatorWithin, takeOf, threatAt, takenAt,
   type FaunaMark, type FaunaSpecies, type Herd, type HerdLand,
 } from './fauna';
-import { WaterReach, type WaterKind } from './waterreach';
+import { WaterReach, waterWithin, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
 import {
@@ -847,6 +847,8 @@ export class BodyWorld {
   private routeMiss = new Map<string, number>();
   /** Which water can be walked to, flooded once per block of ground. */
   water: WaterReach;
+  /** Bounded answers of `waterWithin` (a pure function of seed, ground, place). */
+  private waterWithinCache = new Map<string, boolean>();
   /** Sight lines already walked: a memo of a pure function, never state. */
   readonly losCache = new Map<string, boolean>();
   /**
@@ -1074,6 +1076,7 @@ export class BodyWorld {
     this.routes.clear();
     this.routeMiss.clear();
     this.losCache.clear();
+    this.waterWithinCache.clear();
     // The herds stand on the ground: moved ground means moved animals, so the
     // cells and the blocks that found them are read again.
     this.herdLandCache.clear();
@@ -1567,6 +1570,27 @@ export class BodyWorld {
     if (path) return path;
     // Standing at the bank already: a body drinks where it is.
     return this.local(Math.round(fromX), Math.round(fromY)).waterNear ? [{ x: Math.round(fromX), y: Math.round(fromY) }] : null;
+  }
+
+  /**
+   * Can a body drink within `steps` walking steps of a point? The bounded
+   * question a place asks about its ground (`waterInReach`), answered without
+   * flooding the shared disc the walkers read: same eight directions, same
+   * `canStep`, same drink rule (`waterreach.ts`).
+   */
+  waterWithin(fromX: number, fromY: number, steps: number): boolean {
+    const x = Math.round(fromX);
+    const y = Math.round(fromY);
+    const key = `${x},${y},${steps}`;
+    const hit = this.waterWithinCache.get(key);
+    if (hit !== undefined) return hit;
+    const ok = waterWithin(this.seed, this.shifts, x, y, steps);
+    this.waterWithinCache.set(key, ok);
+    if (this.waterWithinCache.size > BODY.WATER_WITHIN_CACHE) {
+      const oldest = this.waterWithinCache.keys().next().value as string;
+      this.waterWithinCache.delete(oldest);
+    }
+    return ok;
   }
 
   /**

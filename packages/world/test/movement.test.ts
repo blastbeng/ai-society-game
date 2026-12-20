@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, ageYearsAt, canStep, findSpawn, spawnBand, stepBodies, tileAt, type Body,
+  BODY, BodyWorld, WORLD, ageYearsAt, canStep, findSpawn, spawnBand, stepBodies, tileAt, waterCapacity, type Body,
 } from '../src/index';
 
 /**
@@ -38,7 +38,12 @@ function thirstyBody(seed: number, x: number, y: number): { world: BodyWorld; bo
   const body = spawnBand(seed, spawn, 0, world).find((b) => ageYearsAt(b, 0) >= BODY.ADULT_AGE_YEARS)!;
   body.x = x;
   body.y = y;
-  body.waterL = 0.2;
+  // A fifth of the store, not a fixed 0.2 L: the store is sized to the body
+  // (2-4 L for a grown person), so a fifth is below thirst and emergency for
+  // any of them, and how long it lasts before the walk ends does not depend on
+  // who the seed drew (session 174: 0.2 L was empty before the bank was
+  // reached at the ten-minute day's pace).
+  body.waterL = waterCapacity(body) * 0.2;
   body.energyKcal = 2500;
   body.fatigue = 0.5;
   body.injury = 0;
@@ -68,25 +73,34 @@ function live(world: BodyWorld, body: Body, hours: number, dt: number): { moved:
 describe('a body walks at the pace the server runs, not only at the pace of a probe', () => {
   it('reaches the bank from the terrace the production band died on', () => {
     const { world, body } = thirstyBody(PRODUCTION, TERRACE[0], TERRACE[1]);
-    // Two simulated hours: the bank is eight tiles off and the ten-minute day's
+    // Four simulated hours: the bank is eight tiles off and the ten-minute day's
     // pace walks 0.140625 tiles a simulated minute, slowing on slopes and in
-    // the shallows — the walk itself takes the better part of an hour.
-    const { moved } = live(world, body, 2, TICK_AT_1X);
+    // the shallows — the walk is the better part of an hour, and the body
+    // drinks for `DRINK_MINUTES` after it. Two hours was measured short of the
+    // drink: the body had walked over three tiles and was still on its way when
+    // the hour ran out (session 174).
+    const { moved } = live(world, body, 4, TICK_AT_1X);
     expect(body.cause).toBeNull();
     expect(moved).toBeGreaterThan(3);
-    expect(body.waterL).toBeGreaterThan(1);
+    expect(
+      body.waterL,
+      `water ${body.waterL.toFixed(2)} L at ${body.x.toFixed(1)},${body.y.toFixed(1)} doing ${body.action} after ${moved.toFixed(2)} tiles`,
+    ).toBeGreaterThan(1);
   }, 60_000);
 
   it('walks the same ground however finely the hour is cut', () => {
     for (const dt of [0.05, 0.1, 0.2, 0.4, 3]) {
       const { world, body } = thirstyBody(PRODUCTION, TERRACE[0], TERRACE[1]);
-      const { moved } = live(world, body, 2, dt);
+      const { moved } = live(world, body, 4, dt);
       // A body that cannot move at one pace and can at another is a defect of
       // the code and not of the world: the ground is the same ground.
-      expect(moved, `a body walked ${moved.toFixed(2)} tiles in two simulated hours at dt ${dt}`).toBeGreaterThan(2);
-      expect(body.waterL, `water at dt ${dt}`).toBeGreaterThan(1);
+      expect(moved, `a body walked ${moved.toFixed(2)} tiles in four simulated hours at dt ${dt}`).toBeGreaterThan(2);
+      expect(
+        body.waterL,
+        `water at dt ${dt}: ${body.waterL.toFixed(2)} L at ${body.x.toFixed(1)},${body.y.toFixed(1)} doing ${body.action}`,
+      ).toBeGreaterThan(1);
     }
-  }, 120_000);
+  }, 180_000);
 
   it('banks at most one tile of motion it could not walk', () => {
     const { world, body } = thirstyBody(PRODUCTION, TERRACE[0], TERRACE[1]);

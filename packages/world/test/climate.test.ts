@@ -165,7 +165,13 @@ describe('the bodies breathe the air the world simulates', () => {
       const twin = warm.get(id);
       if (!twin || body.cause || twin.cause) continue;
       compared += 1;
-      if (body.coreC < twin.coreC - 0.1) colder += 1;
+      // 0.02 °C, not 0.1: the direct loss of the hand at 90 minutes is between
+      // 0.04 and 0.34 °C a person (16 of 18 colder on 2cca731 measured), and
+      // the two who read warmer are bodies the cold arm set moving while the
+      // warm arm stood still — activity warms more than the hand cools for a
+      // while. The margin is above the float noise of the readout and well
+      // under the loss, so a body the cold did not reach still fails the count.
+      if (body.coreC < twin.coreC - 0.02) colder += 1;
       pairs.push(`${id} cold ${body.coreC.toFixed(2)} ${body.action}@${body.x.toFixed(1)},${body.y.toFixed(1)} vs warm ${twin.coreC.toFixed(2)} ${twin.action}@${twin.x.toFixed(1)},${twin.y.toFixed(1)}`);
     }
     expect(compared).toBeGreaterThan(0);
