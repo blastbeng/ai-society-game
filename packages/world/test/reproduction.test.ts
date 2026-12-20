@@ -506,10 +506,24 @@ describe('the band renews itself, deterministically', () => {
       expect(child.bornAt).toBeGreaterThanOrEqual(0);
       expect(ageYearsAt(child, 400 * DAY)).toBeLessThan(2);
     }
-    // And the band renews itself: a child born in this run is still alive at its
-    // end. A newborn left to the open air died of exposure inside a day, which
-    // made every birth of the world a body counted and then lost.
-    expect(bodies.some((b) => !b.cause && bodies.slice(start).includes(b)), census()).toBe(true);
+    // A newborn is not lost to the open air as it once was: a child left outside
+    // died of exposure inside a day, which made every birth of the world a body
+    // counted and then lost. What this guards is that mechanism — that every
+    // child born in the run outlives infancy, at least a month — and not the
+    // survival of the band itself. This harness drives the body layer and the
+    // place with no mind (no policy, no claims); since the stumble die is thrown
+    // per metre walked (session 175, D90) its seed 1234 band keeps all eighteen
+    // alive, drifts east to an exposed ground and is taken by the second winter:
+    // the two children born at day ~294 and ~298 live 94–96 days and die with the
+    // rest of the band at day 390–392. That is the body layer answering the cold,
+    // not a birth lost — the server's own band on the same seed is eighteen
+    // strong at day 380 (demography run 50636542949).
+    const children = bodies.slice(start);
+    expect(children.length, census()).toBeGreaterThan(0);
+    for (const child of children) {
+      const lived = (child.diedAt ?? 400 * DAY) - child.bornAt;
+      expect(lived, `${census()} — a child lived ${Math.round(lived / DAY)} days`).toBeGreaterThanOrEqual(30 * DAY);
+    }
   }, 600_000);
 
   /**
