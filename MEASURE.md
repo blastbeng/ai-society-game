@@ -10345,3 +10345,127 @@ digest moving (`f97b0e70d09fa895` → `d77a260604a66040`), `stall.stalled: false
 `unmovedSeconds: 0.2`, weather `clear` at **8.8 °C** with **0** mm precipitation; the
 snapshot stands at **3 365 667 B** with `lastError: null` (`snapshots: 3`). No schema
 change, no migration, no reset (`sentAt` and `succeeds` heal in the loader).
+
+
+## Session 172 — a worn ground sends its grown free hands to found a second ground for the same people (2026-12-20, D87, issue #27)
+
+S6's two-grounds clause: a `People` (session 165) could hold one ground at a time — it
+moved whole on hunger (session 119) or parted on a broken accord (session 169), and a
+ground whose harvest was wearing down had no way to give some of its holders a fresher
+ground while keeping the place open for the rest. **Built (`3b5c883` + `e4114b1`):**
+`packages/world/src/params.ts` adds `CAMP.THIN_PATIENCE_MINUTES` (**4 320**, three days);
+`packages/world/src/camp.ts` adds `Camp.thinSince: number | null` (set the first look a
+`CampStrain` reads as `worn` — picked past `CAMP.FRESH_PICKED` 0.25, still feeding every
+holder, not spent — and cleared when the ground is fresh again, the place fails or it is
+emptied), `CampStrain.worn`, **`freeHands(holders, bodies, tick)`** (grown living holders
+under `BODY.ADULT_AGE_YEARS` 16 with no living child under it whose `motherId` is theirs),
+`ComersBecause` + `'thin'` and **`comersTo(camp, errand: 'ground' | 'thin' = 'ground')`**
+(aborts with `goers: []` when fewer than `CAMP.SPLIT_MIN_HOLDERS` 4 free hands can go,
+when the mover is not one of them, or when the ground is no longer worn; moves whole when
+every holder is free or nobody grown would stay; otherwise splits `split: true` with
+`splitPeople: false`, so the goers take the fresh ground, the worn one keeps whoever
+stays, and the same `peopleId` holds both), and `nextPlace(world, camp, margin: number =
+CAMP.BETTER_MARGIN)` (thin passes margin **0** — a worn ground can still be fed to the
+brim). `packages/world/src/settle.ts` adds `'thin'` to `SettlementBecause` / `BECAUSES`;
+`packages/world/src/body.ts` carries the errand's `because` into the arrival `camp` event;
+`apps/server/src/sim.ts` `regardCamp` runs the thin branch only when `!strain.failing`,
+picks the best-energy free hand, and sends an intent `because: 'camp:thin'` (a `camp`
+`set-out` event with `because: 'thin'`); `takePlace` names the errand `camp:thin`, aborts
+with `endSettleErrand` when the goers came to nothing (no founding), calls `splitPeople`
+only on a hunger split, closes no ground on a thin split, and stamps the `taken` event
+with `because: came.because`; `apps/web/src/types.ts` adds `CampView.thinSince`,
+`apps/web/src/i18n.ts` adds `placeWhyThin` (en: "the ground was getting thin", it: "la
+terra si stava diradando"), `apps/web/src/ui/chronicle.ts` maps it and
+`apps/web/src/ui/Drawers.tsx` names the settlement reason; `scripts/measure-conflict.ts`
+counts `thinSetOut`, `thinFoundings`, `thinSplits`, `openCampsNow` and logs
+`camp-thin-set-out` / `camp-thin-taken`. No new record kind, no engine word for a colony,
+a village or a nation.
+
+**The verified run** (`measure-conflict.yml` run `50570690955` on `e4114b1`, **400
+simulated days**, gateway off, 4-minute steps, probe 30, both seeds success; artifacts
+`conflict-1234` / `conflict-7`):
+
+| seed | alive | open camps | open peoples | thin set-out / foundings / splits | peopleMaxGrounds | conflicts (resolved) | people-conflicts (spanning, max grievances / camps) | accords made / kept / broken (longest min) | reload / digest | sameAfterReload | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1234 | 21 | 2 | 3 | 0 / 0 / 0 | 1 | 1 (0) | 58 (0; 1 / 2) | 57 / 0 / 57 (474) | 0 / 0 | true | 696 |
+| 7 | 20 | 3 | 5 | 25 / 24 / 0 | 1 | 15 (13: 7 quiet, 6 yielded) | 32 (14; 5 / 5) | 25 / 5 / 19 (20 160; 1 ended) | 0 / 0 | true | 988 |
+
+- **Criterion 1 (a worn ground sends its grown free hands to a fresh ground).** Seed 7:
+  **`thinSetOut` 25, `thinFoundings` 24** (18 holders set-outs on days 5–118, 10 holders on
+  days 257/263/275/284, 5 holders on day 290), **3 open camps** at day 400. Seed 1234:
+  0 thin errands (its ground never wore down that far in the window). On seed 7 the
+  400-day shape: 15 conflicts (13 resolved: 7 `quiet`, 6 `yielded`), 19 schisms, 32
+  people-conflicts (14 spanning, max 5 grievances / 5 camps, 16 carried), 25 accords
+  (5 kept, 19 broken, 1 ended, longest 20 160 min), 5 open peoples (22 total, 17 ended),
+  presses 34 207 / 24 871, loss 41 433 135 / 57 693 655 kcal, 988 CPU s. Seed 1234:
+  21 alive, 1 conflict (open), 58 people-splits / 57 schisms, 57 accords all broken
+  (longest 474 min), 3 open peoples (59 total, 56 ended), 696 CPU s.
+- **Criterion 2 (the same people holds both grounds).** **Not observed in the window**:
+  `thinSplits` 0 and `peopleMaxGrounds` 1 on both seeds — every thin founding on seed 7
+  moved the place whole (moved = holders, stayed 0), because no worn camp held a grown
+  body with a small child of its own (the band at t=0 has no recorded mother, and a born
+  child appears only from the second year on). The same-people-two-grounds split is
+  pinned by the unit test in `apps/server/test/camp.test.ts` (a worn ground with a
+  mother and a small child: split `true`, moved ≥ 4, stayed > 0, two open places, **one
+  people on both**, no live founding left, reload keeps digest and both places) and is
+  **declared unit-tested only**; the S6 gate's two-nations clause is not claimed met.
+- **Criterion 3 (determinism, reload, digest).** Reload and digest mismatches **0 / 0**,
+  `sameAfterReload: true` on both seeds; `thinSince` round-trips through snapshot and
+  digest and heals to `null` in the loader for snapshots written before it (unit tests).
+- **Criterion 4 (no colony/nation word in the engine; nothing scripted).** The second
+  ground is an ordinary `Camp` row held by the same people; the errand is an ordinary
+  `settle` intent with `because: 'camp:thin'`; no body is moved by a script, no state
+  machine ends the world.
+
+**Tests.** 5 new cases plus key-list updates: `packages/world/test/camp.test.ts` 3 (the
+worn clock starts and clears, free hands and a grown stayer, the errand called off or
+moved whole) and `thinSince` in the exact camp key list; `apps/server/test/camp.test.ts` 1
+(a worn ground with a mother and a small child founds a second ground, split `true`,
+moved ≥ 4, stayed > 0, two open places, one people on both, no live founding left, reload
+keeps digest and both places) and `thinSince` in the camp key list;
+`apps/web/test/chronicle.test.ts` 1 (the `thin` taken event in en/it) and `'camp'` in
+`KINDS`.
+
+**Honest limits and open questions.** In the 400-day window no worn camp held a grown body
+with a small child of its own, so every thin founding moved the place whole: `thinSplits`
+0, `peopleMaxGrounds` 1, the same-people-two-grounds split unit-tested only. The whole-
+move branch also made seed 7 relocate about every five days on worn ground (24 foundings
+by day 118) and changed the trajectory (5 open peoples against 3 in session 171's
+baseline; CPU 425 → 988 s, declared, not silent). A real run needs a worn camp that
+still holds a grown carer with a small child — either a longer window (a born child grows
+into a carer's care) or a survey of thinner grounds; that measurement is the next unit.
+Issue #27's acceptance criteria stay as session 171 recorded them; this session adds the
+two-grounds mechanism without claiming the two-nations clause.
+
+**Audits and verification.** **Cap audit:** `grep` of `cap`, `MAX_`, `slice(`, `limit`
+over the unit diff (`24571ff..e4114b1`) — 2 hits, tests only: `campLog.slice(-12)` (test
+diagnostics) and `grown.slice(0, CAMP.SPLIT_MIN_HOLDERS - 1)` (test fixture); no state
+cap (the camps, peoples and records lists grow with what the world makes). **Sandbox
+audit:** `grep` of
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+over the unit diff — **no hit**; no state machine ends the world, the thin errand assigns
+the player nothing; the idle measurement run `50570690955` with nobody acting (gateway
+off, probe only reloads) made **24 foundings** and 19 schisms on seed 7. **Secrecy audit:**
+`scripts/secrecy-scan.sh --history` **clean** (tree and history; checked before the push
+of `e4114b1` and again before the documentation commit), `git diff --check` clean.
+**2D-isometric audit:** the diff touches no renderer, tile, sprite, camera or asset (world
+camp/people reports, server wiring, chronicle, i18n, tests, measurement script); no
+runtime 3D. **Scale and art gates not exercised** (no pixel changed). **Purity:** green
+in CI. **Determinism and replay:** reload mismatches 0 / 0, digest mismatches 0 / 0,
+`sameAfterReload: true` on both seeds. **CI:** run `50570606703` on `e4114b1` green in all
+eight jobs (10 m 26 s: secrecy, typecheck, the four test shards 40 + 40 + 40 + 40 files /
+470 + 457 + 432 + 402 = **1 761 tests**, build, images `linux/amd64`); the first run
+`50570108667` on `3b5c883` was red on typecheck only (`margin = CAMP.BETTER_MARGIN`
+inferred the literal `0.05`, so passing `0` failed; `nextPlace` now takes `margin:
+number`, `e4114b1`), the four test shards were already green there. **Deploy:**
+`scripts/deploy.sh` on the green CI run pulled both images at `e4114b1fa4aa` (`amd64`),
+carried the compose and restarted the unit; `/api/health` `{ok: true, version: '0.1.0',
+db: 'ok', worlds: 1, stalled: false}`, running revision `e4114b1fa4aa`; the world came
+back from its shutdown save **not reset** — tick **22 301.8**, chronicle **2 835** events,
+digest `62c8e95d28c41476` — and, left alone with nobody acting, advanced tick **22 304.075
+→ 22 305.75** in twelve seconds, digest moving (`7e2231d1569aa25e` → `f3c72d4058dedddd`),
+`stall.stalled: false`, `unmovedSeconds` 0–0.2, weather `clear` at **14 °C** with **0** mm
+precipitation; the snapshot stands at **3 477 099 B** with `lastError: null` (`snapshots:
+3`, `history: 3`). No schema change, no migration, no reset (`thinSince` heals to `null`
+in the loader). This documentation commit changes no runtime file; no rebuild or restart
+is needed for it.

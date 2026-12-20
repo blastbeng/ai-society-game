@@ -12487,3 +12487,78 @@ audit: no hit in the unit diff, no state cap; sandbox audit: only `quest` inside
 nobody acting; secrecy scan tree and `--history` clean; 2D-isometric audit: no renderer,
 tile, sprite or camera changed; scale and art gates not exercised (no pixel changed).
 Evidence: `MEASURE.md` §"Session 171".
+
+
+## Decision D87 — a worn ground sends its grown free hands to found a second ground for the same people (2026-12-20, session 172, issue #27)
+
+**The decision.** A `People` could hold one ground at a time: it moved whole on hunger or
+parted on a broken accord, and a ground whose harvest was wearing down (picked past
+`CAMP.FRESH_PICKED` 0.25, still feeding every holder, not yet spent) had no way to give
+some of its holders a fresher ground without closing the place. Now a worn ground keeps
+a clock — `Camp.thinSince`, set the first look a `CampStrain` reads as worn and cleared
+when the ground is fresh again, the place fails or it is emptied. After
+`CAMP.THIN_PATIENCE_MINUTES` (4 320, three days) the grown holders with no small child
+in their care (`freeHands(holders, bodies, tick)`: grown under `BODY.ADULT_AGE_YEARS` and
+no living child under it whose `motherId` is theirs) set out for the best fresh ground
+(`nextPlace(rt.bodyWorld, camp, 0)` — margin 0, a worn ground can still be fed to the
+brim). `comersTo(..., 'thin')` (`packages/world/src/camp.ts`) sends only those: it calls
+the errand off (`goers: []`) when fewer than `CAMP.SPLIT_MIN_HOLDERS` (4) free hands can
+go, when the walker is not one of them, or when the ground is no longer worn; it moves the
+place whole when every holder is free or nobody grown would stay; otherwise it splits
+(`split: true`, `splitPeople: false`) — the goers take the fresh ground, the worn ground
+keeps whoever stays (a mother or carer and the children in their care), and the **same
+`peopleId` holds both grounds**. `takePlace` (`apps/server/src/sim.ts`) names the errand
+`camp:thin` (the arrival `camp` event carries `because`), aborts with `endSettleErrand`
+when the goers came to nothing (no founding), calls `splitPeople` only on a hunger split,
+and closes no ground when the split is thin; `regardCamp`'s thin branch runs only when
+`!strain.failing`, so a failing ground still takes the hunger path. No new record kind,
+no new engine word for a colony, a village or a nation: a second ground is an ordinary
+`Camp` the same people holds.
+
+**Trade-off and measured consequence.** In `measure-conflict.yml` run `50570690955`
+(`e4114b1`, 400 simulated days, gateway off, probe 30), seed 7 made `thinSetOut` 25 /
+`thinFoundings` 24 with `thinSplits` **0** and `peopleMaxGrounds` 1; seed 1234 made 0
+thin errands. In the 400-day window no worn camp held a grown body with a small child of
+its own (the band at t=0 has no recorded mother, and a born child appears only from the
+second year on), so every thin founding moved the place whole (moved = holders, stayed 0)
+and the same-people-two-grounds split is unit-tested only. The whole-move branch also
+made seed 7 relocate about every five days on worn ground (24 foundings by day 118) and
+changed the trajectory: 5 open peoples at day 400 against 3 in session 171's baseline,
+15 conflicts (13 resolved: 7 `quiet`, 6 `yielded`), 19 schisms, 32 people-conflicts
+(14 spanning, max 5 grievances / 5 camps, 16 carried), 25 accords (5 kept, 19 broken,
+1 ended), CPU 425 → 988 s (declared, not silent). Seed 1234 stayed one people, 0 thin
+errands, 58 people-splits / 57 schisms, 57 accords all broken, 3 open peoples, CPU
+696 s. Reload / digest mismatches 0 / 0 and `sameAfterReload: true` on both seeds.
+
+**Consequences.** `Camp` gains `thinSince: number | null` (in state, snapshot, digest;
+the loader heals snapshots written before it to `null`); `CampStrain` gains `worn`;
+`SettlementBecause` / `BECAUSES` and `ComersBecause` gain `'thin'`; `nextPlace` takes a
+typed `margin: number` (so passing 0 typechecks); the chronicle renders the `thin`
+settlement cause en/it (`placeWhyThin`: "the ground was getting thin" / "la terra si
+stava diradando"); `scripts/measure-conflict.ts` counts `thinSetOut`, `thinFoundings`,
+`thinSplits`, `openCampsNow` and logs `camp-thin-set-out` / `camp-thin-taken`. Unit
+tests pin the worn clock, the free hands and the grown stayer, the errand called off or
+moved whole (`packages/world/test/camp.test.ts`), a worn ground with a mother and a
+small child founding a second ground for the same people and reloading both places
+(`apps/server/test/camp.test.ts`), and the `thin` event in en/it
+(`apps/web/test/chronicle.test.ts`).
+
+**Honest limits and open questions.** The same-people-two-grounds split (`thinSplits`)
+did not occur in the 400-day window: it is unit-tested only, and the S6 gate's
+two-nations clause is not claimed met. A real run needs a worn camp that still holds a
+grown carer with a small child — either a longer window (a born child grows into a
+carer's care) or a survey of thinner grounds; that measurement is the next unit. The
+whole-move churn on seed 7 (a place relocating every few days once worn) is a behaviour
+of the world to judge in that measurement, not tuned by hand here.
+
+*Verified.* CI `50570606703` on `e4114b1` green in all eight jobs (10 m 26 s: secrecy,
+typecheck, four test shards 40 + 40 + 40 + 40 files / 470 + 457 + 432 + 402 = 1 761 tests,
+build, images `linux/amd64`; the first run `50570108667` on `3b5c883` was red on typecheck
+only, `nextPlace` literal `0.05`, fixed in `e4114b1`); measurement `50570690955` both
+seeds success; deploy `e4114b1fa4aa` running and moving idle (tick 22 301.8 / 2 835
+events, idle 22 304.075 → 22 305.75 in 12 s, digest moving, `stalled: false`, snapshot
+3 477 099 B `lastError: null`); cap audit two hits in tests only, no state cap; sandbox
+audit no hit in the unit diff, the idle measurement run made 24 foundings with nobody
+acting; secrecy scan tree and `--history` clean; 2D-isometric audit: no renderer, tile,
+sprite or camera changed; scale and art gates not exercised (no pixel changed). Evidence:
+`MEASURE.md` §"Session 172".
