@@ -491,6 +491,12 @@ describe('the band renews itself, deterministically', () => {
       meanEnergy: Math.round(mean(energyFraction) * 100) / 100,
       meanWater: Math.round(mean(waterFraction) * 100) / 100,
       picked: camps.filter((c) => c.until === null).map((c) => Math.round(heldGround(world, c.x, c.y).picked * 100) / 100),
+      children: bodies.slice(start).map((b) => ({
+        bornDay: Math.round((b.bornAt / DAY) * 10) / 10,
+        diedDay: b.diedAt == null ? null : Math.round((b.diedAt / DAY) * 10) / 10,
+        cause: b.cause,
+        ageYears: Math.round(ageYearsAt(b, 400 * DAY) * 10) / 10,
+      })),
     });
     expect(births.length, census()).toBeGreaterThan(0);
     expect(bodies.length).toBeGreaterThan(start);
@@ -503,7 +509,7 @@ describe('the band renews itself, deterministically', () => {
     // And the band renews itself: a child born in this run is still alive at its
     // end. A newborn left to the open air died of exposure inside a day, which
     // made every birth of the world a body counted and then lost.
-    expect(bodies.some((b) => !b.cause && bodies.slice(start).includes(b))).toBe(true);
+    expect(bodies.some((b) => !b.cause && bodies.slice(start).includes(b)), census()).toBe(true);
   }, 600_000);
 
   /**
