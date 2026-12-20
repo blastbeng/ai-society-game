@@ -10854,3 +10854,84 @@ still freezes in a winter with no mind; the long test guards infant survival. (4
 The measurements predate the documentation commit (which changes no runtime
 file). The temporary `diag/seed20260101` branch (commit `b72d836`, runs
 `50635169049`, `50635173910`, `50635179034`) is removed with the session.
+
+## Session 176 — a place sends one walker at a time, and the walker still drinks and eats (2026-12-20, D91)
+
+**What was declared open and what was wrong.** D90 (session 175) left open the
+seed 7 band under the per-metre stumble die: `measure-demography.yml` run
+`50636542949` on `d5e4b3d` (400 days, sample 20, step 1, quiet, ask body, store
+keep, skill keep) gave 14 alive at day 380, 5 dead (2 dehydration, 3 starvation,
+days 40–80), 1 birth and a camp at (−1622, 1162) that had turned **41 grounds**
+(3 open, picked 0.086). A temporary diagnostic branch (`diag/seed7`, runs
+`50655090178` and `50656215740`, removed with the session) showed the failure in
+the day-40–80 shortage: `regardCamp`'s failing branch
+(`packages/world/src/place.ts`) picked a holder every hourly look and put a
+fresh `settle` errand on it without asking whether an errand was already live,
+and step 0 of `decide` (`packages/world/src/body.ts`) walked a founder before
+thirst and hunger — a walker kept walking past a bank and a patch with an empty
+stomach while the ground was left to the few who stayed: **256 set-outs / 12
+taken in 200 days**.
+
+**What was changed.**
+
+1. `packages/world/src/place.ts` — `errandLive(camp, bodies, tick)`: a place
+   sends no new errand while any living holder carries a live errand
+   (`body.intent?.action === 'settle' && body.intent.until >= tick`) or a live
+   founding (`tick - body.founding.since <= CAMP.FOUNDING_LIMIT_MINUTES`).
+   `regardCamp` returns early on it in both the thin and the failing branch,
+   after the `RECONSIDER_MINUTES` check: one walker per live errand.
+2. `packages/world/src/body.ts` — step 0 of `decide`: the founder fast-path now
+   also requires `water >= BODY.THIRST_BELOW` beside `!night && energy >
+   CAMP.HUNGRY_RESERVE`; a thirsty founder drinks first and the errand and
+   founding stay armed.
+3. `packages/world/src/body.ts` — `pursueIntent` `case 'settle'`:
+   `if (energy <= CAMP.HUNGRY_RESERVE) return false;` at the top: a hungry body
+   with a settle intent falls through to its fuel reflex and forages, the errand
+   and founding stay armed, and the walk resumes after the meal.
+
+No new parameter, state field, record or engine word; no schema change, no
+migration, no reset.
+
+**Measured** (`measure-demography.yml` run `50660098228` on `295f4df`, 400 days,
+sample 20, step 1, quiet, ask body, store keep, skill keep; against
+`50636542949` on `d5e4b3d`):
+
+| seed | `295f4df` | `d5e4b3d` (D90) |
+|---|---|---|
+| 7 | 18 start, **2 births, 0 dead, 20 alive at day 380**; camp (−1664, 1134) held 361 days, grounds **14** (3 open), picked 0.171; CPU 441 s | 14 alive at day 380, 5 dead (2 dehydration, 3 starvation, days 40–80), 1 birth; camp (−1622, 1162), grounds 41, picked 0.086; CPU 1 012 s |
+| 1234 | 18 start, **4 births, 0 dead, 22 alive at day 380**; camp (−3144, −1642) held 378 days, grounds 3 (2 open), picked 0.215; CPU 329 s | 18 alive at day 380, 1 hypothermia death, 1 birth; grounds 3, picked 0.262; CPU 450 s |
+| 20260101 | 18 start, **2 births, 1 hypothermia death (day 60), 18 alive at day 380** (19 bodies held at 400 days); camp (4132, −1220) held 324 days, grounds **9** (2 open), picked 0.173; CPU 342 s | 12 alive at day 380, 9 hypothermia deaths, 3 births; camp (4114, −1272) held 1 day, grounds 16, picked 0 |
+
+Seed 7's ground count on the fix: 1 → 5 (day 20) → 8 (day 40) → 9 (day 80) → 14
+(day 300), then flat to day 400; no death at any sample; the two births fall in
+the last quarter (day 320 sample, day 400 summary).
+
+**Trade-off.** One errand at a time makes a spent ground slower to leave: the
+place keeps its hands on the ground while one walks. The measured pair shows the
+cost paid back — fewer grounds turned (41 → 14 on seed 7, 16 → 9 on 20260101),
+less CPU (1 012 → 441 s on seed 7) and more alive on all three seeds. The guard
+is a read of state that already exists (`intent.until`, `founding.since`).
+
+**Honest limits and open questions.** (1) Seed 7's camp still turns grounds as
+its harvest wears (14 in 400 days, picked floor 0.17–0.22): the churn is reduced,
+not removed, and whether the remaining relocations pay at deeper time is
+unmeasured. (2) All three trajectories changed (seed 1234: 22 against 18 alive;
+seed 20260101: 1 hypothermia death against 9, 18 against 12 alive at day 380) —
+the fix is general, not seed-7-specific. (3) 400 days, step 1, quiet, body-only
+store and skill (gateway off), three seeds; the model path is unit-tested only.
+(4) The demography runs predate the deploy and this documentation commit (which
+changes no runtime file).
+
+*Verified.* CI run `50658638764` on `295f4df` green in all eight jobs in
+13 m 36 s: secrecy, typecheck, the four shards **160 files / 1 772 tests**
+(404 / 435 / 475 / 458; 4 new in `packages/world/test/camp.test.ts`: one set-out
+per live errand on a spent ground, one per live errand on a worn ground, a
+thirsty founder drinks and keeps the errand, a hungry body with a settle intent
+forages and resumes after the meal), build, images `linux/amd64`. Secrecy scan
+tree clean; cap audit: only `FOUNDING_LIMIT_MINUTES` (a documented parameter) and
+`glycogenCapacity` / `waterCapacity` (test names) in the diff, no state cap;
+sandbox audit: no hit in the diff; 2D-isometric audit: no renderer, tile, sprite
+or camera changed; scale and art gates not exercised (no pixel changed); purity
+green in CI; determinism: the camp tests' reload/digest checks and the
+reproduction harness. No schema change, no migration, no reset. The temporary
+`diag/seed7` branch (commits `ed1a008`, `fba43a4`) is removed with the session.
