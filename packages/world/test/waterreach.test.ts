@@ -85,11 +85,17 @@ describe('the water disc grows when it comes up empty', () => {
     body.actionUntil = 0;
     const before = body.waterL;
     let tick = 0;
-    for (let i = 0; i < 60 && body.waterL <= before; i++) {
+    // The bank lies 49–96 tiles off and the ten-minute day walks 0.140625 tiles
+    // a simulated minute: 96 tiles straight take ~683 minutes, a routed way
+    // round a headland more. The budget is 1 600 simulated minutes (225 tiles
+    // of nominal ground). The body survives the wait: its health drains at most
+    // 0.02 an hour under thirst, so even the longest walk costs half its health
+    // and not its life (session 174).
+    for (let i = 0; i < 800 && body.waterL <= before; i++) {
       tick += BODY.MAX_STEP_MINUTES ?? 2;
       stepBodies(world, [body], tick, 2);
     }
-    expect(body.waterL).toBeGreaterThan(before);
+    expect(body.waterL, `still thirsty at ${body.x.toFixed(1)},${body.y.toFixed(1)} after ${tick} min`).toBeGreaterThan(before);
   }, 300_000);
 });
 

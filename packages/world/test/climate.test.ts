@@ -138,7 +138,16 @@ describe('the bodies breathe the air the world simulates', () => {
       const world = new BodyWorld(SEED);
       if (withForcing) world.setForcings([forcing({ field: 'temperature', delta: -12, radiusTiles: null, from: -1e9, until: 1e9 })]);
       const bodies = spawnBand(SEED, spawn, 0, world);
-      for (let t = 0; t < 6 * 60; t += 3) stepBodies(world, bodies, t, 3);
+      // Ninety simulated minutes: long enough for the direct loss of a −12 K
+      // hand to settle a body's core (it falls until shivering balances the
+      // extra dry heat, ~36.8 °C against ~37), short enough that the two arms
+      // cannot yet rearrange themselves around the cold. In six hours under
+      // the ten-minute day a body walks ~50 tiles, so the arm under the cold
+      // hand had found lee and crowd while the warm arm slept in the open, and
+      // nine of eighteen thermometers read warmer for it (measured on 2cca731,
+      // session 174).
+      const windowMinutes = 90;
+      for (let t = 0; t < windowMinutes; t += 3) stepBodies(world, bodies, t, 3);
       return new Map(bodies.map((b) => [b.id, b]));
     };
     const warm = step(false);
@@ -151,13 +160,15 @@ describe('the bodies breathe the air the world simulates', () => {
     // (session 140).
     let colder = 0;
     let compared = 0;
+    const pairs: string[] = [];
     for (const [id, body] of cold) {
       const twin = warm.get(id);
       if (!twin || body.cause || twin.cause) continue;
       compared += 1;
       if (body.coreC < twin.coreC - 0.1) colder += 1;
+      pairs.push(`${id} cold ${body.coreC.toFixed(2)} ${body.action}@${body.x.toFixed(1)},${body.y.toFixed(1)} vs warm ${twin.coreC.toFixed(2)} ${twin.action}@${twin.x.toFixed(1)},${twin.y.toFixed(1)}`);
     }
     expect(compared).toBeGreaterThan(0);
-    expect(colder).toBeGreaterThanOrEqual(Math.ceil((compared * 2) / 3));
+    expect(colder, `${colder} of ${compared} colder\n${pairs.join('\n')}`).toBeGreaterThanOrEqual(Math.ceil((compared * 2) / 3));
   }, 120_000);
 });

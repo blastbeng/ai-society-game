@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, cycleDay, fatCapacity, fertileNow,
-  findSpawn, heightForAge, inFertileWindow, massForHeight, metabolize, milkYield, nursedSince, normalizeBody,
-  reserveFraction, spawnBand, stepBodies, type Body,
+  BODY, BodyWorld, CAMP, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, campOf, comersTo, cycleDay, energyFraction,
+  fatCapacity, fertileNow, findSpawn, foundedCamp, foundCamp, heightForAge, heldGround, holdersOf, inFertileWindow,
+  massForHeight, metabolize, milkYield, nextPlace, noteStrain, nursedSince, normalizeBody, openCamps, rehome,
+  reserveFraction, spawnBand, stepBodies, waterFraction, type Body, type BodyEvent, type Camp,
 } from '../src/index';
 
 /**
@@ -30,6 +31,101 @@ function advance(world: BodyWorld, bodies: Body[], from: number, minutes: number
     const dt = Math.min(3, end - t);
     t += dt;
     for (const e of stepBodies(world, bodies, t, dt)) events.push(`${e.kind}:${e.bodyId}`);
+  }
+  return events;
+}
+
+/**
+ * A band on a place: its birth ground opened as a camp and every body handed it
+ * (`foundedCamp` + `rehome`), which is what the world does when it opens.
+ */
+function placed(seed: number): { bodies: Body[]; world: BodyWorld; camps: Camp[] } {
+  const spawn = findSpawn(seed);
+  const world = new BodyWorld(seed);
+  const bodies = spawnBand(seed, spawn, 0, world);
+  const camps = [foundedCamp(spawn.x, spawn.y, 0)];
+  rehome(bodies, camps[0]!);
+  return { bodies, world, camps };
+}
+
+/**
+ * The place, kept the way the world keeps it (`regardCamp` / `takePlace` in
+ * the server, over the rules of `camp.ts`).
+ *
+ * The ground is not a backdrop. Eighteen mouths eat the ground of their birth
+ * down in days, and under the ten-minute day a body walks 0.140625 tiles a
+ * simulated minute and is leashed to ~20 tiles around its home
+ * (`BODY.HOME_RADIUS_TILES`), so a band whose home never moves cannot reach
+ * fresh ground. Measured on 2cca731 (session 174): seed 1234 with a fixed home
+ * at the spawn — the body layer alone, no place record — had nobody die and
+ * nobody conceive in 400 days, while the same seed and the same body layer in
+ * the server of the demography run 50600934670 moved its camp on day 2 to a
+ * better ground 26 tiles off and held it there. So the probe that asks whether
+ * a band renews itself steps a band that has a place: the hour's look at the
+ * ground and on the bodies (`noteStrain`), the failed ground's patience, one
+ * look for a fresh place (`nextPlace`), the best-fed grown holder sent with a
+ * `settle` errand, and the ground handed to the comers when the walker arrives
+ * (`comersTo`, `foundCamp`/`foundedCamp`, `rehome`).
+ */
+function keepPlace(world: BodyWorld, bodies: Body[], camps: Camp[], tick: number, raw: BodyEvent[]): void {
+  for (const event of raw) {
+    if (event.kind !== 'camp') continue;
+    const mover = bodies.find((b) => b.id === event.bodyId) ?? null;
+    const from = campOf(camps, mover?.campId ?? null);
+    const x = Math.round(Number(event.data.x));
+    const y = Math.round(Number(event.data.y));
+    if (!from) continue;
+    if (Math.round(from.x) === x && Math.round(from.y) === y) continue;
+    if (camps.some((c) => c.until === null && Math.round(c.x) === x && Math.round(c.y) === y)) continue;
+    const errand = event.data.because === 'camp:thin' ? 'thin' : 'ground';
+    const came = mover
+      ? comersTo(world, from, mover, bodies, tick, errand)
+      : { goers: bodies.filter((b) => !b.cause), split: false, spent: false, because: 'whole' as const };
+    if (came.goers.length === 0) continue;
+    const camp = came.split ? foundedCamp(x, y, tick) : foundCamp(camps, from, x, y, tick);
+    if (came.split) camps.push(camp);
+    rehome(came.goers, camp);
+    for (const body of came.goers) if (body.intent?.action === 'settle') body.intent = null;
+  }
+  for (const camp of openCamps(camps)) {
+    if (tick - camp.regardedAt < CAMP.REGARD_MINUTES) continue;
+    camp.regardedAt = tick;
+    const strain = noteStrain(world, camp, bodies, tick);
+    if (!strain.holders) {
+      camp.until = tick;
+      continue;
+    }
+    if (!strain.failing) continue;
+    const patience = strain.hungry >= CAMP.HUNGRY_SHARE ? CAMP.PATIENCE_MINUTES : CAMP.SPENT_PATIENCE_MINUTES;
+    if (tick - (camp.strainedSince ?? tick) < patience) continue;
+    if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) continue;
+    camp.sentAt = tick;
+    const site = nextPlace(world, camp);
+    if (!site) continue;
+    let mover: Body | null = null;
+    for (const body of holdersOf(camp, bodies)) {
+      if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) continue;
+      if (!mover || energyFraction(body) > energyFraction(mover)) mover = body;
+    }
+    if (!mover) continue;
+    mover.intent = {
+      action: 'settle', x: site.x, y: site.y, minutes: CAMP.FOUNDING_LIMIT_MINUTES,
+      because: 'camp:ground', issuedAt: tick, until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
+    };
+  }
+}
+
+/** Advance a band on its place for `minutes`; return the events. */
+function advanceOnPlace(world: BodyWorld, bodies: Body[], camps: Camp[], from: number, minutes: number): string[] {
+  const events: string[] = [];
+  let t = from;
+  const end = from + minutes;
+  while (t < end) {
+    const dt = Math.min(3, end - t);
+    t += dt;
+    const raw = stepBodies(world, bodies, t, dt);
+    for (const e of raw) events.push(`${e.kind}:${e.bodyId}`);
+    keepPlace(world, bodies, camps, t, raw);
   }
   return events;
 }
@@ -401,11 +497,25 @@ describe('a pregnancy and a lactation overlap at a price', () => {
 
 describe('the band renews itself, deterministically', () => {
   it('conceives, carries and gives birth over a long stretch of days', () => {
-    const { bodies, world } = band(1234);
+    const { bodies, world, camps } = placed(1234);
     const start = bodies.length;
-    const events = advance(world, bodies, 0, 400 * DAY);
+    const events = advanceOnPlace(world, bodies, camps, 0, 400 * DAY);
     const births = events.filter((e) => e.startsWith('birth:'));
-    expect(births.length).toBeGreaterThan(0);
+    const living = bodies.filter((b) => !b.cause);
+    const mean = (pick: (b: Body) => number): number => (living.length
+      ? living.reduce((sum, b) => sum + pick(b), 0) / living.length : Number.NaN);
+    const census = (): string => JSON.stringify({
+      camps: camps.map((c) => ({ x: c.x, y: c.y, until: c.until })),
+      births: births.length,
+      dead: bodies.filter((b) => b.cause).map((b) => b.cause),
+      women: living.filter((b) => b.sex === 'female' && ageYearsAt(b, 400 * DAY) < 46 && ageYearsAt(b, 400 * DAY) > 12).length,
+      pregnant: living.filter((b) => b.pregnant).length,
+      meanReserve: Math.round(mean(reserveFraction) * 100) / 100,
+      meanEnergy: Math.round(mean(energyFraction) * 100) / 100,
+      meanWater: Math.round(mean(waterFraction) * 100) / 100,
+      picked: camps.filter((c) => c.until === null).map((c) => Math.round(heldGround(world, c.x, c.y).picked * 100) / 100),
+    });
+    expect(births.length, census()).toBeGreaterThan(0);
     expect(bodies.length).toBeGreaterThan(start);
     // Every child has a mother in the world, and was born inside the run.
     for (const child of bodies.slice(start)) {
@@ -430,7 +540,7 @@ describe('the band renews itself, deterministically', () => {
    * matters: a world of people who never conceive, or who deliver at once.
    */
   it('conceives within the first weeks, and a child comes at the end of the term', () => {
-    const { bodies, world } = band(20260101);
+    const { bodies, world, camps } = placed(20260101);
     const conceptionDue = 60 * DAY;
     let tick = 0;
     let conceived: { id: string; at: number } | null = null;
@@ -446,7 +556,8 @@ describe('the band renews itself, deterministically', () => {
       // a property of the harness and not of the people.
       const dt = 10;
       tick += dt;
-      stepBodies(world, bodies, tick, dt);
+      const raw = stepBodies(world, bodies, tick, dt);
+      keepPlace(world, bodies, camps, tick, raw);
       const motherId = conceived?.id ?? null;
       if (motherId == null) {
         const woman = bodies.find((b) => b.pregnant && !b.cause);
@@ -455,9 +566,21 @@ describe('the band renews itself, deterministically', () => {
       }
       if (bodies.some((b) => b.motherId === motherId && b.bornAt > 0)) born = tick;
     }
+    const mother = conceived ? bodies.find((b) => b.id === conceived!.id) : undefined;
+    const why = JSON.stringify({
+      tick,
+      mother: mother ? {
+        cause: mother.cause, health: mother.health, reserve: reserveFraction(mother),
+        water: waterFraction(mother), energy: energyFraction(mother), pregnant: mother.pregnant,
+        bornAt: mother.bornAt, nursingUntil: mother.nursingUntil, sex: mother.sex,
+      } : null,
+      camps: camps.map((c) => ({ x: c.x, y: c.y, until: c.until })),
+      alive: bodies.filter((b) => !b.cause).length,
+      dead: bodies.filter((b) => b.cause).map((b) => b.cause),
+    });
     expect(conceived, 'a band of people that never conceives is a sterile world').not.toBeNull();
     expect(conceived!.at).toBeLessThanOrEqual(conceptionDue);
-    expect(born, 'a child was never delivered').not.toBeNull();
+    expect(born, `a child was never delivered\n${why}`).not.toBeNull();
     const carried = born! - conceived!.at;
     expect(carried).toBeGreaterThanOrEqual(BODY.GESTATION_DAYS * DAY);
     expect(carried).toBeLessThanOrEqual(BODY.GESTATION_DAYS * DAY + 10);

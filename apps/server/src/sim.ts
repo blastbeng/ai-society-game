@@ -638,7 +638,7 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
    */
   const legacy = written === 0 && tail.length === 0
     && Array.isArray((sim as { journal?: unknown[] }).journal) && (sim.journal as unknown[]).length > 0;
-  return {
+  const runtime: WorldRuntime = {
     row,
     spawn,
     sim,
@@ -651,6 +651,27 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
     // digest a save continues is the digest of the whole record.
     journalHash: store && written > 0 ? store.foldJournal(row.id, 0, written, journalDigestOf) : '',
   };
+  /**
+   * A runtime opened from a snapshot stands on the same world a runtime that
+   * stepped to it stands on: the caches of the body layer are the records the
+   * snapshot holds (the ground eaten, the heaps raised, the herds taken from,
+   * the weather in force), not an empty world that only fills on the next tick.
+   * Without this a reloaded world read its ground as untouched until the next
+   * step, so a save and the runtime that opened it disagreed for one tick.
+   */
+  bodyWorld.setForcings(sim.forcings);
+  bodyWorld.setShifts(sim.ground);
+  bodyWorld.setFires(sim.fires);
+  bodyWorld.setPicks(sim.foraged);
+  ensureClaims(runtime);
+  bodyWorld.setClaims(sim.claims);
+  bodyWorld.setHerds(sim.herds);
+  bodyWorld.setPolicy(sim.policy);
+  bodyWorld.setStructures(sim.structures);
+  releaseOrders(sim.orders, sim.bodies);
+  bodyWorld.setOrders(sim.orders);
+  bodyWorld.now = row.tick;
+  return runtime;
 }
 
 const RATE: Record<string, number> = {

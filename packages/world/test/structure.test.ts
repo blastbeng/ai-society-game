@@ -604,7 +604,12 @@ describe('the labour stops when the body itself says stop', () => {
     expect(body.raising!.worked).toBeCloseTo(paid, 6);
     // Days, not hours: the body answers night and thirst between shifts, and the
     // heap is finished when the minutes are paid, however many days that takes.
-    for (let i = 0; i < 300 && world.structuresOf().length === 0; i++) {
+    // Twelve and a half simulated days: under the ten-minute day the walk back
+    // from the bank is ~8 tiles at 0.140625 tiles a minute, and the travel
+    // horizon (`BODY.TRAVEL_LIMIT_MINUTES`, 960) has to let it return rather
+    // than drop the heap — the defect that kept this loop from finishing
+    // (session 174).
+    for (let i = 0; i < 600 && world.structuresOf().length === 0; i++) {
       tick += 30;
       events.push(...stepBodies(world, [body], tick, 30));
     }
@@ -820,14 +825,17 @@ describe('the idea a body that pays for the wind works out is the heap it then s
     const events: BodyEvent[] = [];
     let tick = when;
     // The body works in the time it has, not in the time the test gives it: a
-    // lone builder breaks off to shelter from the weather, to sleep and to eat,
-    // and comes back to the heap. Measured on this seed (session 140) it had
-    // paid 446 of its 480 minutes after 2 000 minutes of world time — the work
-    // is done, the hours are not consecutive. The budget is the work itself
-    // times ten, so the test measures whether the heap ever stands, not how
-    // patiently the clock can be read.
+    // lone builder breaks off to shelter from the weather, to sleep, to eat and
+    // to drink, and comes back to the heap. Measured on this seed under the
+    // four-hour day (session 140) it had paid 446 of its 480 minutes after
+    // 2 000 minutes of world time. Under the ten-minute day the same hours of
+    // work are spread over more world time, because each walk to the bank and
+    // back is ~8 tiles at 0.140625 tiles a minute and the night is still eight
+    // hours long: the budget is the work itself times twenty (9 600 simulated
+    // minutes, six and a half days), so the test measures whether the heap ever
+    // stands, not how patiently the clock can be read.
     const stepMinutes = 10;
-    const budgetMinutes = workMinutesFor(effect.matterKg) * 10;
+    const budgetMinutes = workMinutesFor(effect.matterKg) * 20;
     const budgetSteps = Math.ceil(budgetMinutes / stepMinutes);
     for (let i = 0; i < budgetSteps && world.structuresOf().length === 0; i++) {
       tick += stepMinutes;

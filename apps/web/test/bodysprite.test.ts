@@ -153,9 +153,15 @@ describe('a body asleep lies on the grass as a body, not as a bundle', () => {
     const frames = new Set([0, 1, 2, 3].map((i) => gait((i * GAIT_SIM_SECONDS) / 60)));
     expect(frames.size).toBe(4);
     expect(gait(0)).toBe(gait((4 * GAIT_SIM_SECONDS) / 60));
-    // Standing still, the body still breathes: two frames, never a statue.
-    expect(poseFor(look(), 2, false, 12.7).frame).toBe(0);
-    const breath = new Set([0, 1, 2, 3, 4].map((i) => poseFor(look(), 2, false, i * (GAIT_SIM_SECONDS * 7) / 60).frame));
+    // Standing still, the body still breathes: two frames, never a statue. The
+    // breath is a clock of the world too — one period is `GAIT_SIM_SECONDS` × 7
+    // (554.4 simulated seconds, 9.24 simulated minutes at the ten-minute day),
+    // so the samples are read off the period rather than off a wall-clock minute.
+    const breathPeriod = GAIT_SIM_SECONDS * 7;
+    expect(poseFor(look(), 2, false, 0).frame).toBe(0);
+    expect(poseFor(look(), 2, false, (breathPeriod * 1.5) / 60).frame).toBe(2);
+    expect(poseFor(look(), 2, false, (breathPeriod * 2) / 60).frame).toBe(0);
+    const breath = new Set([0, 1, 2, 3, 4].map((i) => poseFor(look(), 2, false, i * breathPeriod / 60).frame));
     expect(breath.size).toBe(2);
   });
 });

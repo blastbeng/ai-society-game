@@ -684,6 +684,31 @@ export const WORLD = {
 export type WorldParams = typeof WORLD;
 
 /**
+ * The on-screen pace of a person, metres per REAL second at 1× — 21.6 px/s,
+ * one four-metre tile every three seconds. Walking in the world's own time and
+ * the reach a body is given to keep a goal are both derived from this number
+ * and from the day length, so the pace of the clock never changes how far a
+ * person can walk in the time they have.
+ */
+const WALK_MPS_REAL = 1.35;
+
+/**
+ * Movement in the world's own time: `WALK_MPS_REAL` scaled by how many
+ * simulated seconds one real second carries (`86 400 / REAL_SECONDS_PER_DAY`).
+ * At the ten-minute day that is 0.009375 m/s, 0.5625 m a simulated minute.
+ */
+const WALK_MPS = WALK_MPS_REAL * (WORLD.REAL_SECONDS_PER_DAY / 86_400);
+
+/**
+ * The reach a body is given to get to a goal before it gives the goal up, in
+ * tiles: 135, which is what forty simulated minutes covered under the
+ * four-real-hour day (0.225 m/s × 2 400 s / 4 m). It is ground, not clock, so
+ * recomputing the minute budget from the pace leaves the reach untouched: at
+ * the ten-minute day 0.140625 tiles a simulated minute make it 960 minutes.
+ */
+const TRAVEL_LIMIT_TILES = 135;
+
+/**
  * The body. Physiology and the reflexes of a human being with empty hands.
  *
  * Every number here is a documented parameter with a physical meaning, and none
@@ -695,6 +720,7 @@ export type WorldParams = typeof WORLD;
  * Units are real: kilograms, metres, litres, kcal, watts and °C. The simulation
  * always works in true units and the renderer converts metres into pixels.
  */
+
 export const BODY = {
   /** Bodies of the first band. Not a cap: the band is a starting population. */
   BAND_SIZE: 18,
@@ -946,8 +972,15 @@ export const BODY = {
    * did not walk on, and the length of a slice is never a choice of the caller.
    */
   MAX_STEP_MINUTES: 2,
-  /** A body that cannot reach a goal in this long gives it up and looks again. */
-  TRAVEL_LIMIT_MINUTES: 40,
+  /**
+   * A body that cannot reach a goal in this long gives it up and looks again.
+   * Derived from the ground (`TRAVEL_LIMIT_TILES`, 135 tiles), not from the
+   * clock: 960 simulated minutes at the ten-minute day's 0.140625 tiles a
+   * simulated minute. Fixed at 40 minutes it would shrink the reach to 5.6
+   * tiles and a builder back from the bank would drop the heap it was raising
+   * (session 174, D89).
+   */
+  TRAVEL_LIMIT_MINUTES: Math.ceil(TRAVEL_LIMIT_TILES / ((WALK_MPS * 60) / WORLD.TILE_METRES)),
 
   /** Thermoregulation. Core temperature is a real state, not a bar. */
   TARGET_CORE_C: 37,
@@ -1084,9 +1117,9 @@ export const BODY = {
    * simulated day covers 810 m (202 tiles), not the 19 km of a wall-clock
    * afternoon, because the day is ten real minutes (D89).
    */
-  WALK_MPS_REAL: 1.35,
+  WALK_MPS_REAL,
   /** Movement in the world's own time: see `WALK_MPS_REAL`. */
-  WALK_MPS: 1.35 * (WORLD.REAL_SECONDS_PER_DAY / 86_400),
+  WALK_MPS,
   /** Speed multiplier in shallow water. */
   WADE_SPEED: 0.5,
   /** Deepest water a body wades into, metres. */

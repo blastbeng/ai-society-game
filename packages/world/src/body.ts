@@ -65,6 +65,15 @@ import {
 export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share' | 'repay' | 'build';
 
 /**
+ * How close a mourner must stand to the dead before it turns to them: the
+ * standing distance plus the arrival radius the walk stops on. Without the
+ * arrival radius the body walks to `MOURN.STAND_TILES`, stops `ARRIVE_TILES`
+ * short of it, and the standing test never holds — the mourner stood facing
+ * the way it came, never turning to the one lying there (session 174).
+ */
+const MOURN_STAND_WITHIN = MOURN.STAND_TILES + BODY.ARRIVE_TILES + 1e-6;
+
+/**
  * A heap being raised: the errand of the construction capability (session 124).
  *
  * It is a *commitment*, not a hold: the work of a heap is hours, far longer than
@@ -3570,7 +3579,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.action = 'mourn';
       body.actionUntil = Math.min(mourning.until, tick + BODY.DECISION_MINUTES);
       const apart = Math.hypot(dead.x - body.x, dead.y - body.y);
-      if (apart <= MOURN.STAND_TILES) {
+      if (apart <= MOURN_STAND_WITHIN) {
         body.goalX = null;
         body.goalY = null;
         body.engaged = true;
@@ -5379,7 +5388,7 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
       if (!dead) {
         body.mourn = null;
         decide(world, body, tick, bodies, grid);
-      } else if (Math.hypot(dead.x - body.x, dead.y - body.y) > MOURN.STAND_TILES) {
+      } else if (Math.hypot(dead.x - body.x, dead.y - body.y) > MOURN_STAND_WITHIN) {
         const dx = body.x - dead.x;
         const dy = body.y - dead.y;
         const len = Math.hypot(dx, dy) || 1;

@@ -213,7 +213,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
 | `SHELTER_MIN` | `0.28` | the shelter (0..1) a place must give for a body to count it as out of the wind: one threshold shared by the reflex (stop seeking) and by the proposed windbreak-rule (a heap below it is not worth a day of hands) |
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.6 min at 1×, 9.6 min at 16×) |
-| `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
+| `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `960` / `6` | a body that cannot get there gives the goal up. `TRAVEL_LIMIT_MINUTES` is derived from the ground, not fixed: `TRAVEL_LIMIT_TILES` 135 (what forty simulated minutes covered under the four-real-hour day) ÷ (`WALK_MPS` × 60 / `TILE_METRES`) = 960 minutes at the ten-minute day (session 174, D89) — at 40 minutes the reach would shrink to 5.6 tiles and a builder back from the bank would drop the heap it was raising |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
 | `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
 | `ARRIVE_TILES` | `0.35` | the radius at which a body **stands on** a place instead of near it: below half a tile, so the walk puts it into the tile it named. The walk and the arrival test read the same number — with `REACH_TILES` (1.3) they disagreed and a thirsty body stopped a tile short of the bank, drank from the aim point or from nothing, and died there (session 30) |
@@ -302,7 +302,7 @@ The state that makes a perceived body a person, moved only by measured outcomes:
 | `TALK.ANSWER_TOKENS` / `TALK.ANSWER_DEADLINE_MS` | `700` / `45 000` | room and clock for the one question a conversation asks. Past the clock the two stay silent and the exchange continues as what the body layer can see of it |
 | `TALK.SEVERITY_FIRST` | `0.12` | the weight in the chronicle of the **first** exchange between two people — and the only exchange that is told: see session 69 |
 | `MOURN.MINUTES` | `120` | how long a body stands by one of its own dead: two simulated hours, twenty real minutes at 1×. Every need ranks above it, so it never starves anybody |
-| `MOURN.STAND_TILES` | `1.6` | how close the mourner stands (6.4 m — a body's length and a half), approached from its own side so several mourners spread around the body instead of piling onto it |
+| `MOURN.STAND_TILES` | `1.6` | how close the mourner stands (6.4 m — a body's length and a half), approached from its own side so several mourners spread around the body instead of piling onto it. The standing test is `STAND_TILES + ARRIVE_TILES` (1.95): the walk stops within `ARRIVE_TILES` of the standing point, so without the arrival radius the mourner stopped short and never turned to the dead (session 174) |
 | `MOURN.DISTRESS` | `0.35` | the grief kept felt while it stands there. Under `TALK.DISTRESS_MAX` (0.45), so a mourner can still be spoken to |
 | `HUDDLE_SHARERS` | `3` | whose skin the huddle heat is credited to: the nearest three, as the huddle term saturates at three |
 | `DISTRESS_TAU_HOURS` / `FEAR_TAU_HOURS` | `3` / `6` | how long the hour a body has had stays in its mood |

@@ -7,9 +7,10 @@ import {
  * The pace of the clock is not the pace of a person.
  *
  * The server advances the band a fraction of a simulated minute per tick: at 1×
- * that is 0.05 minutes, twelve times finer than the three-minute steps the rest
- * of the tests use. Every defect below was invisible at three minutes and fatal
- * at the server's pace, in production, on the world that is deployed:
+ * that is 0.6 minutes under the ten-minute day (0.05 under the old four-hour
+ * day), finer than the three-minute steps the rest of the tests use. Every
+ * defect below was invisible at three minutes and fatal at the server's pace,
+ * in production, on the world that is deployed:
  *
  *  - a step shorter than a tile was discarded, so a body on a terrace took
  *    nothing and stood there;
@@ -25,7 +26,8 @@ import {
 const PRODUCTION = 2843028677;
 /** The spot the production band died on: a terrace at 53 m with a bank 8 tiles off. */
 const TERRACE: readonly [number, number] = [-3733.5, -863.5];
-const TICK_AT_1X = 0.05;
+/** One tick of the clock at 1×, in simulated minutes: 0.6 at the ten-minute day. */
+const TICK_AT_1X = (WORLD.TICK_INTERVAL_MS / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND;
 
 function thirstyBody(seed: number, x: number, y: number): { world: BodyWorld; body: Body } {
   const spawn = findSpawn(seed);
@@ -66,7 +68,10 @@ function live(world: BodyWorld, body: Body, hours: number, dt: number): { moved:
 describe('a body walks at the pace the server runs, not only at the pace of a probe', () => {
   it('reaches the bank from the terrace the production band died on', () => {
     const { world, body } = thirstyBody(PRODUCTION, TERRACE[0], TERRACE[1]);
-    const { moved } = live(world, body, 1, TICK_AT_1X);
+    // Two simulated hours: the bank is eight tiles off and the ten-minute day's
+    // pace walks 0.140625 tiles a simulated minute, slowing on slopes and in
+    // the shallows — the walk itself takes the better part of an hour.
+    const { moved } = live(world, body, 2, TICK_AT_1X);
     expect(body.cause).toBeNull();
     expect(moved).toBeGreaterThan(3);
     expect(body.waterL).toBeGreaterThan(1);
@@ -75,10 +80,10 @@ describe('a body walks at the pace the server runs, not only at the pace of a pr
   it('walks the same ground however finely the hour is cut', () => {
     for (const dt of [0.05, 0.1, 0.2, 0.4, 3]) {
       const { world, body } = thirstyBody(PRODUCTION, TERRACE[0], TERRACE[1]);
-      const { moved } = live(world, body, 1, dt);
+      const { moved } = live(world, body, 2, dt);
       // A body that cannot move at one pace and can at another is a defect of
       // the code and not of the world: the ground is the same ground.
-      expect(moved, `a body walked ${moved.toFixed(2)} tiles in an hour at dt ${dt}`).toBeGreaterThan(2);
+      expect(moved, `a body walked ${moved.toFixed(2)} tiles in two simulated hours at dt ${dt}`).toBeGreaterThan(2);
       expect(body.waterL, `water at dt ${dt}`).toBeGreaterThan(1);
     }
   }, 120_000);

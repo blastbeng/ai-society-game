@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, CAMP, WORLD, ageYearsAt, currentCamp, nextPlace, noteStrain, openCamps, openPeoples,
-  peopleOfCamp, peopleSignature, splitPeople, joinPeople, peopleWord,
+  peopleOfCamp, peopleSignature, splitPeople, joinPeople, peopleWord, type Body,
 } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator } from '../src/deliberate';
@@ -36,10 +36,13 @@ function row(seed: number): WorldRow {
  * slices the pace of the legs and the scenario does not depend on where
  * `SIM_MINUTES_PER_REAL_SECOND` puts the fractional tick advance.
  */
-function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] {
+function stepDay(rt: ReturnType<typeof createRuntime>, day: number, each?: () => void): SimEvent[] {
   const events: SimEvent[] = [];
   const advance = simMinutesPerTick();
   for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 1) {
+    // A scenario may hold a condition in force before the world takes its step
+    // (the famine of `starveHalf`, which has to outlast the walk).
+    each?.();
     const target = day * WORLD.MINUTES_PER_DAY + minute;
     rt.row.tick = Math.max(rt.row.tick, target - advance);
     events.push(...stepRuntime(rt));
@@ -70,7 +73,7 @@ function client(reply: () => { status?: number; content?: string; reject?: boole
  * Force a hunger strain exactly as the camp test does: a share of the grown
  * holders empty, the rest fed, the ground still fresh.
  */
-function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number } {
+function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number; starved: Body[] } {
   const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
   const tick = rt.sim.lastBodyTick;
   const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
@@ -92,7 +95,29 @@ function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<ty
   camp.strainedSince = tick - CAMP.PATIENCE_MINUTES - 1;
   camp.sentAt = null;
   camp.regardedAt = -10_000;
-  return { camp, holders: holders.length };
+  return { camp, holders: holders.length, starved: adults.slice(0, hungry) };
+}
+
+/**
+ * The famine, held in force until the errand is carried out. The same reason as
+ * in `camp.test.ts`: under the ten-minute day the walk to the chosen ground
+ * lasts hours, and a body emptied for a minute forages and eats on the way, so
+ * the place reads a whole camp and sends nobody (measured on 2cca731, session
+ * 174). The starved are emptied again before every minute of the world while
+ * they still stand on the strained ground.
+ */
+function holdFamine(rt: ReturnType<typeof createRuntime>, camp: NonNullable<ReturnType<typeof currentCamp>>, starved: Body[]): void {
+  for (const body of starved) {
+    if (body.cause || body.campId !== camp.id) continue;
+    body.energyKcal = 0;
+    body.storeKcal = 0;
+    body.handKcal = 0;
+    body.handFor = null;
+    body.shareOf = null;
+    body.action = 'idle';
+    body.engaged = false;
+    body.actionUntil = rt.sim.lastBodyTick;
+  }
 }
 
 describe('a world nobody has touched is born in one people', () => {
@@ -134,7 +159,7 @@ describe('a place that splits on hunger founds a second people for those who go'
     const rt = createRuntime(row(1234));
     stepDay(rt, 0);
     const band = rt.sim.peoples[0]!;
-    const { camp } = starveHalf(rt);
+    const { camp, starved } = starveHalf(rt);
     const setup = {
       strain: noteStrain(rt.bodyWorld, camp!, rt.sim.bodies, rt.sim.lastBodyTick),
       next: nextPlace(rt.bodyWorld, camp!),
@@ -146,7 +171,7 @@ describe('a place that splits on hunger founds a second people for those who go'
     let splitPeopleEvent: SimEvent | undefined;
     const events: SimEvent[] = [];
     for (let day = 1; day <= 8 && !taken; day += 1) {
-      for (const event of stepDay(rt, day)) {
+      for (const event of stepDay(rt, day, () => holdFamine(rt, camp!, starved))) {
         events.push(event);
         if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') taken = event;
       }

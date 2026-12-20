@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, bodyView, cryOf, decide, facingToward, findSpawn, glycogenCapacity, lineOfSight, perceive,
-  postureOf, signalOf, spawnBand, stepBodies, waterCapacity,
+  BODY, BodyWorld, WORLD, bodyView, cryOf, decide, energyFraction, facingToward, findSpawn, glycogenCapacity, lineOfSight, perceive,
+  postureOf, signalOf, spawnBand, stepBodies, waterCapacity, waterFraction,
   type Body, type BodySignal, type Ground,
 } from '../src/index';
 
@@ -238,15 +238,21 @@ describe('a mother hears her child and goes to it', () => {
     expect(mother.action).toBe('nurse');
     expect(mother.goalX).toBeCloseTo(child.x, 6);
 
+    // Twenty tiles at the ten-minute day's 0.140625 tiles a simulated minute is
+    // ~142 minutes of straight walking; the ground slows it, and thirst or a
+    // windbreak can stand in the way before the cry is answered. A whole
+    // simulated day (1 440 minutes) is the budget, and a miss names what she
+    // was doing instead.
     let t = 600;
     let closest = Infinity;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 480; i++) {
       t += 3;
       stepBodies(world, band, t, 3);
       closest = Math.min(closest, Math.hypot(child.x - mother.x, child.y - mother.y));
     }
     // She closed the distance she heard across.
-    expect(closest).toBeLessThanOrEqual(BODY.NURSING_RANGE_TILES);
+    const where = `closest ${closest.toFixed(2)} at t=${t}: action ${mother.action} engaged ${mother.engaged} goal ${mother.goalX?.toFixed(1)},${mother.goalY?.toFixed(1)} at ${mother.x.toFixed(1)},${mother.y.toFixed(1)} water ${waterFraction(mother).toFixed(2)} energy ${energyFraction(mother).toFixed(2)} cause ${mother.cause} child at ${child.x.toFixed(1)},${child.y.toFixed(1)}`;
+    expect(closest, where).toBeLessThanOrEqual(BODY.NURSING_RANGE_TILES);
   }, 120_000);
 
   it('the milk comes out of her own store, not out of the air', () => {

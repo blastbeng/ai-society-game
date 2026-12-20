@@ -33,10 +33,13 @@ function row(seed: number): WorldRow {
  * legs was measured at, and landing the tick whole makes the scenario the same
  * wherever `SIM_MINUTES_PER_REAL_SECOND` puts the fractional advance.
  */
-function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] {
+function stepDay(rt: ReturnType<typeof createRuntime>, day: number, each?: () => void): SimEvent[] {
   const events: SimEvent[] = [];
   const advance = simMinutesPerTick();
   for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 1) {
+    // A scenario may hold a condition in force before the world takes its step
+    // (the famine of `starveHalf`, which has to outlast the walk).
+    each?.();
     const target = day * WORLD.MINUTES_PER_DAY + minute;
     rt.row.tick = Math.max(rt.row.tick, target - advance);
     events.push(...stepRuntime(rt));
@@ -249,7 +252,7 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
    * living mouths so the share `noteStrain` sees is over `CAMP.HUNGRY_SHARE`,
    * and one grown holder at least stays fed so the old ground keeps somebody.
    */
-  function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number } {
+  function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number; starved: Body[] } {
     const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     const tick = rt.sim.lastBodyTick;
     const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
@@ -279,13 +282,41 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     camp.strainedSince = tick - CAMP.PATIENCE_MINUTES - 1;
     camp.sentAt = null;
     camp.regardedAt = -10_000;
-    return { camp, holders: holders.length };
+    return { camp, holders: holders.length, starved: adults.slice(0, hungry) };
+  }
+
+  /**
+   * The famine, held in force until the errand is carried out.
+   *
+   * A strain is a season, not a moment: under the ten-minute day the walk to
+   * the ground the place chose (26 tiles) takes ~308 simulated minutes at
+   * 0.140625 tiles a minute, and a body emptied for a minute forages where it
+   * stands, eats what it picks and comes to the new ground fed. The place then
+   * reads a whole camp and sends nobody (`split: false`, `because: 'small'`,
+   * `moved: 18`, `stayed: 0`, measured on 2cca731, session 174). So the starved
+   * are emptied again before every minute of the world — and stopped from the
+   * work in hand, so no handful is finished and eaten inside the same step —
+   * for as long as they still stand on the strained ground. The minute they are
+   * rehomed they are somebody else's mouths and eat what the new ground gives.
+   */
+  function holdFamine(rt: ReturnType<typeof createRuntime>, camp: NonNullable<ReturnType<typeof currentCamp>>, starved: Body[]): void {
+    for (const body of starved) {
+      if (body.cause || body.campId !== camp.id) continue;
+      body.energyKcal = 0;
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.handFor = null;
+      body.shareOf = null;
+      body.action = 'idle';
+      body.engaged = false;
+      body.actionUntil = rt.sim.lastBodyTick;
+    }
   }
 
   it('splits on a hunger strain, keeps the old ground open, and reloads both places', () => {
     const rt = createRuntime(row(1234));
     stepDay(rt, 0);
-    const { camp, holders } = starveHalf(rt);
+    const { camp, holders, starved } = starveHalf(rt);
     expect(holders).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
     const setup = {
       strain: noteStrain(rt.bodyWorld, camp!, rt.sim.bodies, rt.sim.lastBodyTick),
@@ -298,7 +329,7 @@ describe('a place that fails only some of its mouths leaves the rest on the old 
     const campLog: unknown[] = [];
     const days: unknown[] = [];
     for (let day = 1; day <= 8 && !taken; day += 1) {
-      for (const event of stepDay(rt, day)) {
+      for (const event of stepDay(rt, day, () => holdFamine(rt, camp!, starved))) {
         if (event.kind === 'camp') campLog.push({ day, ...(event.data as object) });
         if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
       }
