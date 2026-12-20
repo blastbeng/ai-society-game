@@ -1085,9 +1085,9 @@ function advanceFaults(rt: WorldRuntime, prevTick: number): SimEvent[] {
 /**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
- * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (4 hours,
- * one simulated hour = ten real minutes at 1x) and 1x / 2x / 4x / 8x all mean
- * the same thing whatever the interval is.
+ * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (ten
+ * minutes, one simulated hour = 25 real seconds at 1x) and 1x / 2x / 4x / 8x
+ * all mean the same thing whatever the interval is.
  */
 /**
  * A conversation whose minute is over: the two bodies are released, and what the
@@ -1293,8 +1293,8 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   const out: SimEvent[] = [];
   // The band lives in the same time as the clock: it is stepped by exactly what
   // the tick advanced, in slices of at most `MAX_STEP_MINUTES`. At 1× that is
-  // one and a half simulated seconds per tick and a third of a metre of walking,
-  // which is a step and not a teleport.
+  // 0.6 simulated minutes per tick and a third of a metre of walking (1.35 m per
+  // real second over the 250 ms tick), which is a step and not a teleport.
   let remaining = rt.row.tick - rt.sim.lastBodyTick;
   let guard = 0;
   while (remaining > 1e-6 && guard < WORLD.BAND_SLICES_MAX) {
@@ -2664,8 +2664,8 @@ export function simMinutesPerTick(): number {
  * speed: the largest preset whose minutes-per-tick fit inside what one tick may
  * pay for the band (`WORLD.BAND_MINUTES_PER_TICK`).
  *
- * At the 250 ms default and the four-hour day that is 512× (12.8 minutes a
- * tick); 1024× would ask for 25.6 and be refused. The rule lives in
+ * At the 250 ms default and the ten-minute day that is 16× (9.6 minutes a
+ * tick); 32× would ask for 19.2 and be refused. The rule lives in
  * `maxLiveSpeedFor` (`packages/world/src/params.ts`) so the interface builds
  * the same ladder the server accepts. It is not a cap on the world and not a
  * cap on the state: it is the pace at which the calendar and the people keep

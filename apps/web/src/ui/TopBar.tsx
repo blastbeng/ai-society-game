@@ -64,8 +64,9 @@ export function TopBar(props: Props) {
       </div>
 
       <div className="time-weather">
-        {/* The full date is always in the title: on a narrow screen the bar
-            keeps the hour and the season, and this is where the rest is. */}
+        {/* The full date is always in the title, and the bar itself keeps the
+            year and the day at every width (on a phone stacked above the
+            season): the World drawer repeats them beside the climate. */}
         <div
           className="clock-block"
           title={clock

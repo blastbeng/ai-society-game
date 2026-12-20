@@ -10,13 +10,24 @@ import { nightVeil } from '../src/render/grade';
  * frame turns a point sample of the ephemeris into a strobe between noon and
  * midnight; so as the pace rises the light of a frame is blended toward the mean
  * of the day it is in — the same single ephemeris, read as a long exposure. These
- * tests pin the blend and, more importantly, assert on the picture: at 524288×
- * consecutive ticks are nine days apart and must not move the ambient, the
- * phase or a strongly cast shadow enough to be seen. The control case reads the
- * same ticks with no exposure and shows that they would move.
+ * tests pin the blend and, more importantly, assert on the picture: at the
+ * all-mean rung consecutive ticks must not move the ambient, the phase or a
+ * strongly cast shadow enough to be seen. The control case reads the same ticks
+ * with no exposure and shows that they would move.
+ *
+ * The rung swept here is 32×: at the ten-minute day that is a day in 18.75 real
+ * seconds — the first rung where `skyWarpBlend` is 1, one step above the fastest
+ * live rung (16×, 37.5 s, blend 0.75). A tick walks nineteen simulated minutes.
  */
 
-const PER_TICK = (WORLD.TICK_INTERVAL_MS / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND * WORLD.MAX_SPEED;
+const SWEEP_SPEED = 32;
+const PER_TICK = (WORLD.TICK_INTERVAL_MS / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND * SWEEP_SPEED;
+/**
+ * A lunar month of ticks: the raw (no-exposure) sweeps have to see a new moon
+ * and a full moon, or a full-moon night alone would hide how dark the veil
+ * really gets.
+ */
+const RAW_COUNT = 2400;
 /** Latitudes the map actually contains: the equator, 31°N, 59°N. */
 const PLACES = [0, 2048, 4096];
 const X = 512;
@@ -47,30 +58,31 @@ function turn(a: number, b: number): number {
 describe('the sky at warp', () => {
   it('is one instant while a day is something the eye can follow, the mean of the day above', () => {
     const rate = WORLD.SIM_MINUTES_PER_REAL_SECOND;
-    // At 1× a world day lasts four hours and at 128× almost two minutes: the sun
-    // is drawn exactly where it is, which is the whole beauty of a time-lapse.
+    // At the ten-minute day: 1×–4× last 150–600 s a day, so the sun is drawn
+    // exactly where it is — the whole beauty of a time-lapse.
     expect(skyWarpBlend(1, rate)).toBe(0);
-    expect(skyWarpBlend(64, rate)).toBe(0);
-    expect(skyWarpBlend(128, rate)).toBe(0);
-    // A day in 56 s (256×): half the light is the day's mean, so the night is
-    // half lifted.
-    expect(skyWarpBlend(256, rate)).toBeCloseTo(0.482, 3);
-    expect(skyWarpBlend(512, rate)).toBeCloseTo(0.884, 3);
-    // From 1024× a day is gone before the eye can follow it: the day's light, whole.
-    expect(skyWarpBlend(1024, rate)).toBe(1);
+    expect(skyWarpBlend(2, rate)).toBe(0);
+    expect(skyWarpBlend(4, rate)).toBe(0);
+    // 8× (75 s a day) and 16× (37.5 s, the fastest live rung): the light fades
+    // toward the day's mean, so the night is lifted instead of flickering.
+    expect(skyWarpBlend(8, rate)).toBeCloseTo(15 / 70, 9);
+    expect(skyWarpBlend(16, rate)).toBeCloseTo(0.75, 9);
+    // From 32× (18.75 s, below the steady threshold) a day is gone before the
+    // eye can follow it: the day's light, whole.
+    expect(skyWarpBlend(32, rate)).toBe(1);
     expect(skyWarpBlend(WORLD.MAX_SPEED, rate)).toBe(1);
     expect(skyWarpBlend(Number.NaN, rate)).toBe(0);
     expect(skyWarpBlend(0, rate)).toBe(0);
     expect(skyWarpBlend(2048, 0)).toBe(0);
   });
 
-  it('holds the light still while the calendar runs eighteen days a tick', () => {
+  it('holds the light still at the all-mean rung, where a tick walks nineteen simulated minutes', () => {
     for (const y of PLACES) {
       const sky = sweep(y, 1);
       const where = `latitude ${latitudeAt(y).toFixed(0)}`;
       // The bug was a strobe between noon and midnight: brightness, the phase and
       // the light source must not move frame to frame. What still moves is
-      // astronomy — eighteen days pass between two ticks, so the season advances
+      // astronomy — a tick walks nineteen simulated minutes, so the day advances
       // and a winter day gives a little less light than a summer one (8% at 59°
       // across a whole year, a slow swell and not a blink).
       expect(jump(sky.map((s) => s.ambient)), where).toBeLessThan(0.05);
@@ -108,7 +120,7 @@ describe('the sky at warp', () => {
 
   it('would strobe without the exposure, which is the bug this pins', () => {
     for (const y of PLACES) {
-      const sky = sweep(y, 0);
+      const sky = sweep(y, 0, RAW_COUNT);
       expect(spread(sky.map((s) => s.ambient)), `latitude ${latitudeAt(y).toFixed(0)}`).toBeGreaterThan(0.5);
       expect(new Set(sky.map((s) => s.phase)).size).toBeGreaterThan(1);
     }
@@ -142,8 +154,9 @@ describe('the sky at warp', () => {
       expect(Math.max(...veil), `latitude ${latitudeAt(y).toFixed(0)}`).toBeLessThan(0.08);
       expect(jump(veil), `latitude ${latitudeAt(y).toFixed(0)}`).toBeLessThan(0.03);
       // Without the exposure the same ticks paint a night at full strength and
-      // take it away again: the flash, in the numbers.
-      const raw = sweep(y, 0).map((s) => nightVeil(Math.max(s.daylight, s.moonlight * 0.55)).alpha);
+      // take it away again: the flash, in the numbers. A lunar month of ticks,
+      // so a new moon is in the window and the veil reaches its ceiling.
+      const raw = sweep(y, 0, RAW_COUNT).map((s) => nightVeil(Math.max(s.daylight, s.moonlight * 0.55)).alpha);
       expect(spread(raw), `latitude ${latitudeAt(y).toFixed(0)}`).toBeGreaterThan(0.4);
     }
   });

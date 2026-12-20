@@ -217,11 +217,11 @@ const DEG = Math.PI / 180;
  *
  * The ephemeris is exact at every instant, and at normal pace the picture is one
  * instant — that is what makes a sunrise a sunrise. But a day that lasts less
- * than a couple of minutes is no longer something the eye follows: at 262144× a
- * day is twenty-seven milliseconds, so a point sample lands on a nearly random
- * hour every frame and the world strobes between noon and midnight at the frame
- * rate. That is not weather and not time, it is an artefact of the sampler, and
- * it hurts to look at.
+ * than a couple of minutes is no longer something the eye follows: at 32× a
+ * ten-minute day is under nineteen seconds, so a point sample lands on a
+ * nearly random hour every frame and the world strobes between noon and
+ * midnight at the frame rate. That is not weather and not time, it is an
+ * artefact of the sampler, and it hurts to look at.
  *
  * So as the pace rises the light of a frame is blended toward the **mean of the
  * day it is in** — the same single ephemeris, read as a long exposure instead of
@@ -240,14 +240,16 @@ const DEG = Math.PI / 180;
 export const SKY_WARP = Object.freeze({
   /**
    * A world day lasting at least this many real seconds is drawn as one instant:
-   * at 128× a day is almost two minutes and the sun visibly crosses the sky,
-   * which is the whole beauty of a time-lapse.
+   * at 1×–4× of the ten-minute day a day lasts 150–600 s and the sun visibly
+   * crosses the sky, which is the whole beauty of a time-lapse; 8× (75 s) and
+   * 16× (37.5 s) fade toward the day's mean.
    */
   clearDaySeconds: 90,
   /**
    * Below this many real seconds a day is shorter than the eye integrates, so the
    * light is the mean of the whole day. A day/night cycle shorter than ~20 s is a
-   * flicker, not a cycle.
+   * flicker, not a cycle: at the ten-minute day that is 32× (18.75 s), one rung
+   * above the fastest live rung (16×, 37.5 s, blend 0.75).
    */
   steadyDaySeconds: 20,
   /**
@@ -263,10 +265,11 @@ export const SKY_WARP = Object.freeze({
   /**
    * Below this day-long shade run (ground per unit of height) the sun spent the
    * day overhead: the exposure kept no direction, so the map draws no shadow
-   * rather than pointing one at a ring. The band is wide because the day it is
-   * read from can be a month away from the one before (at the top of the ladder a
-   * frame is eighteen days): a narrow band would turn the equator's equinox — the
-   * moment the day's shade cancels — into a shadow that flips in one frame.
+   * rather than pointing one at a ring. The band is wide because a day can be a
+   * month away from the one before at a coarse pace (the renderer reaches
+   * `MAX_SPEED` at most through an old snapshot, and a frame there is months):
+   * a narrow band would turn the equator's equinox — the moment the day's shade
+   * cancels — into a shadow that flips in one frame.
    */
   minShadowRun: 0.08,
   /** The run at which the day's shade is drawn at full strength again. */

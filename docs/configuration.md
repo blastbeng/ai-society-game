@@ -140,13 +140,13 @@ World (`packages/world/src/params.ts`):
 | `SEA_BED_RUN_M` | `30` | the depth over which that deposit runs out; the spine near the shore is `1 − lift/run` of the relief's own |
 | `SEA_BED_SHEET_MIN_M` | `0.25` | the thinnest sheet of sea water the world holds above its floor |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100 tiles and reachable, mountains ≤ 420 tiles, 18–30 °C, 2–110 m, slope ≤ 1.6 m/tile, **every tile within `SPAWN_DRY_RADIUS_TILES` (9) dry** so no member of the band wakes in the water (session 92), < 30 % steep ground |
-| `REAL_SECONDS_PER_DAY` | `14400` | one simulated day at 1× lasts four real hours — **ten real minutes per simulated hour** |
+| `REAL_SECONDS_PER_DAY` | `600` | one simulated day at 1× lasts **ten real minutes** — 25 real seconds per simulated hour (session 174, D89: one real second is 144 simulated ones) |
 | `TICK_INTERVAL_MS` | `250` | server tick cadence, shared so server and UI derive the same live-speed ceiling (`maxLiveSpeedFor`) |
 | `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling); the API schema accepts `0.25 … MAX_SPEED` and the UI dropdown offers the rungs this host can live. A rung is a *request*: the world answers it with the fastest one it can live (`maxLiveSpeed`, session 83) |
 | `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick — the pace a tick can pay for a body's life |
-| `BAND_MINUTES_PER_TICK` | `16` | the most simulated time one tick may advance the calendar (`BAND_SLICES_MAX × BODY.MAX_STEP_MINUTES`): the one clock never runs ahead of the people. At the 250 ms tick and the four-hour day this makes **512×** the fastest rung a host lives, and 524288× is stored as 512× |
+| `BAND_MINUTES_PER_TICK` | `16` | the most simulated time one tick may advance the calendar (`BAND_SLICES_MAX × BODY.MAX_STEP_MINUTES`): the one clock never runs ahead of the people. At the 250 ms tick and the ten-minute day this makes **16×** (9.6 min a tick) the fastest rung a host lives — 26.67× is the ceiling — and 524288× is stored as 16× |
 | `BAND_` outcomes | — | `world.band` publishes `atMinutes`, `lagMinutes` and `skippedMinutes`; all three are 0 since session 83 — a non-zero `skippedMinutes` now means a misconfigured tick interval, not a fast-forward |
-| `SIM_MINUTES_PER_REAL_SECOND` | `0.1` | pace of the clock at 1× (`1440 / 14400`), the tick derives its fraction from it |
+| `SIM_MINUTES_PER_REAL_SECOND` | `2.4` | pace of the clock at 1× (`1440 / 600`), the tick derives its fraction from it (0.6 simulated minutes per 250 ms tick at 1×) |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
 | `WEATHER_FIELD_SCALE` | `0.0011` | spatial scale of the humidity field |
@@ -177,7 +177,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `THIRST_BELOW` / `HUNGER_BELOW` | `0.7` / `0.45` | needs as fractions of capacity |
 | `HYPOTHERMIA` / `HYPERTHERMIA` / `DEHYDRATION` / `STARVATION_DECLINE_PER_H` | `0.02` / `0.03` / `0.02` / `0.006` | health lost per hour in each failure mode |
 | `WALK_MPS_REAL` | `1.35` | a person's pace in **real** metres per second at 1×; `WADE_SPEED` 0.5 through `WADE_DEPTH_M` 1.1 |
-| `WALK_MPS` | `1.35 × 14400/86400` = `0.225` | the same pace in the world's own time (a day is four real hours), so a body covers ~10 km a day |
+| `WALK_MPS` | `1.35 × 600/86400` = `0.009 375` | the same pace in the world's own time (a day is ten real minutes): still 1.35 m per real second on screen, and ~810 m (202 tiles) per simulated day (D89) |
 | `CLIFF_STEP_M` | `6` | a step higher than this is a cliff, not a slope (6 m over a 4 m tile = 56°) |
 | `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
 | `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
@@ -212,7 +212,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `INJURY_FAILS_ABOVE` | `0.45` | above this injury health drains; below it the body carries the bruise and heals |
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
 | `SHELTER_MIN` | `0.28` | the shelter (0..1) a place must give for a body to count it as out of the wind: one threshold shared by the reflex (stop seeking) and by the proposed windbreak-rule (a heap below it is not worth a day of hands) |
-| `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.025 min at 1×) |
+| `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.6 min at 1×, 9.6 min at 16×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
 | `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
@@ -402,7 +402,7 @@ Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 | texel density | `zoom`, quantised in ¼, clamped `0.75…2.5` | a body is painted at the size it is drawn, never blown up |
 | `bodyFrame` | `0.62 × px` wide, `px + 6 %` tall | the sprite's frame; the anchor is the feet (`0.5, 1`) |
 | `bodyFrame` (lying) | `1.0 × px` wide, `0.32 × px + 10` tall | the standing figure laid down: `LYING.halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17, `squash` 0.7 |
-| gait | 2 frames, one footfall per `GAIT_SECONDS` 0.55 s of real time (`GAIT_SIM_SECONDS` 6.6 simulated seconds) | stride in profile, bob from the front |
+| gait | 2 frames, one footfall per `GAIT_SECONDS` 0.55 s of real time (`GAIT_SIM_SECONDS` 79.2 simulated seconds: 0.55 × 144) | stride in profile, bob from the front |
 | body shadow | own silhouette, rotated to `g.angle + π/2`, flattened `0.36 × stretch` | one ephemeris, one formula, per object |
 
 Rendering (`apps/web/src/render/iso.ts`):
@@ -454,8 +454,8 @@ because that is what the eye measures):
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `SKY_WARP.clearDaySeconds` | `90` | a day lasting at least this long (≤ 128× at the four-hour day) is drawn as one exact instant |
-| `SKY_WARP.steadyDaySeconds` | `20` | a day shorter than this (≥ 1024× at the four-hour day) is drawn as the mean of the whole day |
+| `SKY_WARP.clearDaySeconds` | `90` | a day lasting at least this long (≤ 4× at the ten-minute day: 150–600 s) is drawn as one exact instant; 8× (75 s) and 16× (37.5 s) fade toward the day's mean |
+| `SKY_WARP.steadyDaySeconds` | `20` | a day shorter than this (≥ 32× at the ten-minute day: 18.75 s) is drawn as the mean of the whole day |
 | `SKY_WARP.samples` | `48` | half-hourly samples of the day being averaged (finer keeps a short winter day from stepping) |
 | `SKY_WARP.minShadowRun` | `0.08` | below this day-long shade run the sun crossed overhead: no directional shadow, rather than one that flips |
 | `SKY_WARP.fullShadowRun` | `0.45` | the run at which the day's shade is drawn at full strength |
@@ -740,12 +740,15 @@ Precipitation, as the screen draws it (`apps/web/src/render/precip.ts`, session
 | `WET_MAX` / `WET_DRY` | `0.2` / `0.16` | the darkest the ground's own light may go when soaked, and the `wetness` below which it is dry — `wetness` is `Weather`'s, the same number the bodies, the fire and the soil read |
 | `WET_RELIGHT_STEP` (`world.ts`) | `0.04` | how far the sheen may drift before the visible ground is re-lit, so a shower soaks the meadow over seconds instead of stepping at the twelve-second shadow pass |
 
-**Pace of the world.** One simulated day at 1× is 14 400 s of real time (four
-hours), i.e. 0.1 simulated minutes per real second: one simulated hour costs ten
-real minutes. The tick is 250 ms and advances `0.025 × speed` minutes, so the
-pace survives any change of interval and 1×/2×/4×/8× mean the same thing. The
-fastest rung the band can live at that cadence is 512× (`maxLiveSpeedFor`); the
-dropdown offers 1× … 512×. The chronicle samples the weather field every
+**Pace of the world.** One simulated day at 1× is **600 s of real time (ten
+minutes)**, i.e. **2.4 simulated minutes per real second**: one simulated hour
+costs 25 real seconds. The tick is 250 ms and advances `0.6 × speed` simulated
+minutes, so the pace survives any change of interval and 1×/2×/4×/8× mean the
+same thing. The fastest rung the band can live at that cadence is **16×**
+(`maxLiveSpeedFor`, 9.6 simulated minutes a tick); the dropdown offers 1× … 16×.
+The pace was 14 400 s (four real hours, ten real minutes per simulated hour)
+between sessions 170 and 173; session 174 changed it to the ten-minute day (D89).
+The chronicle samples the weather field every
 4 simulated minutes (1 440 samples per simulated day) — on simulated time, not on
 a count of real ticks.
 

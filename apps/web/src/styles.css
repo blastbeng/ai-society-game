@@ -972,29 +972,36 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 @media (max-width: 480px) {
   .brand-text { display: none; }
   .world-chip { display: none; }
-  /* Below 480 px the date keeps the year and the season, drops the phase, and
-     glues nothing to nothing: hidden separators without a margin read
-     "Day 1Winter". */
+  /*
+   * Below 480 px the clock keeps the day and the year above the season, drops
+   * the phase and glues nothing to nothing: hidden separators without a margin
+   * read "Day 1Winter". The day used to be hidden here (only the hour and the
+   * season showed, and the date lived in a title tooltip no phone can hover),
+   * so nobody on mobile could tell which day the world was in; the date is now
+   * a second small line under the hour and the season a third.
+   */
+  .clock-date { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.15; margin-top: 2px; }
   .clock-date .phase, .clock-date .sep { display: none; }
-  .clock-date .season { margin-left: 4px; }
+  .clock-date .date-year { display: inline; }
+  .clock-date .season { margin-left: 0; }
   .clock-block { min-width: 0; }
   .weather-block { border-left: 0; padding-left: 0; }
   /*
-   * Header under 480 px: the hour, the season, the temperature and the time
-   * controls — and nothing overlapping. The bar used to let its middle block
-   * shrink below its own content, so the clock and the temperature painted over
-   * the pause button: a control that is "always visible" in the markup but
-   * covered by text is hidden in fact. Here the middle gives up its width (the
-   * year and the phase live in the clock's title and in the World drawer), and
-   * every control keeps the width it needs.
+   * Header under 480 px: the hour with the day above the season, the
+   * temperature and the time controls — and nothing overlapping. The bar used
+   * to let its middle block shrink below its own content, so the clock and the
+   * temperature painted over the pause button: a control that is "always
+   * visible" in the markup but covered by text is hidden in fact. The day's
+   * line costs about twenty pixels of width, reclaimed from the outer padding,
+   * the block gaps and the temperature's font — never from a control's touch
+   * target.
    */
-  .topbar { padding: 0 10px; gap: 8px; }
-  .time-weather { gap: 10px; margin-left: 4px; }
+  .topbar { padding: 0 8px; gap: 7px; }
+  .time-weather { gap: 8px; margin-left: 2px; }
   .clock-date { font-size: 9px; }
-  .clock-date .date-year { display: none; }
   .weather-icon { display: none; }
   .weather-block { gap: 0; }
-  .weather-line strong { font-size: 14px; }
+  .weather-line strong { font-size: 13px; }
   .top-actions { gap: 3px; }
   .lang-btn { width: 34px; padding: 0; }
   .icon-btn { width: 34px; height: 34px; }

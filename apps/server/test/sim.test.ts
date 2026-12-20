@@ -110,21 +110,22 @@ describe('the physical chronicle', () => {
     expect(rt.row.tick).toBeCloseTo(start + 4 * simMinutesPerTick(), 9);
   });
 
-  it('keeps a four-hour day and a real walk: ten real minutes to the simulated hour', () => {
+  it('keeps a ten-minute day and a real walk: 25 real seconds to the simulated hour', () => {
     // The pace of the world is a parameter, and this is the parameter: one day
-    // of the world costs REAL_SECONDS_PER_DAY of real time — four hours, so one
-    // simulated hour costs ten real minutes at 1× — whatever the tick interval
-    // is, and the multiplier only changes how fast it is lived.
-    expect(WORLD.REAL_SECONDS_PER_DAY).toBe(14400);
-    expect(WORLD.SIM_MINUTES_PER_REAL_SECOND).toBeCloseTo(1440 / 14400, 12);
-    expect(simMinutesPerTick()).toBeCloseTo(0.025, 12);
-    expect(realSecondsPerDay()).toBeCloseTo(14400, 6);
+    // of the world costs REAL_SECONDS_PER_DAY of real time — ten minutes, so
+    // one simulated hour costs 25 real seconds at 1× — whatever the tick
+    // interval is, and the multiplier only changes how fast it is lived.
+    expect(WORLD.REAL_SECONDS_PER_DAY).toBe(600);
+    expect(WORLD.SIM_MINUTES_PER_REAL_SECOND).toBeCloseTo(1440 / 600, 12);
+    expect(simMinutesPerTick()).toBeCloseTo(0.6, 12);
+    expect(realSecondsPerDay()).toBeCloseTo(600, 6);
 
-    // A day is four real hours, so one real second is six simulated ones, and
-    // sixty simulated minutes take sixty hundred real seconds: ten minutes.
+    // A day is ten real minutes, so one real second is 144 simulated ones, a
+    // simulated day takes 600 real seconds and a simulated hour 25 real seconds.
     const ticksPerSecond = Math.round(1000 / tickIntervalMs());
-    expect(ticksPerSecond * simMinutesPerTick() * 60).toBeCloseTo(6, 6);
-    expect(WORLD.MINUTES_PER_HOUR / (ticksPerSecond * simMinutesPerTick())).toBeCloseTo(600, 6);
+    expect(ticksPerSecond * simMinutesPerTick() * 60).toBeCloseTo(144, 6);
+    expect(WORLD.MINUTES_PER_DAY / (ticksPerSecond * simMinutesPerTick())).toBeCloseTo(600, 6);
+    expect(WORLD.MINUTES_PER_HOUR / (ticksPerSecond * simMinutesPerTick())).toBeCloseTo(25, 6);
 
     // …and a body still crosses the ground at the pace of a person: 1.35 m of
     // world per REAL second, which is 21.6 px at the default zoom and 3.375
@@ -220,7 +221,10 @@ describe('the physical chronicle', () => {
       expect(v.heightM).toBeLessThan(2.1);
       expect(v.alive).toBe(true);
     }
-    for (let i = 0; i < 6000; i++) stepRuntime(rt);
+    // Two and a half simulated hours at the server's own pace, whatever the
+    // pace constant puts in one tick (150 simulated minutes).
+    const steps = Math.round(150 / simMinutesPerTick());
+    for (let i = 0; i < steps; i++) stepRuntime(rt);
     const now = bodiesView(rt);
     expect(now.length).toBe(start.length);
     // The band is not pinned: after two and a half simulated hours somebody has
@@ -233,8 +237,11 @@ describe('the physical chronicle', () => {
 
   it('keeps the ground the band has eaten: in the state, in the digest, across a save', () => {
     const rt = createRuntime(worldRow(5));
-    // The band's own foraging: nobody is told where to eat.
-    for (let i = 0; i < 2880; i++) stepRuntime(rt);
+    // The band's own foraging: nobody is told where to eat. Seventy-two
+    // simulated minutes at the server's own pace (the same window the test has
+    // always read, whatever the pace constant puts in one tick).
+    const steps = Math.round(72 / simMinutesPerTick());
+    for (let i = 0; i < steps; i++) stepRuntime(rt);
     const marks = rt.sim.foraged;
     expect(marks.length).toBeGreaterThan(0);
     for (const m of marks) {
@@ -469,7 +476,7 @@ describe('the speed ladder and the band at warp', () => {
   it('stores the top of the ladder as the fastest rung this host can live', () => {
     const rt = createRuntime({ ...worldRow(11), speed: WORLD.MAX_SPEED });
     expect(rt.row.speed).toBe(maxLiveSpeed());
-    expect(rt.row.speed).toBe(512);
+    expect(rt.row.speed).toBe(16);
     expect(rt.row.speed).toBeLessThan(WORLD.MAX_SPEED);
   });
 
@@ -494,9 +501,9 @@ describe('the speed ladder and the band at warp', () => {
     expect(fastest * simMinutesPerTick()).toBeLessThanOrEqual(WORLD.BAND_MINUTES_PER_TICK + 1e-9);
     const next = WORLD.SPEED_PRESETS[WORLD.SPEED_PRESETS.indexOf(fastest) + 1];
     if (next != null) expect(next * simMinutesPerTick()).toBeGreaterThan(WORLD.BAND_MINUTES_PER_TICK);
-    // At the default interval and the four-hour day that is 512× (12.8 minutes
+    // At the default interval and the ten-minute day that is 16× (9.6 minutes
     // a tick), and it is what 524288× is stored as.
-    expect(fastest).toBe(512);
+    expect(fastest).toBe(16);
   });
 
   it('never ages a body through time the world did not live', () => {

@@ -3960,9 +3960,10 @@ export class WorldEngine {
    * the floor of legibility).
    *
    * It runs every frame and costs three comparisons: the figures move with the
-   * simulated minute, so a world at 1024× must not show a night that is twelve
-   * seconds of wall clock old — which is what a twelve-second shadow pass would
-   * have left on the screen.
+   * simulated minute, so a world at 16× (a ten-minute day that is 37.5 seconds
+   * long, a night of about fifteen) must not show a night that is twelve seconds
+   * of wall clock old — which is what a twelve-second shadow pass would have
+   * left on the screen.
    */
   private applyAtmosphere(): void {
     if (!this.nightVeil) return;

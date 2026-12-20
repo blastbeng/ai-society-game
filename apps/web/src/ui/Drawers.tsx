@@ -203,6 +203,7 @@ function WorldDrawer({
           </div>
           <div className="climate-time">
             {frame?.clock ? `${String(frame.clock.hour).padStart(2, '0')}:${String(frame.clock.minute).padStart(2, '0')}` : '—'}
+            {frame?.clock ? <span className="climate-date">{`${t.year} ${frame.clock.year} · ${t.today} ${frame.clock.dayOfYear}`}</span> : null}
             <span>{frame?.clock ? t[frame.clock.season] : ''}</span>
           </div>
         </div>

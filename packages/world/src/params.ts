@@ -139,19 +139,22 @@ export const WORLD = {
 
   /**
    * Wall-clock pace of the simulation. One simulated day lasts exactly
-   * REAL_SECONDS_PER_DAY of real time — four hours, so one simulated hour costs
-   * ten real minutes at 1× — whatever the tick interval is: the tick advances by
+   * REAL_SECONDS_PER_DAY of real time — ten minutes, so one simulated hour costs
+   * 25 real seconds at 1× — whatever the tick interval is: the tick advances by
    * a fraction of a minute, derived from these two numbers and from the
    * interval (see `simMinutesPerTick` in apps/server/src/sim.ts). Changing the
    * pace is a parameter change, never a rewrite of the clock.
    *
-   * A day therefore passes six times faster than the wall clock, and the people
-   * still walk at the pace of people: their speed is calibrated in real
-   * seconds, not in simulated ones — see `BODY.WALK_MPS_REAL`.
+   * A day therefore passes 144 times faster than the wall clock, and the people
+   * still walk at the pace of people on screen: their speed is calibrated in
+   * real seconds, not in simulated ones — see `BODY.WALK_MPS_REAL`. In the
+   * world's own clock that compresses a day's walk into the ten real minutes
+   * the day lasts (about 810 m, 202 tiles); the trade-off is recorded in the
+   * dated decision D89 of `project_vision.md`.
    */
-  REAL_SECONDS_PER_DAY: 14400,
-  /** Simulated minutes that pass per real second at 1x (1440 / 14400 = 0.1). */
-  SIM_MINUTES_PER_REAL_SECOND: 1440 / 14400,
+  REAL_SECONDS_PER_DAY: 600,
+  /** Simulated minutes that pass per real second at 1x (1440 / 600 = 2.4). */
+  SIM_MINUTES_PER_REAL_SECOND: 1440 / 600,
   /**
    * The server's tick cadence in real milliseconds. It is shared here so the
    * interface and the server compute the same live-speed ceiling: the fastest
@@ -391,8 +394,8 @@ export const WORLD = {
   /**
    * Physiology slices the band may be stepped with in one tick: how much of a
    * body's life one tick can pay for. 8 × `BODY.MAX_STEP_MINUTES` = 16 simulated
-   * minutes per tick, which at the 250 ms tick and the four-hour day is a band
-   * up to 512× (see `BAND_MINUTES_PER_TICK`). It bounds the clock, and it is
+   * minutes per tick, which at the 250 ms tick and the ten-minute day is a band
+   * up to 16× (see `BAND_MINUTES_PER_TICK`). It bounds the clock, and it is
    * never a quantity of time that is thrown away.
    */
   BAND_SLICES_MAX: 8,
@@ -1069,17 +1072,17 @@ export const BODY = {
    * Movement. The pace of a person, in metres per REAL second at 1×.
    *
    * The world keeps two clocks, and this parameter is where they meet. A
-   * simulated day lasts `WORLD.REAL_SECONDS_PER_DAY` of real time, so one
-   * simulated second is 86 400 / REAL_SECONDS_PER_DAY of a real one. On the
+   * simulated day lasts `WORLD.REAL_SECONDS_PER_DAY` of real time, so one real
+   * second carries 86 400 / REAL_SECONDS_PER_DAY simulated seconds. On the
    * screen the body must cross the ground at the pace of someone walking —
    * 21.6 px/s, one four-metre tile every three seconds at 1× — so its speed in
    * the world's own time is this number scaled by that ratio.
    *
-   * The two readings agree: a person walks the way a person walks, and in a
-   * simulated day they cover what a person covers, about 10 km. Treated as a
-   * simulated-second speed instead, a body walked 116 km a day and crossed the
-   * screen like a thrown stone. The multiplier fast-forwards the whole world;
-   * it never changes the pace of a person.
+   * A person therefore walks the way a person walks on screen, and the
+   * multiplier fast-forwards the whole world without changing the pace of a
+   * person. At the ten-minute day the world's own time compresses that walk: a
+   * simulated day covers 810 m (202 tiles), not the 19 km of a wall-clock
+   * afternoon, because the day is ten real minutes (D89).
    */
   WALK_MPS_REAL: 1.35,
   /** Movement in the world's own time: see `WALK_MPS_REAL`. */
@@ -1690,9 +1693,10 @@ export const TALK = {
   RANGE_TILES: 2.4,
   /**
    * How long a conversation holds the two bodies, in simulated minutes. Ten: at
-   * the world's pace (two real hours per day) that is fifty seconds of a person
-   * standing and speaking — long enough to be seen, short enough that nobody
-   * starves for it, because the body layer keeps survival above company anyway.
+   * the world's pace (ten real minutes per day, 2.4 simulated minutes a real
+   * second) that is a little over four seconds of a person standing and
+   * speaking — long enough to be seen, short enough that nobody starves for
+   * it, because the body layer keeps survival above company anyway.
    */
   MINUTES: 10,
   /** How often the world looks for two people who could speak, simulated minutes. */
@@ -1818,10 +1822,10 @@ export const DECAY = {
 export const MOURN = {
   /**
    * Simulated minutes a body stands by the dead: two hours. At the world's pace
-   * (four real hours a day, ten real minutes to the simulated hour) that is
-   * twenty minutes of a person standing still — long enough to be seen and to be
-   * a decision, short enough that it does not starve a band, because every need
-   * ranks above it anyway.
+   * (ten real minutes a day, 25 real seconds to the simulated hour) that is
+   * fifty real seconds of a person standing still — long enough to be seen and
+   * to be a decision, short enough that it does not starve a band, because
+   * every need ranks above it anyway.
    */
   MINUTES: 120,
   /**
@@ -2950,8 +2954,9 @@ export const FIRE = {
    * the dry bank beyond it — and the walk must move at most one tile at a time,
    * or rounding skips a tile wherever the ray passes a corner. The walk is
    * therefore one read per tile, never a stride, and this is the ceiling on how
-   * far a single call can take the head: at 512× a tick is ~13 minutes and a
-   * front running at 8 tiles a minute wants ~100 of them, well inside it. A call
+   * far a single call can take the head: at the fastest live rung (16×) a tick
+   * is ~9.6 minutes and a front running at 8 tiles a minute wants ~77 of them,
+   * well inside it. A call
    * asking for more than this is a call for more than one tick; the head takes
    * what it can read and the rest waits. At 24 sectors this is at most ~6 100
    * tile reads per fire per call, ~5 µs each on the Pi: a few milliseconds for a
@@ -3629,9 +3634,9 @@ export const PLAYER_ROLES = ['user', 'admin'] as const;
  * A tick may advance the calendar by at most `WORLD.BAND_MINUTES_PER_TICK` —
  * what the band can be stepped through without skipping a minute of its life —
  * and at 1× one tick advances `(interval / 1000) × SIM_MINUTES_PER_REAL_SECOND`
- * minutes. With the four-hour day at 250 ms that is 0.025 min a tick, so the
- * ceiling is 640× and the fastest preset is **512×** (12.8 min a tick); 1024×
- * would ask for 25.6 and be refused. Both the server (when it stores a speed)
+ * minutes. With the ten-minute day at 250 ms that is 0.6 min a tick, so the
+ * ceiling is 26.67× and the fastest preset is **16×** (9.6 min a tick); 32×
+ * would ask for 19.2 and be refused. Both the server (when it stores a speed)
  * and the interface (when it builds the dropdown) read this one function, so the
  * header never offers a rung the world would silently snap back down.
  */

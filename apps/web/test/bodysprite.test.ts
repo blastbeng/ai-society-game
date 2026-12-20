@@ -145,8 +145,8 @@ describe('a body asleep lies on the grass as a body, not as a bundle', () => {
     // once per footfall of *real* time — `GAIT_SECONDS` of it — and they are
     // still when the body is still.
     const gait = (m: number) => poseFor(look(), 2, true, m).frame;
-    // The world's day lasts four real hours, so one real second is six
-    // simulated seconds: a 0.55 s footfall is 3.3 simulated seconds.
+    // The world's day lasts ten real minutes, so one real second is 144
+    // simulated seconds: a 0.55 s footfall is 79.2 simulated seconds.
     expect(GAIT_SIM_SECONDS).toBeCloseTo(GAIT_SECONDS * (86_400 / WORLD.REAL_SECONDS_PER_DAY), 9);
     expect(gait(0)).not.toBe(gait(GAIT_SIM_SECONDS / 60));
     // Four frames per stride now: contact, passing, contact, passing.

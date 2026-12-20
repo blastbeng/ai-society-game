@@ -4,7 +4,7 @@ import { BODY, energyFraction, fatCapacity, glycogenCapacity } from '@ais/world'
 // The will lives behind its own entry point, exactly as the server reads it.
 import { COLLECTIVE_ACTIONS, INTENT_ACTIONS, parseIntention } from '@ais/world/will';
 import { Deliberator } from '../src/deliberate';
-import { createRuntime, stepRuntime, type WorldRuntime } from '../src/sim';
+import { createRuntime, simMinutesPerTick, stepRuntime, type WorldRuntime } from '../src/sim';
 
 /**
  * The will's own verb to give a meal away (S4, session 114).
@@ -116,7 +116,10 @@ describe('with no mind answering, nothing about the world changes', () => {
     const rt = runtime(0);
     let fromStore = 0;
     let intent = 0;
-    for (let step = 0; step < 5760; step++) {
+    // Two and a half simulated hours at the server's own pace, whatever the
+    // pace constant puts in one tick.
+    const steps = Math.round(150 / simMinutesPerTick());
+    for (let step = 0; step < steps; step++) {
       for (const e of stepRuntime(rt)) {
         if (e.kind === 'share' && (e.data as { fromStore?: number }).fromStore) fromStore++;
       }

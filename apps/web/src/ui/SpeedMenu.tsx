@@ -6,9 +6,9 @@ import { WORLD, maxLiveSpeedFor } from '@ais/world';
  *
  * The ladder offered is `WORLD.SPEED_PRESETS` (doubling at every step) up to
  * the fastest rung this host can actually live (`maxLiveSpeedFor` with the
- * world's own tick cadence): with the four-hour day and the 250 ms tick that is
- * 1× … 512×. Offering the rungs above it was a lie — the server snapped them
- * back down to 512× — and the header must only offer what the world will keep.
+ * world's own tick cadence): with the ten-minute day and the 250 ms tick that is
+ * 1× … 16×. Offering the rungs above it was a lie — the server snapped them
+ * back down to 16× — and the header must only offer what the world will keep.
  *
  * It is a keyboard widget, not a `<select>`: the browser's own menu cannot be
  * themed, and a native select on a dark map is a white rectangle from another

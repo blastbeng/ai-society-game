@@ -252,22 +252,22 @@ describe('the pace of time belongs to an administrator, not to a viewer', () => 
     expect(resumed.json().paused).toBe(false);
   });
 
-  it('keeps 512× and answers 1024× with the fastest rung the band can live', async () => {
+  it('keeps 16× and answers 32× with the fastest rung the band can live', async () => {
     const owner = await login(OWNER, NEW_PASSWORD);
-    const at512 = await server.app.inject({
+    const at16 = await server.app.inject({
       method: 'POST', url: '/api/world/speed', cookies: { ais_session: owner.cookie },
-      payload: { speed: 512, paused: false },
+      payload: { speed: 16, paused: false },
     });
-    expect(at512.statusCode).toBe(200);
-    expect(at512.json().speed).toBe(512);
-    // 1024× asks for 25.6 simulated minutes in one tick and the band may live
+    expect(at16.statusCode).toBe(200);
+    expect(at16.json().speed).toBe(16);
+    // 32× asks for 19.2 simulated minutes in one tick and the band may live
     // 16: the answer is the fastest rung it can keep, never a silent lie.
     const tooFast = await server.app.inject({
       method: 'POST', url: '/api/world/speed', cookies: { ais_session: owner.cookie },
-      payload: { speed: 1024, paused: false },
+      payload: { speed: 32, paused: false },
     });
     expect(tooFast.statusCode).toBe(200);
-    expect(tooFast.json().speed).toBe(512);
+    expect(tooFast.json().speed).toBe(16);
     // Leave the shared world at real time so later tests read it as they expect.
     await server.app.inject({
       method: 'POST', url: '/api/world/speed', cookies: { ais_session: owner.cookie },
