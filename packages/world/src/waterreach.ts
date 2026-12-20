@@ -39,9 +39,9 @@ interface Disc {
   y0: number;
   radius: number;
   size: number;
-  dist: Int16Array;
-  kind: Uint8Array;
-  parent: Uint8Array;
+  dist: Int16Array<ArrayBuffer>;
+  kind: Uint8Array<ArrayBuffer>;
+  parent: Uint8Array<ArrayBuffer>;
 }
 
 export class WaterReach {
