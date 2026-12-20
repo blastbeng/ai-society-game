@@ -3883,6 +3883,15 @@ export function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: n
 }
 
 /**
+ * The chance that a walk of `metres` over broken ground (`STUMBLE_SLOPE`) ends
+ * in a stumble: the hazard is per metre walked, never per minute of clock, so
+ * the length of a day cannot make the same ground more dangerous (D90).
+ */
+export function stumbleChance(metres: number): number {
+  return BODY.STUMBLE_CHANCE_PER_METRE * metres;
+}
+
+/**
  * Walk toward the goal, a tile at a time, around walls rather than through
  * them. The body never enters water deeper than its wading depth and never
  * climbs a rise it could not step up: the elevation level is state, not a
@@ -3944,6 +3953,8 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
   body.stepCarry = 0;
   const goalKey = `${goalX},${goalY}`;
   let movedAny = false;
+  /** The ground this step actually covered, in tiles: the only measure of a stumble. */
+  let walkedTiles = 0;
 
   /** One substep of at most a tile, sliding along an axis when the line is blocked. */
   const slide = (tx: number, ty: number, step: number): boolean => {
@@ -4048,6 +4059,7 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
       break;
     }
     remaining -= step;
+    walkedTiles += step;
     movedAny = true;
     // Every tile walked is a load the body carried: this is the only thing that
     // makes a person look like someone who works, and it fades when they stop.
@@ -4065,9 +4077,14 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
   body.stepCarry = Math.min(remaining, BODY.STEP_CARRY_MAX_TILES);
   if (!movedAny) return;
 
-  // Broken ground under a moving body is a real source of injury.
+  // Broken ground under a moving body is a real source of injury. The die is
+  // thrown against the metres actually walked, never against the simulated
+  // minutes the step took: read per minute, the same walk became 6× more
+  // dangerous under the four-hour day and 144× under the ten-minute day, and
+  // the seed 20260101 band died of falls it would have survived (D90).
+  const walkedMetres = walkedTiles * WORLD.TILE_METRES;
   const slope = world.tile(Math.round(body.x), Math.round(body.y)).slope;
-  if (slope > BODY.STUMBLE_SLOPE) {
+  if (slope > BODY.STUMBLE_SLOPE && walkedMetres > 0) {
     /**
      * The die is thrown per step of the world, not per decision: the roll used
      * to be a hash of the place *and the last decision*, so every tick spent on
@@ -4077,7 +4094,7 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
      * so the die stays deterministic.
      */
     const roll = hash4(world.seed ^ 0xdead1, Math.floor(body.x * 4), Math.floor(body.y * 4), Math.floor(tick * 60));
-    if (roll < BODY.STUMBLE_CHANCE_PER_MIN * dtMinutes) {
+    if (roll < stumbleChance(walkedMetres)) {
       const injury = BODY.STUMBLE_INJURY * (0.5 + roll * 8);
       body.injury = clamp(body.injury + injury, 0, 1);
       body.health = clamp(body.health - injury * 0.55, 0, 1);

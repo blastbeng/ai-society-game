@@ -700,6 +700,18 @@ const WALK_MPS_REAL = 1.35;
 const WALK_MPS = WALK_MPS_REAL * (WORLD.REAL_SECONDS_PER_DAY / 86_400);
 
 /**
+ * The stumble hazard of broken ground (`STUMBLE_SLOPE`), chance per metre
+ * walked. The authored die was 0.0016 per simulated minute at the real gait of
+ * `WALK_MPS_REAL` 1.35 m/s (81 m a minute), so the ground carries
+ * 0.0016 / (1.35 × 60) ≈ 1.975e-5 per metre — one fall every 50.6 km of broken
+ * ground. Read per minute instead of per metre it multiplied itself every time
+ * the day shortened (6× under the four-hour day, 144× under the ten-minute
+ * day, which collapsed the seed 20260101 band: 18 → 5 by day 100, 10 injury
+ * deaths of 13). The ground a person walks does not depend on the clock (D90).
+ */
+const STUMBLE_CHANCE_PER_METRE = 0.0016 / (WALK_MPS_REAL * 60);
+
+/**
  * The reach a body is given to get to a goal before it gives the goal up, in
  * tiles: 135, which is what forty simulated minutes covered under the
  * four-real-hour day (0.225 m/s × 2 400 s / 4 m). It is ground, not clock, so
@@ -1207,9 +1219,9 @@ export const BODY = {
    * edge: game is preferred exactly when the sward is poorer.
    */
   SCAN_KCAL_PER_TILE: 1750,
-  /** Injury from moving over broken ground: chance per simulated minute. */
+  /** Injury from moving over broken ground: chance per metre walked (`STUMBLE_CHANCE_PER_METRE`). */
   STUMBLE_SLOPE: 1.15,
-  STUMBLE_CHANCE_PER_MIN: 0.0016,
+  STUMBLE_CHANCE_PER_METRE,
   STUMBLE_INJURY: 0.22,
   /**
    * Above this injury the damage drains health; below it the body carries it and

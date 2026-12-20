@@ -181,7 +181,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `WALK_MPS` | `1.35 × 600/86400` = `0.009 375` | the same pace in the world's own time (a day is ten real minutes): still 1.35 m per real second on screen, and ~810 m (202 tiles) per simulated day (D89) |
 | `CLIFF_STEP_M` | `6` | a step higher than this is a cliff, not a slope (6 m over a 4 m tile = 56°) |
 | `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
-| `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
+| `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_METRE` / `STUMBLE_INJURY` | `1.15` / `1.975e-5` / `0.22` | a steep walk can hurt: chance per **metre walked** on broken ground (`0.0016 / (1.35 × 60)`, one fall every 50.6 km), independent of the length of the day (D90) |
 | `FORAGE_KCAL_PER_PRODUCTIVITY` / `FORAGE_WATER_L` | `1400` / `0.08` | what an hour of gathering yields on this ground |
 | `SCAN_KCAL_PER_TILE` | `1750` | how much expected meal buys one tile of extra walking when the reflex chooses where to work: the single currency in which plants (`productivity × FORAGE_KCAL_PER_PRODUCTIVITY`) and game (`world's game × CATCH_CHANCE`) are weighed. One currency, one number for what a step of walking costs — the replacement for a game-only bonus measured wrong in session 123 (it reached 1.5 where all plant productivity bought 0.8, so a hare outranked a meadow five to one; re-measured after the rewrite, the conception date did not move, so the rank was a defect of its own and not the cause of the day-110 one) |
 | `MASS_AT_BIRTH_KG` / `MASS_HEIGHT_EXPONENT` | `3.3` / `2.2` | mass at birth, and the allometric curve that carries it to the adult mass |

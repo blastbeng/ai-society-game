@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, ageYearsAt, canStep, findSpawn, spawnBand, stepBodies, tileAt, waterCapacity, type Body,
+  BODY, BodyWorld, WORLD, ageYearsAt, canStep, findSpawn, hash4, spawnBand, stepBodies, stumbleChance, tileAt,
+  waterCapacity, type Body,
 } from '../src/index';
 
 /**
@@ -160,4 +161,111 @@ describe('a band at the pace of the deployed world', () => {
     expect(Math.min(...bodies.map((b) => b.waterL))).toBeGreaterThan(0.1);
     expect(WORLD.MINUTES_PER_DAY).toBe(1440);
   }, 180_000);
+});
+
+/**
+ * The stumble die is thrown against the ground walked, never against the
+ * simulated minutes a step took (D90).
+ *
+ * Under the ten-minute day the same 4 m tile of broken ground took 7.1
+ * simulated minutes to cross instead of 0.3, and a die read per minute charged
+ * the crossing 24× the four-hour day and 144× the authored gait (0.0016 per
+ * simulated minute at 1.35 m/s). On seed 20260101 the band died of it: 18 → 5
+ * by day 100, 10 injury deaths of 13. These cases pin the hazard to the metres
+ * walked — one walk of the same metres cut into two sizes of step agrees with
+ * the same die — and pin its calibration, so no future pace can multiply it.
+ */
+function steepStretch(world: BodyWorld): { x: number; y: number; gx: number; gy: number } {
+  const cx = Math.round(TERRACE[0]);
+  const cy = Math.round(TERRACE[1]);
+  const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  for (let r = 0; r <= 60; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = cx + dx;
+        const y = cy + dy;
+        const head = world.tile(x, y);
+        if (head.slope <= BODY.STUMBLE_SLOPE) continue;
+        for (const [ux, uy] of dirs) {
+          let prev = head;
+          let run = true;
+          for (let k = 1; k <= 4; k++) {
+            const next = world.tile(x + ux * k, y + uy * k);
+            if (next.slope <= BODY.STUMBLE_SLOPE || !canStep(prev, next)) { run = false; break; }
+            prev = next;
+          }
+          if (run) return { x, y, gx: x + ux * 40, gy: y + uy * 40 };
+        }
+      }
+    }
+  }
+  throw new Error('no stretch of broken ground found around the production terrace');
+}
+
+/** Walk the stretch in steps of dtMinutes; the expected die is the stumble roll of the metres moved. */
+function stumbleWalk(
+  stretch: { x: number; y: number; gx: number; gy: number }, dtMinutes: number,
+): { steepTicks: number; stumbles: number; mismatches: number } {
+  const { world, body } = thirstyBody(PRODUCTION, stretch.x, stretch.y);
+  body.waterL = waterCapacity(body);
+  body.fatigue = 0.1;
+  body.action = 'wander';
+  body.actionUntil = 1e9;
+  // A steady walker that never re-decides: its hand is on one goal far away.
+  body.lastDecision = 1e9;
+  body.engaged = false;
+  body.goalX = stretch.gx;
+  body.goalY = stretch.gy;
+  let steepTicks = 0;
+  let stumbles = 0;
+  let mismatches = 0;
+  let tick = dtMinutes;
+  for (let i = 0; i < Math.ceil(120 / dtMinutes); i++) {
+    const x0 = body.x;
+    const y0 = body.y;
+    const events = stepBodies(world, [body], tick, dtMinutes);
+    const movedTiles = Math.hypot(body.x - x0, body.y - y0);
+    const slope = world.tile(Math.round(body.x), Math.round(body.y)).slope;
+    const steep = slope > BODY.STUMBLE_SLOPE;
+    if (steep) steepTicks++;
+    // A stumble is the injury event with no extrinsic cause (fire, animal).
+    const told = events.some((e) => e.kind === 'injury' && !(e.data as { cause?: string }).cause);
+    const roll = hash4(world.seed ^ 0xdead1, Math.floor(body.x * 4), Math.floor(body.y * 4), Math.floor(tick * 60));
+    const due = steep && movedTiles > 0 && roll < stumbleChance(movedTiles * WORLD.TILE_METRES);
+    if (due) stumbles++;
+    if (told !== due) mismatches++;
+    tick += dtMinutes;
+    if (body.cause || Math.hypot(stretch.gx - body.x, stretch.gy - body.y) <= BODY.ARRIVE_TILES) break;
+  }
+  return { steepTicks, stumbles, mismatches };
+}
+
+describe('the stumble hazard is per metre walked, not per simulated minute', () => {
+  it('keeps the authored gait rate whatever length a day is compressed to', () => {
+    // The authored die: 0.0016 per simulated minute at the 1.35 m/s real gait
+    // (81 m a minute) is 1.975e-5 per metre — one fall every 50.6 km of broken
+    // ground. Under the ten-minute day a per-minute die made it 144× that.
+    expect(BODY.STUMBLE_CHANCE_PER_METRE * BODY.WALK_MPS_REAL * 60).toBeCloseTo(0.0016, 12);
+    expect(1 / BODY.STUMBLE_CHANCE_PER_METRE / 1000).toBeCloseTo(50.625, 2);
+    expect(stumbleChance(WORLD.TILE_METRES)).toBeCloseTo(BODY.STUMBLE_CHANCE_PER_METRE * WORLD.TILE_METRES, 15);
+  });
+
+  it('throws the same die for the same walk cut into two sizes of step', () => {
+    const saved = BODY.STUMBLE_CHANCE_PER_METRE;
+    try {
+      // Raised so a few tiles of broken ground throw the die often enough to
+      // tell the metres walked from the minutes of clock; put back in `finally`.
+      BODY.STUMBLE_CHANCE_PER_METRE = 0.5;
+      const stretch = steepStretch(new BodyWorld(PRODUCTION));
+      for (const dt of [2, 0.5]) {
+        const out = stumbleWalk(stretch, dt);
+        expect(out.steepTicks, `steep ticks at dt ${dt}`).toBeGreaterThan(5);
+        expect(out.stumbles, `stumbles at dt ${dt}`).toBeGreaterThan(0);
+        expect(out.mismatches, `the die and the metres disagree at dt ${dt}`).toBe(0);
+      }
+    } finally {
+      BODY.STUMBLE_CHANCE_PER_METRE = saved;
+    }
+  }, 120_000);
 });
