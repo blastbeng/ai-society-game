@@ -364,7 +364,7 @@ describe('a worn ground sends the free hands and keeps the same people (session 
     expect(stayers.some((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS)).toBe(true);
   });
 
-  it('calls the errand off, or moves whole, instead of leaving small children alone on the ground', () => {
+  it('calls the errand off instead of leaving small children alone or churning a worn ground whole', () => {
     const { world, bodies, camp } = bandOnItsGround(600);
     wear(world, camp);
     const grown = bodies.filter((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
@@ -383,7 +383,16 @@ describe('a worn ground sends the free hands and keeps the same people (session 
     const all = [...bodies, child];
     expect(comersTo(world, camp, mother, all, 600, 'thin').goers).toEqual([]);
 
-    // Every grown body is free and only small children would stay: the whole band goes.
+    // Every grown holder is free: a worn ground still feeding everybody is not a
+    // reason to move whole. The errand is called off — the place stays until it
+    // fails (session 173: the whole-move branch relocated seed 7 every five days).
+    const plain = comersTo(world, camp, mover, bodies, 600, 'thin');
+    expect(plain.because).toBe('thin');
+    expect(plain.split).toBe(false);
+    expect(plain.goers).toEqual([]);
+
+    // Every grown body is free and only small children would stay: still called
+    // off — nobody grown would keep the old ground open.
     const orphan: Body = {
       ...mother, id: `${mother.id}.small`, bornAt: 600 - 60, motherId: null,
       carriedBy: null, pregnant: null, nursingUntil: null,
@@ -392,7 +401,7 @@ describe('a worn ground sends the free hands and keeps the same people (session 
     const together = comersTo(world, camp, mover, withSmall, 600, 'thin');
     expect(together.because).toBe('thin');
     expect(together.split).toBe(false);
-    expect(together.goers).toHaveLength(withSmall.length);
+    expect(together.goers).toEqual([]);
 
     // The ground grew back fresh: no reason to leave.
     const freshWorld = new BodyWorld(SEED);

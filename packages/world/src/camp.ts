@@ -461,17 +461,19 @@ export function comersTo(
     // A worn ground sends only the grown bodies with no small child in care: the
     // same people stays on both grounds, so nothing parts. The errand is called
     // off — nobody goes — when the ground is fresh again, when the walker is
-    // not one of the free hands, or when fewer than `SPLIT_MIN_HOLDERS` could go.
+    // not one of the free hands, when fewer than `SPLIT_MIN_HOLDERS` could go,
+    // or when nobody grown would stay behind: a worn ground that is still
+    // feeding everybody is not a reason to move whole (session 173) — it leaves
+    // whole only when it fails, through the hunger or spent path. Keeping a
+    // second ground needs a second ground to keep, and that is a grown carer.
     const free = ground.picked >= CAMP.FRESH_PICKED ? freeHands(holders, bodies, tick) : [];
     if (free.length < CAMP.SPLIT_MIN_HOLDERS) return { goers: [], split: false, spent: false, because: 'thin' };
     if (!free.some((body) => body.id === mover.id)) return { goers: [], split: false, spent: false, because: 'thin' };
-    if (free.length >= holders.length) return { goers: holders, split: false, spent: false, because: 'thin' };
     // The old ground stays open only if a grown body stays on it: a ground kept
-    // by small children alone is not a place. A band whose grown bodies are all
-    // free hands moves whole to the fresh ground instead.
+    // by small children alone is not a place.
     const stayers = holders.filter((body) => !free.includes(body));
     if (!stayers.some((body) => ageYearsAt(body, tick) >= BODY.ADULT_AGE_YEARS)) {
-      return { goers: holders, split: false, spent: false, because: 'thin' };
+      return { goers: [], split: false, spent: false, because: 'thin' };
     }
     return { goers: free, split: true, spent: false, because: 'thin' };
   }

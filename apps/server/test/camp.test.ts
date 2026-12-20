@@ -688,4 +688,51 @@ describe('a worn ground sends the free hands and the same people holds both grou
       expect(body.homeY).toBe(before.homeY);
     }
   });
+
+  it('sends nobody from a worn ground when no grown holder would stay (session 173)', () => {
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const tick = rt.sim.lastBodyTick;
+    const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === camp.id);
+    const grown = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    expect(grown.length).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
+    // The band at t=0 has no mother of a small child: every grown holder is a
+    // free hand and nobody would keep the worn ground open.
+    expect(holders.filter((b) => ageYearsAt(b, tick) < BODY.ADULT_AGE_YEARS)).toHaveLength(0);
+
+    for (const body of rt.sim.bodies) {
+      if (body.cause) continue;
+      body.storeKcal = 0;
+      body.handKcal = 0;
+      body.handFor = null;
+      body.shareOf = null;
+      body.action = 'idle';
+      body.engaged = false;
+      body.actionUntil = tick;
+      body.energyKcal = 2_000;
+    }
+    wear(rt, camp.x, camp.y, tick);
+    camp.strainedSince = null;
+    camp.calmSince = null;
+    camp.thinSince = tick - CAMP.THIN_PATIENCE_MINUTES - 1;
+    camp.sentAt = null;
+    camp.regardedAt = -10_000;
+    const before = { camps: rt.sim.camps.length, settlements: rt.sim.settlements.length };
+
+    let setOut = 0;
+    for (let day = 1; day <= 3; day += 1) {
+      // Keep the ground worn (not spent) through the window.
+      wear(rt, camp.x, camp.y, rt.sim.lastBodyTick);
+      for (const event of stepDay(rt, day)) {
+        const d = event.data as { phase?: string; because?: string };
+        if (event.kind === 'camp' && d.phase === 'set-out' && d.because === 'thin') setOut += 1;
+      }
+    }
+    expect(setOut).toBe(0);
+    expect(rt.sim.camps).toHaveLength(before.camps);
+    expect(rt.sim.settlements).toHaveLength(before.settlements);
+    expect(camp.until).toBeNull();
+    expect(rt.sim.bodies.filter((b) => !b.cause).every((b) => b.campId === camp.id)).toBe(true);
+  });
 });

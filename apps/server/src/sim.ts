@@ -1468,12 +1468,18 @@ function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[])
     // child keep the worn one: the same people holds two grounds without
     // parting. Nobody is hungry enough to make this an emergency, so the
     // patience is longer and the errand asks only for a ground as well fed as
-    // this one, not better (`nextPlace` margin 0).
+    // this one, not better (`nextPlace` margin 0). A worn ground whose grown
+    // holders are all free hands has nobody to keep it open: it stays whole
+    // until the hunger or spent path moves it (session 173 — the whole-move
+    // branch churned a fresh camp every few days on seed 7).
     if (!strain.worn) return;
     if (camp.thinSince === null || tick - camp.thinSince < CAMP.THIN_PATIENCE_MINUTES) return;
     if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) return;
-    const free = freeHands(holdersOf(camp, rt.sim.bodies), rt.sim.bodies, tick);
+    const holders = holdersOf(camp, rt.sim.bodies);
+    const free = freeHands(holders, rt.sim.bodies, tick);
     if (free.length < CAMP.SPLIT_MIN_HOLDERS) return;
+    const stayers = holders.filter((body) => !free.includes(body));
+    if (!stayers.some((body) => ageYearsAt(body, tick) >= BODY.ADULT_AGE_YEARS)) return;
     let mover: Body | null = null;
     for (const body of free) {
       if (!mover || energyFraction(body) > energyFraction(mover)) mover = body;
