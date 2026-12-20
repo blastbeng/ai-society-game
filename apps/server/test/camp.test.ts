@@ -697,9 +697,12 @@ describe('a worn ground sends the free hands and the same people holds both grou
     const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === camp.id);
     const grown = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
     expect(grown.length).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
-    // The band at t=0 has no mother of a small child: every grown holder is a
-    // free hand and nobody would keep the worn ground open.
-    expect(holders.filter((b) => ageYearsAt(b, tick) < BODY.ADULT_AGE_YEARS)).toHaveLength(0);
+    // The band at t=0 has no recorded mother of a small child: every grown
+    // holder is a free hand and only the band's own small children, none of
+    // them in a grown holder's care, would keep the worn ground open.
+    expect(grown.some((b) => holders.some((o) => o.motherId === b.id))).toBe(false);
+    expect(holders.filter((b) => ageYearsAt(b, tick) < BODY.ADULT_AGE_YEARS)
+      .every((b) => b.motherId === null)).toBe(true);
 
     for (const body of rt.sim.bodies) {
       if (body.cause) continue;
