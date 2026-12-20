@@ -12620,3 +12620,161 @@ measurement run produced a thin split and conflicts with nobody acting; secrecy 
 tree and `--history` clean; 2D-isometric audit: no renderer, tile, sprite or camera
 changed; scale and art gates not exercised (no pixel changed). Evidence: `MEASURE.md`
 §"Session 173".
+
+
+## Decision D89 — a simulated day lasts ten real minutes: the pace, the travel horizon, the drink at a bank and the water disc a place keeps (2026-12-20, session 174)
+
+**The decision.** The operator asked that one simulated day last **ten real minutes**
+and saw the world moving too slowly. Between sessions 170 and 173 a simulated day
+lasted four real hours (`WORLD.REAL_SECONDS_PER_DAY` 14 400; one simulated hour cost
+ten real minutes). `WORLD.REAL_SECONDS_PER_DAY` is now **600** and
+`SIM_MINUTES_PER_REAL_SECOND` **2.4** (`1440 / 600`): at 1× one simulated hour is
+**25 real seconds**, one 250 ms tick advances **0.6 simulated minutes**, and the
+band's `BAND_MINUTES_PER_TICK` 16 ceiling caps the live speed ladder at **16×**
+(9.6 min/tick — 26.67× is the absolute ceiling, 32× is refused with 16×). The
+calendar itself is unchanged (1 440 minutes a day, 365 days a year); only how much
+real time a simulated minute costs. On screen a person still walks
+`BODY.WALK_MPS_REAL` 1.35 m per real second, which is `BODY.WALK_MPS`
+**0.009 375** m per simulated second (1.35 × 600 / 86 400) — about 810 m (202
+tiles) per simulated day, not the ~20 km of the four-hour day; `GAIT_SIM_SECONDS`
+is 79.2 and the sky warp thresholds (`SKY_WARP.clearDaySeconds` 90,
+`steadyDaySeconds` 20) adapt on their own: 1×–4× are drawn exact, 8× at 0.214,
+16× at 0.75, 32× as the mean of the day.
+
+**Derived from the ground, not from a constant.** `TRAVEL_LIMIT_MINUTES` is now
+computed: `TRAVEL_LIMIT_TILES` 135 ÷ (`WALK_MPS` × 60 / `TILE_METRES`) = **960**
+(was 40). At 40 minutes the reach would shrink to 5.6 tiles and a builder back
+from the bank would drop the heap it was raising. `MOURN.STAND_TILES` 1.6 and
+`DRINK_MINUTES` 2 stay as they are.
+
+**The mobile header.** Below 480 px the header hid the date-year and left only the
+hour and the season; the full date lived in a `title` tooltip no phone can hover.
+The day and year now stack above the season under the hour (`TopBar.tsx`,
+`styles.css`), and the World drawer repeats them beside the climate (`Drawers.tsx`).
+
+**What the shorter day exposed, and the fix (same session).** Under the ten-minute
+day a band holds two open places far apart much sooner, and CI shard 4's
+reproduction test began to time out (run `50609784012`: `reproduction.test.ts`
+never finished in 30 minutes once its probe kept the places the way the server
+does). Profiled on CI with a temporary, uncommitted `profile/repro` harness (run
+`50618854499`, seed 1234, 20 simulated days, `placed()`/`keepPlace()` of
+`reproduction.test.ts`): step time grew from 578 ms on day 1 to 7 444 ms
+cumulative by day 10 and 91 425 ms by day 20; **3 465 floods of 9 409 tiles,
+83.1 s of the 91.4 s**, were `WaterReach.flood` — a body standing past the rim
+(`radius / 3` = 16 Manhattan tiles) of the one shared disc with `d0 = -1`
+re-flooded 9 409 tiles on every two-minute decision. `nextPlace` took 414 ms and
+`noteStrain` 57 ms in those 20 days. Four changes, each a pure function cached,
+never state:
+
+1. **`WaterReach` keeps up to `BODY.WATER_COVER_DISCS` (8) discs**: a disc per
+   place flooded (seed, ground, centre, radius — a pure function), oldest evicted;
+   `flood` reuses an exact centre and `distance` first looks at a held disc within
+   `radius / 3` of its centre whose `dist` labels the point (the same answer a
+   re-centring flood gives); `reach.floods` counts the floods actually computed.
+   `BodyWorld` hands the reach the world's own tile cache (`readTile`) and rebuilds
+   it on a ground shift.
+2. **A place's water is a bounded walk, not a flood per candidate**:
+   `waterWithin` (BFS to `CAMP.WATER_REACH_TILES` + 1 steps, the same eight
+   directions, `canStep` and `drinkCode` rule as the flood) answers
+   `camp.waterInReach`; `BodyWorld.waterWithin` caches the answer
+   (`BODY.WATER_WITHIN_CACHE` 8 192, cleared on a shift). `BodyWorld.groundHere`
+   reads food, walkable, water and the picked share from the tile alone
+   (`standingFood`, shared with `localSense`), and `heldGround` samples seventeen
+   points with it instead of `local()`'s thirteen tiles per point.
+3. **A body at a bank drinks its fill** (reflex 1b, `DRINK_FILL_BELOW` 0.98, one
+   `DRINK_L` draught every `DRINK_MINUTES`): under the ten-minute day one draught
+   is about a dozen tiles of walking, so a body that left the bank the moment it
+   was no longer below `THIRST_BELOW` turned back from anything farther — measured
+   in CI run `50609784012`, two lone builders given a heap 12–13 tiles from the
+   bank carried 178/480 and 200/480 minutes of labour in a day of clock and never
+   finished it. `moveToward` no longer runs the bounded route flood for a `drink`
+   body (the route branch refuses `drink`).
+4. **The tests follow the pace**: the server camp loops end on the minute the
+   ground is taken (`byTaken`); `structure.test.ts` traces action/needs/worked
+   when a heap test fails; the pace-dependent tests and the harnesses (`body`,
+   `bodysprite`, `sim`, `will-share`, `speed`, `api`, `skywarp`, `movement`,
+   `perception`, `climate`) read the simulated windows from `simMinutesPerTick` or
+   the world's clock.
+
+**The place-keeping rules leave the server for the world (same session).** The
+first CI run of the pace work on `main` was red in one place: run `50620597662` on
+`e144fbe`, shard 4 only — `packages/world/test/reproduction.test.ts`, "a child born
+in this run is still alive at its end" expected false to be true (line 538),
+1 failed | 470 passed, the test 327.7 s; the other seven jobs green. The probe's
+`keepPlace` was a hand-written copy of the server's place rules that had fallen
+behind (no worn-ground errand, no `endSettleErrand`, camp events read up to an hour
+late), so it reported a band that died out over four hundred days where the
+server's own rules bore three children in the same span. Diagnosed on a temporary
+branch (`diag/repro2`, run `50625409546`, removed): variant A (the unfaithful copy,
+hourly) collapsed on seed 1234; variant B (the server's rules, `BODY.MAX_STEP_MINUTES`
+slices) on seed 1234, 400 days: 18 alive throughout, 3 births (days 304, 305,
+358), every child alive at day 400, 19 alive at day 400 (2 hypothermia deaths at
+day 390). The rules now live once in `packages/world/src/place.ts`
+(`PlaceState`, `PlaceEvent`, `regardCamp`, `takePlace`, `endSettleErrand`),
+exported by `@ais/world`; `apps/server/src/sim.ts` keeps `placeOf(rt)` and its
+call sites; `packages/world/test/reproduction.test.ts` builds the `PlaceState` and
+calls the same functions (`keepPlace`, `advanceOnPlace` in `BODY.MAX_STEP_MINUTES`
+slices; the second long test steps ten-minute calls that `stepBodies` cuts at
+`BODY.MAX_STEP_MINUTES`). The first extraction run `50627431982` on `7ae9ddc` was
+red on typecheck only (`CAMP` imported from `./camp` instead of `./params`), fixed
+in `4ee7a94`. No behaviour of the server changes: same functions, same order, one
+formula.
+
+**The ten-minute day, measured (`measure-demography.yml` run `50625234810` on
+`e144fbe`, 400 simulated days, sample 20, step 1, quiet, ask body, keep store,
+keep skill; against the four-hour-day run `50601115047` on `2cca731`).** seed 7:
+**18 alive at day 400, 0 died, 2 born** (on `2cca731`: 5 died, 1 born). seed 1234:
+18 start, **3 born, 1 died**, 10 women at day 400 (same births and death as
+`2cca731`). seed 20260101: **collapsed 18 → 5 by day 100, 13 died (10 injury, 3
+hypothermia), women 4 → 0 by day 40, 0 born**, the pregnant woman of day 20 dead
+before term; on `2cca731` the same seed stood at 10 alive at day 380 with 6 women
+and births. The difference between `2cca731` and `e144fbe` on that seed is not
+isolated (candidates: `TRAVEL_LIMIT_MINUTES` 40 → 960, `DRINK_FILL_BELOW`, the
+bounded water walk) and is declared open: the seed-20260101 collapse is the first
+question of the next measurement.
+
+**Trade-off.** Nothing about what the world simulates changed in kind; the day is
+ten real minutes at 1× and the fastest rung a host lives is 16× (a day in 37.5 s).
+The new pace makes a simulated hour 25 real seconds: a decision every two simulated
+minutes is now one every 50 real seconds and a day passes in ten real minutes, so
+the cost of the world's own questions (water, ground, places) had to stop scaling
+with the band's spread — the discs and bounded walks above. The place-keeping
+rules now have one formula shared by the tick and the probe, which is what closed
+the red shard.
+
+**Honest limits and open questions.** The profiling harness lived on a temporary
+branch (`profile/repro`, runs `50618854499` and `50619223575`, both removed before
+the session closed) and the diagnosis branch (`diag/repro2`, run `50625409546`,
+about 5.5 minutes, removed too); the profiling numbers are from seed 1234 over 20
+days on the reproduction harness, not on the deployed world. The demography numbers
+are from the run on `e144fbe`, before the extraction (the extraction changes no
+behaviour of the server). seed 20260101's band collapse under the ten-minute day
+is open. The deployed world's pace changes with the deploy of `4ee7a94`. Cap
+audit: no cap added — `WATER_COVER_DISCS`, `WATER_WITHIN_CACHE` and the
+tile/weather/local caches are evictable caches of pure functions, never state.
+
+*Verified.* CI `50628749301` on `4ee7a94` (main) green in all eight jobs in
+**9 m 58 s**: secrecy, typecheck, the four test shards (160 files / **1 766
+tests**: 402 / 471 / 458 / 435; shard 4, the reproduction file among them, 9 m
+31 s), build, images `linux/amd64`. The branch run `50627579786` on the same
+commit was green in 11 m 09 s with the same tests. Baseline before the fix:
+`50620597662` on `e144fbe` red on shard 4 only. Deployed via `scripts/deploy.sh`
+at `4ee7a94de25e` (both images `amd64`, revision label matched before and after
+the restart, `/api/health` `{ok: true, version: '0.1.0', db: 'ok', worlds: 1,
+stalled: false}`); the world came back from its shutdown save not reset — tick
+26 851.875, chronicle 3 374 events, digest `fd431f49bdc10406` — and, left alone
+with nobody acting, advanced tick 26 863.88 → 26 895.68 in 13 s (**+2.446
+simulated minutes per real second** at 1× against the 2.4 of the ten-minute day),
+chronicle **3 374 → 3 379**, digest moving (`be211bed80e8f144` →
+`420b355630d6e673`), `stall.stalled: false`, `unmovedSeconds` 0.1, weather
+`clear` at 8.5 °C with 0 mm precipitation, snapshot 4 055 911 B with
+`lastError: null` (`snapshots: 3`). Secrecy scan tree clean; cap audit: no hit in
+the unit diff (only `BODY.MAX_STEP_MINUTES` as the slice bound in the test
+harness, a documented parameter); sandbox audit: no hit in the diff; 2D-isometric
+audit: no renderer, tile, sprite, camera or camera-like code changed (only the
+header's CSS/text on mobile); scale and art gates not exercised (no pixel of the
+map changed); purity green in CI; determinism: `reproduction.test.ts`'s
+reload/digest checks; no schema change, no migration, no reset. Measurement of
+the session: CI profile runs `50618854499` and `50619223575`, the diagnosis run
+`50625409546`, demography run `50625234810`. Evidence: `MEASURE.md` §"Session
+174".
