@@ -942,7 +942,9 @@ export class BodyWorld {
   policyRollbacks: PolicyRollback[] = [];
 
   constructor(readonly seed: number) {
-    this.water = new WaterReach(seed);
+    // The flood walks the ground through the world's own tile cache: the tile
+    // it reads is the tile the bodies walk on, cached once and shared.
+    this.water = new WaterReach(seed, undefined, (x, y) => this.tile(x, y));
   }
 
   /** Take the world's policy. Comparison by reference, like the air and the ground. */
@@ -1081,7 +1083,7 @@ export class BodyWorld {
     // cells and the blocks that found them are read again.
     this.herdLandCache.clear();
     this.herdBlocks.clear();
-    this.water = new WaterReach(this.seed, next);
+    this.water = new WaterReach(this.seed, next, (x, y) => this.tile(x, y));
   }
 
   /**

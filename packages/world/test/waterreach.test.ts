@@ -239,6 +239,54 @@ describe('the walk to water reads the ground a hand moved', () => {
   }, 120_000);
 });
 
+describe('the discs of the places asked about are kept', () => {
+  it('floods each place once, and answers the same when the band walks back and forth', () => {
+    const seed = 1234;
+    const spawn = findSpawn(seed);
+    const reach = new WaterReach(seed);
+    const ax = Math.round(spawn.x);
+    const ay = Math.round(spawn.y);
+    // A second place two bays away: the disc of the first does not reach it.
+    const bx = ax + 64;
+    const by = ay;
+    const warmA = reach.distance(ax, ay);
+    expect(warmA).toBeGreaterThanOrEqual(0);
+    reach.distance(bx, by);
+    const floods = reach.floods;
+    expect(floods).toBeGreaterThanOrEqual(2);
+    const a1 = reach.distance(ax, ay);
+    const b1 = reach.distance(bx, by);
+    const a2 = reach.distance(ax, ay);
+    const b2 = reach.distance(bx, by);
+    // Same answers, and not one tile flooded again: on the ten-minute day a band
+    // holding two places far apart re-flooded 9 409 tiles on every decision of
+    // every body standing past the rim of the one disc (seed 1234, 3 465 floods
+    // in 20 days, 83 s of the 91 s the band ran — session 174).
+    expect(a2).toBe(a1);
+    expect(b2).toBe(b1);
+    expect(reach.floods).toBe(floods);
+  }, 120_000);
+
+  it('keeps a bounded cache: more places than it holds evict the oldest, and the answer is the ground\'s', () => {
+    const seed = 1234;
+    const spawn = findSpawn(seed);
+    const reach = new WaterReach(seed);
+    const ax = Math.round(spawn.x);
+    const ay = Math.round(spawn.y);
+    const first = reach.distance(ax, ay);
+    expect(first).toBeGreaterThanOrEqual(0);
+    // Flood more places than `WATER_COVER_DISCS` keeps.
+    for (let i = 1; i <= BODY.WATER_COVER_DISCS + 2; i++) {
+      reach.cover(ax + i * (BODY.WATER_COVER_RADIUS_TILES * 2), ay, BODY.WATER_COVER_RADIUS_TILES);
+    }
+    const floods = reach.floods;
+    // The first disc was evicted, so asking about its place again floods it
+    // once more — and the answer is the same ground's answer.
+    expect(reach.distance(ax, ay)).toBe(first);
+    expect(reach.floods).toBe(floods + 1);
+  }, 120_000);
+});
+
 describe('the bounded reach agrees with the flood', () => {
   it('says yes exactly where the walk the flood counts fits in the steps asked', () => {
     const seed = 1234;

@@ -24,7 +24,26 @@ export type WaterKind = 'sea' | 'lake' | 'river';
  * in a land where a river runs. The flood is a pure function of the seed, so an
  * eviction or a re-centring costs a recomputation and can never change the
  * world (see the cap audit).
+ *
+ * **The discs are kept, up to `WATER_COVER_DISCS` of them** (session 174). One
+ * disc shared by every body was enough while the band stood on one place; the
+ * ten-minute day holds two places far apart, and a body standing past the rim
+ * of the disc held had every decision re-flood 9 409 tiles around itself. On
+ * seed 1234 the band's twentieth day had 3 465 floods, 83 s of the 91 s it
+ * ran. A disc is a pure function of seed, ground, centre and radius, so the
+ * flood of a place is kept and read again by whoever asks about it; a place
+ * that has never been flooded is flooded once.
  */
+interface Disc {
+  x0: number;
+  y0: number;
+  radius: number;
+  size: number;
+  dist: Int16Array;
+  kind: Uint8Array;
+  parent: Uint8Array;
+}
+
 export class WaterReach {
   private x0 = 0;
   private y0 = 0;
@@ -34,8 +53,38 @@ export class WaterReach {
   private kind = new Uint8Array(0);
   /** The direction each tile was reached from: the walk back to the bank. */
   private parent = new Uint8Array(0);
+  /** Discs already flooded, oldest first: a cache of a pure function, never state. */
+  private discs: Disc[] = [];
+  /** Floods actually computed (not read from `discs`). Read by the audits and the tests. */
+  private computed = 0;
 
-  constructor(readonly seed: number, private readonly shifts?: readonly GroundShift[]) {}
+  constructor(
+    readonly seed: number,
+    private readonly shifts?: readonly GroundShift[],
+    private readonly readTile?: (x: number, y: number) => Tile,
+  ) {}
+
+  /** How many floods were computed and not read from a disc already held. */
+  get floods(): number {
+    return this.computed;
+  }
+
+  /** The ground the flood walks: the world's own tile cache when a caller hands
+   *  one in (the moved ground included — `BodyWorld` rebuilds the reach on a
+   *  shift), the planet's own field otherwise. */
+  private tile(x: number, y: number): Tile {
+    return this.readTile ? this.readTile(x, y) : tileAt(this.seed, x, y, this.shifts);
+  }
+
+  private activate(disc: Disc): void {
+    this.x0 = disc.x0;
+    this.y0 = disc.y0;
+    this.radius = disc.radius;
+    this.size = disc.size;
+    this.dist = disc.dist;
+    this.kind = disc.kind;
+    this.parent = disc.parent;
+  }
 
   /**
    * Flood the ground within `radius` tiles of a point, unless a flood that
@@ -55,7 +104,29 @@ export class WaterReach {
     return this.radius;
   }
 
+  /**
+   * A disc already flooded around a place near this one, if it labels it: the
+   * same answer a re-centring flood would give (a label near the centre of the
+   * flood is final, see `distance`), without the flood.
+   */
+  private nearDisc(x: number, y: number): Disc | null {
+    for (const disc of this.discs) {
+      if (Math.abs(x - disc.x0) + Math.abs(y - disc.y0) > disc.radius / 3) continue;
+      const i = x - disc.x0 + disc.radius;
+      const j = y - disc.y0 + disc.radius;
+      if (i < 0 || j < 0 || i >= disc.size || j >= disc.size) continue;
+      if (disc.dist[j * disc.size + i] < 0) continue;
+      return disc;
+    }
+    return null;
+  }
+
   private flood(cx: number, cy: number, radius: number): void {
+    const known = this.discs.find((disc) => disc.x0 === cx && disc.y0 === cy && disc.radius === radius);
+    if (known) {
+      this.activate(known);
+      return;
+    }
     const size = radius * 2 + 1;
     const dist = new Int16Array(size * size).fill(-1);
     const kind = new Uint8Array(size * size);
@@ -65,7 +136,7 @@ export class WaterReach {
       const idx = j * size + i;
       const hit = tiles[idx];
       if (hit) return hit;
-      const tile = tileAt(this.seed, cx - radius + i, cy - radius + j, this.shifts);
+      const tile = this.tile(cx - radius + i, cy - radius + j);
       tiles[idx] = tile;
       return tile;
     };
@@ -112,13 +183,11 @@ export class WaterReach {
       }
     }
 
-    this.x0 = cx;
-    this.y0 = cy;
-    this.radius = radius;
-    this.size = size;
-    this.dist = dist;
-    this.kind = kind;
-    this.parent = parent;
+    this.computed += 1;
+    const disc: Disc = { x0: cx, y0: cy, radius, size, dist, kind, parent };
+    this.discs.push(disc);
+    if (this.discs.length > BODY.WATER_COVER_DISCS) this.discs.shift();
+    this.activate(disc);
   }
 
   private read(x: number, y: number): number {
@@ -159,6 +228,14 @@ export class WaterReach {
     if (d0 >= 0) return d0;
     const cx = Math.round(x);
     const cy = Math.round(y);
+    // No label from the disc held. A disc already flooded around a place near
+    // this one answers with a final label — the same answer a re-centring
+    // flood would give, without the flood.
+    const near = this.nearDisc(cx, cy);
+    if (near) {
+      this.activate(near);
+      return this.read(x, y);
+    }
     // No label. Either the flood was cut at the rim (the walk leaves the disc
     // and comes back), or the bank is beyond the horizon. Re-centre first.
     let d = d0;
@@ -209,7 +286,7 @@ export class WaterReach {
     // left standing against a slope with a bank it can reach (measured: 12 of
     // 219 labelled places on a 30 m bowl, and 5 of 40 sampled bodies stranded
     // a few steps from water — `scripts/measure-water-shift.ts`).
-    const here = tileAt(this.seed, x0, y0, this.shifts);
+    const here = this.tile(x0, y0);
     let best: { x: number; y: number; d: number } | null = null;
     for (const [dx, dy] of NEIGHBOURS) {
       const ni = i + dx;
@@ -219,7 +296,7 @@ export class WaterReach {
       if (d < 0 || d >= own) continue;
       // A step the legs can take, or it is not a step: the same rule as the
       // walking, read from the same place.
-      if (!canStep(here, tileAt(this.seed, x0 + dx, y0 + dy, this.shifts))) continue;
+      if (!canStep(here, this.tile(x0 + dx, y0 + dy))) continue;
       if (!best || d < best.d) best = { x: x0 + dx, y: y0 + dy, d };
     }
     return best ? { x: best.x, y: best.y } : null;

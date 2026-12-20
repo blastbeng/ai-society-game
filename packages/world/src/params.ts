@@ -1387,6 +1387,18 @@ export const BODY = {
    * 96, 2.5 s for 192 — which is why the ceiling is 96 and not 192).
    */
   WATER_COVER_GROW_TILES: 96,
+  /**
+   * Discs of walkable ground the water flood keeps (oldest evicted first).
+   *
+   * A cache of a pure function (seed, ground, centre, radius), never state and
+   * never a cap: one disc shared by the whole band was enough while the band
+   * stood on one place, but the ten-minute day (D89) holds two places far
+   * apart, and every 2-minute decision of a body standing past the rim of the
+   * disc held re-flooded 9 409 tiles around itself. Measured on seed 1234,
+   * session 174: **3 465 floods in 20 days, 83 s of the 91 s the band ran**.
+   * With the discs kept, each place is flooded once.
+   */
+  WATER_COVER_DISCS: 8,
   /** Longest walk a body will follow to a bank before giving up on that water. */
   WATER_PATH_STEPS: 600,
 
