@@ -13247,9 +13247,13 @@ will is asynchronous by design, outside this unit and declared). Direct test
 helpers can still call `maybeName`/`maybeNamePlace` on a paused runtime; the
 production entry point is `turn`. The drill never touches the live host, live
 database or cloud remote — the local remote is a temporary directory and the
-listen port is `DRILL_PORT` (default `18091`). The deploy host remained
-unreachable at session close (`No route to host`), so `5c332d9`/`d224a17` are
-published to GHCR and wait for `./scripts/deploy.sh`.
+listen port is `DRILL_PORT` (default `18091`). The deploy host returned online
+after the unit closed: `./scripts/deploy.sh` deployed `a3021f0cf97e`
+(`d224a17` plus the docs head), `/api/health` ok, `/api/status` tick 61 289.4 /
+2 969 events / digest `2c8055f1ca4f33c6`, and left alone 15 s the world moved
+tick **61 313.4 → 61 349.4** (+36.0 simulated minutes = +2.4/s), events
+**2 969 → 2 978**, digest moving, `stalled: false`, backup `uploaded: 1`,
+`lastError: null`.
 
 **Verified.** Restore drill run `50758853920` on `d224a17` green in 54 s
 (fixture 20 622 B, tick 1.8, events 4, digest `63b3ee4570abd491`, exact restored

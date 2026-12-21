@@ -11355,8 +11355,17 @@ as `50758853920`. Baseline before changes: CI `50739866589` on `49952ed` green
   paused flag equal the paused fixture snapshot; the fixture is waited until
   quiescent; a paused world now opens no new outside-tick question.
 
-**Deploy.** Still blocked: the deploy host was unreachable at session close
-(checked 2026-12-21 08:37 UTC, SSH `No route to host`), so `5c332d9` and
-`d224a17` wait for `./scripts/deploy.sh` when reachable. No schema change, no
-migration, no reset. The documentation commit that follows changes no runtime
-file; no rebuild or restart is needed for it.
+**Deploy.** The host returned online after the unit closed, and `./scripts/deploy.sh`
+deployed `a3021f0cf97e` (the docs head carrying `d224a17`): both images pulled at
+`a3021f0cf97e` (`amd64`), the compose was carried and the unit restarted, and the
+running server container read back `a3021f0cf97e`. `/api/health` answered
+`{ok:true, version:'0.1.0', db:'ok', worlds:1, stalled:false}`; immediately after
+the restart `/api/status` read tick **61 289.4**, events **2 969**, digest
+`2c8055f1ca4f33c6`. Left alone for 15 s with nobody acting: tick **61 313.4 →
+61 349.4** (**+36.0 simulated minutes = +2.4/s**), events **2 969 → 2 978**,
+digest moving (`87a526c39f743d8c` → `bd36a83d87a30736`), `stall.stalled: false`,
+`unmovedSeconds: 0`, weather `rain` 15.6 → 15.0 °C; backup `uploaded: 1`,
+`lastError: null`, snapshot **1 168 760 B**, memory **634 826 B**,
+`lastSnapshotMs: 78`. No schema change, no migration, no reset. The follow-up
+documentation commit changes no runtime file; no rebuild or restart is needed
+for it.
