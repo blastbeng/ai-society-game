@@ -10951,3 +10951,110 @@ digest moving (`66a5d531fcd93dd2` → `88a94e4d4bbccd58`), `stall.stalled: false
 the snapshot stands at **6 793 748 B** with `lastError: null` (`uploaded: 1`,
 `snapshots: 3`, `history: 0`). The follow-up documentation commit changes no
 runtime file; no rebuild or restart was performed for it.
+
+## Session 177 — a reflex copy files no experience and takes no request (2026-12-21, D92)
+
+**What was declared open and what was wrong.** The conflict measurement on `main`
+(`measure-conflict.yml` run `50700863229` on `18fb8d0`, 400 simulated days, gateway
+off, probe every 30 days) stopped seed 7 at day 30 with a reload probe mismatch:
+`reloadMismatch: 1`, `digestMismatch: 1` — `state.policy.curation.picks.length:
+32 -> 28`, `picks[23].id: "7-0~probe|42206.6|2" -> "7-14|43018.6|2"`,
+`picks[23].credit: 0.7641857389343067 -> 0.7420099143116499`. The root cause:
+`reflexChoices` (`packages/world/src/collective.ts`) runs `decide` on a clone of
+each group member whose id ends in `~probe`; `decide`
+(`packages/world/src/body.ts`) unconditionally called `settleAct`, which filed the
+member's still-open act in the shared policy pool under the copy's name. Every
+probe re-closed the same act with a fresh gain, so the same `sampleId`
+(`bodyId|tick|action`) sat in the pool many times; `labelWorldBatch` then picked
+one life as two, and `normalizePolicy` dropped the repeats on load — live
+curation carried 32 picks, the reloaded one 28. A probe could also lapse or take
+a work order in the shared world.
+
+**What was changed.**
+
+1. `packages/policy/src/net.ts` (+ `packages/policy/src/index.ts`) —
+   `PROBE_ID_SUFFIX = '~probe'` and `isProbeId(bodyId)`, beside `sampleId`.
+2. `packages/world/src/collective.ts` — `reflexChoices` builds the clone id from
+   `PROBE_ID_SUFFIX`.
+3. `packages/world/src/body.ts` — `decide` reads `probe = isProbeId(body.id)` and
+   skips `settleAct`, `lapseOrder` and `takeOrder` for a probe: a question closes
+   no act, files nothing and leaves every request as found. `BodyWorld.learn`
+   files one experience per `sampleId` (replace in place, the latest filing).
+4. `packages/policy/src/net.ts` — `normalizePolicy` drops probe samples and
+   dedupes pool keys on load (latest filing wins).
+
+No new parameter, state field, record or engine word; no schema change, no
+migration, no reset.
+
+**Tests.** 4 new: `packages/world/test/collective.test.ts` (a reflex copy files
+no experience and leaves the member's open act for the member to close — pool
+0, curation null, steps 0, member's situation and outcomes untouched after two
+plays), `orders.test.ts` (a reflex copy asked about a request takes it for
+nobody and lapses nothing, both for a takeable request — `takenBy` and
+`takenAt` null, nothing raised — and for a refused request — `until` stays
+`TICK + ORDER.LIFE_MINUTES`), `policy.test.ts` (`normalizeWorldPolicy` holds one
+experience per key and none ending in `~probe`), `checkpoint.test.ts`
+(`world.learn` called twice with the same act keeps one experience and the
+latest gain).
+
+**Measured** (`measure-conflict.yml` run `50702212240` on `81cce4e`, 400 days,
+gateway off, probe 30, both seeds success; against `50700863229` on `18fb8d0`):
+
+| seed | `81cce4e` (D92) | `18fb8d0` (pre-fix) |
+|---|---|---|
+| 7 | **400 days reached, reload / digest mismatches 0 / 0, `sameAfterReload: true`**; 18 alive; 9 conflicts (all `yielded`, all with loss, 1 700 281 / 1 802 199 kcal, max 9 involved); 23 claims, 3 open camps; 2 hunger splits (days 37, 65), 3 open peoples, 0 schisms, 0 thin errands; 1 people-conflict spanning **8 grievances / 9 camps** (presses 1 467 / 1 397, loss 1 816 908 / 1 655 621 kcal, open at day 400); 0 accords; CPU 1 547 s | stopped at day 30: `reloadMismatch: 1`, `digestMismatch: 1` (`curation.picks.length 32 -> 28`); `sameAfterReload: false`; CPU 24 s |
+| 1234 | 22 alive; 16 conflicts (all `yielded`, 2 651 710 / 1 474 197 kcal, max 18 involved); 63 claims, 2 open camps; 9 splits / 7 schisms, 10 peoples (3 open); 9 people-conflicts (8 spanning, max 14 grievances / 18 camps, 7 carried, 7 ended, 2 open at day 400; presses 4 146 / 3 256, loss 4 369 375 / 5 087 809 kcal); 10 accords (3 kept, 7 broken); mismatches 0 / 0, `sameAfterReload: true`; CPU 785 s | 21 alive; 26 conflicts (3 `quiet`, 23 `yielded`); 25 splits / 24 schisms, 26 peoples (2 open); 25 people-conflicts (25 spanning, max 26 grievances / 30 camps, 24 carried, 24 ended; presses 87 899 / 97 082, loss 103 149 885 / 92 539 738 kcal); 28 accords (4 kept, 24 broken); mismatches 0 / 0, `sameAfterReload: true`; CPU 407 s |
+
+Seed 7's day-400 record: one people-conflict
+(`pc:p52801:7-11>p93535:7-4:94075`) opened day 65 after the second hunger split,
+widened through 8 grievances and 9 camps (days 68, 69, 106, 112, 115, 133, 160),
+still open; 9 place-grievances all resolved `yielded` on the ground of the
+stayed camp (`k-1664:1098:90421`). Every probe day from 30 to 390 passed silently
+on both seeds and the day-400 reload check matched the live state.
+
+**Trade-off.** A reflex copy is a question, not a life: the pool now holds only
+experiences of bodies that live in the world, so a probe no longer evicts a real
+life from `POLICY.POOL` and no longer duplicates an act as two. The change of
+pool content changes the trajectories (seed 1234: 16 conflicts and 10 accords
+against 26 and 28; seed 7: 0 accords against 2 in session 173's baseline on
+`fa171ba`) and costs CPU (seed 7 708 → 1 547 s, seed 1234 407 → 785 s).
+
+**Honest limits and open questions.** (1) The pre-fix run on `18fb8d0` had no
+mismatch on seed 1234 at any probe day, so the defect was trajectory-dependent;
+its pool still carried probe samples that the loader silently dropped when
+curation did not reference them. (2) The comparisons across seeds span sessions
+174–177 (the ten-minute day, the per-metre stumble die, the one-walker errand
+and this fix), so the trajectory differences are not attributable to D92 alone;
+the `18fb8d0` seed 1234 pair is the only same-commit comparison. (3) CPU rose on
+both seeds; the cause is not isolated here. (4) 400 days, gateway off, two
+seeds; the model path is unit-tested only. (5) The measurement run predates the
+deploy and this documentation commit (which changes no runtime file).
+
+*Verified.* CI run `50705147334` on `81cce4e` (main) green in all eight jobs in
+9 m 52 s (01:05:44 → 01:15:36 UTC): secrecy, typecheck, the four shards **160
+files / 1 776 tests** (461 / 435 / 475 / 405; 4 new: collective, orders, policy,
+checkpoint), build, images `linux/amd64`. Branch run `50702204918` on the same
+commit green before the merge. Secrecy scan tree and diff clean; cap audit:
+only `bodies.slice(0, 6)` in a new test (the test's own array) and
+`STRUCTURE.MAX_SLOPE` (a documented parameter) in the diff, no state cap;
+sandbox audit: only the substring `quest` inside `question`/`request`, no
+objective, and the idle measurement run produced conflicts, splits and a
+spanning people-conflict with nobody acting; 2D-isometric audit: no renderer,
+tile, sprite or camera changed; scale and art gates not exercised (no pixel
+changed); purity green in CI; determinism: the four new tests plus the probe
+every 30 days and the day-400 reload check on both seeds (0 / 0). No schema
+change, no migration, no reset.
+
+**Deploy.** `scripts/deploy.sh` at `81cce4edbf85`: both images `amd64`, the
+revision label matched `HEAD` before and after the restart, `/api/health`
+answered `{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled: false}`,
+the running container read back at `81cce4edbf85`. The world came back from its
+shutdown save not reset — tick **28 935.0**, chronicle **328** events, digest
+`d382f23a7969ebcf` — and, left alone with nobody acting, advanced tick
+**28 975.2 → 29 011.2** in 15 s (**+2.4 simulated minutes per real second**,
+the 1× pace of the ten-minute day), digest moving (`98b7f7fbfe873b83` →
+`0d46544846c56ecf`), `stall.stalled: false`, `unmovedSeconds` 0.2, weather
+`clear` 18.2 → 19.4 °C with 0 mm precipitation; the snapshot stands at
+**274 081 B** with `lastError: null` (`uploaded: 1`, `snapshots: 3`,
+`history: 3`). The follow-up documentation commit changes no runtime file; no
+rebuild or restart was performed for it.

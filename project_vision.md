@@ -12939,3 +12939,72 @@ green in CI; determinism: the camp tests' reload/digest checks and the
 reproduction harness. No schema change, no migration, no reset. The temporary
 `diag/seed7` branch (commits `ed1a008`, `fba43a4`) is removed with the session.
 Evidence: `MEASURE.md` §"Session 176".
+
+## Decision D92 — a reflex copy is a question, never a life: it files no experience and takes no request (2026-12-21, session 177)
+
+**The decision.** The conflict measurement on `main` (`measure-conflict.yml` run
+`50700863229` on `18fb8d0`, 400 simulated days, gateway off, probe every 30
+days) stopped seed 7 at day 30 with `reloadMismatch: 1`, `digestMismatch: 1`:
+`state.policy.curation.picks.length: 32 -> 28`,
+`picks[23].id: "7-0~probe|42206.6|2" -> "7-14|43018.6|2"`. The cause was a
+reflex copy that lived. `reflexChoices` (`packages/world/src/collective.ts`)
+asks what each member of a group would do by running `decide` on a clone whose
+id ends in `~probe`; `decide` (`packages/world/src/body.ts`) unconditionally
+called `settleAct`, which filed the member's still-open act into the shared
+policy pool under the copy's name. Every probe closed the same act again with a
+fresh gain, so the same `sampleId` sat in the pool many times; `labelWorldBatch`
+then picked one life as two and `normalizePolicy` dropped the repeats on load,
+so live curation held 32 picks and the reloaded one 28. A probe could also call
+`lapseOrder` or `takeOrder` in the shared world under the copy's id.
+
+**The rule.** A probe is a question about what a body would do, never a life
+that lived: it files no experience, closes no act, takes no work request and
+lapses none. Four changes carry it: `PROBE_ID_SUFFIX` / `isProbeId` live in
+`@ais/policy` beside `sampleId` (the key of an experience) because the pool is
+what must never carry a copy; `decide` reads `isProbeId(body.id)` and skips
+`settleAct`, `lapseOrder` and `takeOrder` for a probe; `BodyWorld.learn` files
+one experience per `sampleId` (the latest filing) — a world-side invariant that
+does not depend on the caller; `normalizePolicy` drops probe samples and
+dedupes pool keys on load, healing any snapshot written by an older build. No
+new parameter, state field, record or engine word; no schema change, no
+migration, no reset.
+
+**What it restores.** `measure-conflict.yml` run `50702212240` on `81cce4e`
+(400 days, gateway off, probe 30; against `50700863229` on `18fb8d0`):
+
+| seed | `81cce4e` (D92) | `18fb8d0` (pre-fix) |
+|---|---|---|
+| 7 | **400 days reached, reload / digest mismatches 0 / 0, `sameAfterReload: true`**; 18 alive; 9 conflicts all `yielded` (1 700 281 / 1 802 199 kcal); 2 hunger splits, 3 open peoples, 0 schisms; 1 people-conflict spanning **8 grievances / 9 camps**; 0 accords; CPU 1 547 s | stopped at day 30: `reloadMismatch: 1`, `digestMismatch: 1` (picks 32 -> 28); CPU 24 s |
+| 1234 | 22 alive; 16 conflicts all `yielded`; 9 splits / 7 schisms, 3 open peoples; 9 people-conflicts (8 spanning, max 14 grievances / 18 camps); 10 accords (3 kept, 7 broken); mismatches 0 / 0, `sameAfterReload: true`; CPU 785 s | 21 alive; 26 conflicts; 25 splits / 24 schisms; 25 people-conflicts (max 26 grievances / 30 camps); 28 accords (4 kept, 24 broken); mismatches 0 / 0, `sameAfterReload: true`; CPU 407 s |
+
+**Trade-off.** The pool now holds only lives that lived: a probe no longer
+evicts a real experience from `POLICY.POOL`, duplicates an act as two, or
+mutates an order in the shared world. The pool content changes the trajectories
+(seed 1234: 16 conflicts and 10 accords against 26 and 28; seed 7: 0 accords
+against 2 in session 173's baseline on `fa171ba`) and costs CPU (seed 7
+708 → 1 547 s over sessions 174–177; seed 1234 407 → 785 s on the same commit).
+
+**Honest limits and open questions.** (1) On `18fb8d0` seed 1234 had no mismatch
+at any probe day, so the defect was trajectory-dependent; its pool still carried
+probe samples the loader silently dropped when curation did not reference them.
+(2) Cross-seed comparisons span sessions 174–177 (the ten-minute day, the
+per-metre stumble die, the one-walker errand, this fix), so they are not
+attributable to D92 alone. (3) The CPU rise is measured but its cause is not
+isolated. (4) 400 days, gateway off, two seeds; the model path is unit-tested
+only. (5) The measurement run predates the deploy and this documentation commit
+(which changes no runtime file).
+
+*Verified.* CI run `50705147334` on `81cce4e` (main) green in all eight jobs in
+9 m 52 s: secrecy, typecheck, the four shards **160 files / 1 776 tests**
+(461 / 435 / 475 / 405; 4 new in collective, orders, policy and checkpoint),
+build, images `linux/amd64`; branch run `50702204918` green before the merge.
+Secrecy scan tree and diff clean; cap audit: only `bodies.slice(0, 6)` in a test
+and `STRUCTURE.MAX_SLOPE` (documented parameter); sandbox audit: only the
+substring `quest` inside `question`/`request`, no objective, the idle
+measurement run produced conflicts, splits and a spanning people-conflict with
+nobody acting; 2D-isometric audit: no renderer, tile, sprite or camera changed;
+scale and art gates not exercised (no pixel changed); purity green in CI;
+determinism via the four new tests and the probe every 30 days plus the day-400
+reload check (0 / 0 on both seeds). Deployed via `scripts/deploy.sh` at
+`81cce4edbf85`; the world came back not reset and moved idle. No schema change,
+no migration, no reset. Evidence: `MEASURE.md` §"Session 177".
