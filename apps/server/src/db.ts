@@ -529,16 +529,16 @@ export class Store {
       ) WITHOUT ROWID;
       -- The hot state, one row per member (session 182, S7 issue #14).
       --
-      -- Until this table a save rewrote `worlds.sim_state` whole — 11.5 MB on
+      -- Until this table a save rewrote worlds.sim_state whole — 11.5 MB on
       -- the deployed world, stringified and updated in place on every save — so
       -- the bytes written grew with the age of the world. The members of the
       -- state move at their own rates: bodies every tick, policy every hour, a
       -- settlement once in its life and never again. Each member is a row here
-      -- and a save writes only the rows whose JSON changed. `ord` is the
+      -- and a save writes only the rows whose JSON changed. ord is the
       -- member's place in the state's key order, so a load reconstructs the
       -- same document and the digest is unchanged. A snapshot written before
-      -- this table holds its state in `worlds.sim_state` and migrates on its
-      -- first save; `worlds.sim_state` stays in the schema for that and is
+      -- this table holds its state in worlds.sim_state and migrates on its
+      -- first save; worlds.sim_state stays in the schema for that and is
       -- stored empty beside parts.
       CREATE TABLE IF NOT EXISTS world_parts (
         world_id TEXT NOT NULL,
