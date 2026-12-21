@@ -109,8 +109,12 @@ interface Run {
   /** Most open settlements at once, sampled once per simulated day and at the end. */
   maxOpenSettlements: number;
   openSettlementsNamed: number;
-  /** Footprint tiles whose elevation level differs from the terrain's own at the end of the run. */
+  /** Footprint tiles read at founding whose elevation level differed from the terrain's own right then. */
   settlementFootprintMismatch: number;
+  /** Footprint tiles read across all foundings. */
+  settlementFootprintTiles: number;
+  /** Footprint tiles of held settlements whose ground has since moved (a heap cut it). */
+  settlementGroundMovedTiles: number;
   /** Most distinct open peoples each holding an open ground at once (sampled once per simulated day). */
   maxPeoplesOnGround: number;
   /** Records of wrongs between two peoples opened by a measured take (takes, kcal and a body recorded). */
@@ -220,9 +224,18 @@ async function run(seed: number): Promise<Run> {
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
     accordMaxDuration: 0,
     settlementsTotal: 0, openSettlementsNow: 0, maxOpenSettlements: 0, openSettlementsNamed: 0,
-    settlementFootprintMismatch: 0, maxPeoplesOnGround: 0, peopleConflictWithCause: 0, gateMet: false,
+    settlementFootprintMismatch: 0, settlementFootprintTiles: 0, settlementGroundMovedTiles: 0,
+    maxPeoplesOnGround: 0, peopleConflictWithCause: 0, gateMet: false,
     reloadMismatch: 0, digestMismatch: 0,
   };
+  // The ground the band is born on is already a settlement: read its footprint
+  // against the terrain as the event stream's foundings are read below.
+  for (const s of rt.sim.settlements) {
+    for (const t of s.footprint) {
+      count.settlementFootprintTiles += 1;
+      if (rt.bodyWorld.tile(t.x, t.y).level !== t.level) count.settlementFootprintMismatch += 1;
+    }
+  }
   /** One accord on the log: made by a mind outside the tick, or closed by the world. */
   const logAccord = (at: number, d: Record<string, unknown>): void => {
     console.log(JSON.stringify({
@@ -298,6 +311,20 @@ async function run(seed: number): Promise<Run> {
       }
       if (e.kind === 'camp') {
         const d = e.data as Record<string, unknown>;
+        if (d.phase === 'taken') {
+          // The footprint is read at the minute the ground is taken: each tile's
+          // elevation level must be the terrain's own right then (the same check
+          // `measure-settle.ts` makes on its own event stream).
+          const settlement = rt.sim.settlements.find((s) => s.id === d.settlementId);
+          if (!settlement) {
+            count.settlementFootprintMismatch += 1;
+          } else {
+            for (const t of settlement.footprint) {
+              count.settlementFootprintTiles += 1;
+              if (rt.bodyWorld.tile(t.x, t.y).level !== t.level) count.settlementFootprintMismatch += 1;
+            }
+          }
+        }
         if (d.phase === 'set-out' && d.because === 'thin') {
           count.thinSetOut += 1;
           console.log(JSON.stringify({
@@ -464,9 +491,14 @@ async function run(seed: number): Promise<Run> {
   count.openSettlementsNow = endSettlements.length;
   if (endSettlements.length > count.maxOpenSettlements) count.maxOpenSettlements = endSettlements.length;
   count.openSettlementsNamed = endSettlements.filter((s) => placeNameOf(rt, s.campId) != null).length;
-  for (const s of rt.sim.settlements) {
+  // The footprint record is the ground read at founding. A held settlement's
+  // ground can move after that: a heap built there lifts its earth (a cut in the
+  // elevation field), so some founding levels no longer match the terrain now.
+  // That is physics, not a defect — counted so the record is not mistaken for a
+  // live elevation field (the map overlay draws tiles at their current positions).
+  for (const s of endSettlements) {
     for (const t of s.footprint) {
-      if (rt.bodyWorld.tile(t.x, t.y).level !== t.level) count.settlementFootprintMismatch += 1;
+      if (rt.bodyWorld.tile(t.x, t.y).level !== t.level) count.settlementGroundMovedTiles += 1;
     }
   }
   const endOnGround = new Set<string>();
@@ -521,7 +553,8 @@ async function main(): Promise<void> {
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
     accordMaxDuration: 0,
     settlementsTotal: 0, openSettlementsNow: 0, maxOpenSettlements: 0, openSettlementsNamed: 0,
-    settlementFootprintMismatch: 0, maxPeoplesOnGround: 0, peopleConflictWithCause: 0,
+    settlementFootprintMismatch: 0, settlementFootprintTiles: 0, settlementGroundMovedTiles: 0,
+    maxPeoplesOnGround: 0, peopleConflictWithCause: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
   const gateMetSeeds: number[] = [];
@@ -578,6 +611,8 @@ async function main(): Promise<void> {
     totals.maxOpenSettlements = Math.max(totals.maxOpenSettlements, r.maxOpenSettlements);
     totals.openSettlementsNamed += r.openSettlementsNamed;
     totals.settlementFootprintMismatch += r.settlementFootprintMismatch;
+    totals.settlementFootprintTiles += r.settlementFootprintTiles;
+    totals.settlementGroundMovedTiles += r.settlementGroundMovedTiles;
     totals.maxPeoplesOnGround = Math.max(totals.maxPeoplesOnGround, r.maxPeoplesOnGround);
     totals.peopleConflictWithCause += r.peopleConflictWithCause;
     totals.reloadMismatch += r.reloadMismatch;
