@@ -19,11 +19,19 @@
 // each sample, and finally reloads the world from its own snapshot and compares
 // the hot state and the digest. It writes no file and changes no state outside
 // its own process.
+//
+// Since session 181 the same run also reads the S6 gate's clauses off the
+// measured records: the settlements open at once (their footprints checked
+// against the terrain's elevation levels), the distinct peoples each holding a
+// ground of their own, the records of wrongs between two peoples opened by a
+// measured take (takes, kcal and the bodies that made them), and the partings
+// where a wronged ground left its people. Nothing here is asserted from a
+// label: the gate object is a reading of the state the run left behind.
 
 import { WORLD, openCamps, openPeoples, peopleOfCamp } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
-  createRuntime, hotState, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
+  createRuntime, hotState, placeNameOf, prepareSave, stateDigest, stepRuntime, type WorldRuntime,
 } from '../apps/server/src/sim';
 
 const arg = (name: string, fallback: string): string => {
@@ -95,6 +103,20 @@ interface Run {
   accordEnded: number;
   /** Longest an accord stood, in simulated minutes (until closing or end of run). */
   accordMaxDuration: number;
+  /** Settlement records founded and open now (S6 gate, session 181). */
+  settlementsTotal: number;
+  openSettlementsNow: number;
+  /** Most open settlements at once, sampled once per simulated day and at the end. */
+  maxOpenSettlements: number;
+  openSettlementsNamed: number;
+  /** Footprint tiles whose elevation level differs from the terrain's own at the end of the run. */
+  settlementFootprintMismatch: number;
+  /** Most distinct open peoples each holding an open ground at once (sampled once per simulated day). */
+  maxPeoplesOnGround: number;
+  /** Records of wrongs between two peoples opened by a measured take (takes, kcal and a body recorded). */
+  peopleConflictWithCause: number;
+  /** Whether the S6 gate's four clauses were all seen in this seed's run (session 181). */
+  gateMet: boolean;
   reloadMismatch: number;
   digestMismatch: number;
 }
@@ -197,6 +219,8 @@ async function run(seed: number): Promise<Run> {
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
     accordMaxDuration: 0,
+    settlementsTotal: 0, openSettlementsNow: 0, maxOpenSettlements: 0, openSettlementsNamed: 0,
+    settlementFootprintMismatch: 0, maxPeoplesOnGround: 0, peopleConflictWithCause: 0, gateMet: false,
     reloadMismatch: 0, digestMismatch: 0,
   };
   /** One accord on the log: made by a mind outside the tick, or closed by the world. */
@@ -328,6 +352,19 @@ async function run(seed: number): Promise<Run> {
     if (open.length > count.maxOpen) count.maxOpen = open.length;
     const claims = rt.sim.claims.filter((c) => c.until === null);
     count.peopleMaxGrounds = Math.max(count.peopleMaxGrounds, maxGroundsByPeople(rt));
+    // The S6 gate's two standing clauses — open settlements, and peoples each
+    // holding a ground of their own — are sampled once per simulated day so a
+    // maximum between the 50-day samples is not missed (cheap: 400 looks).
+    if (tick % WORLD.MINUTES_PER_DAY === 0) {
+      const openS = rt.sim.settlements.filter((s) => s.until === null);
+      if (openS.length > count.maxOpenSettlements) count.maxOpenSettlements = openS.length;
+      const onGround = new Set<string>();
+      for (const camp of openCamps(rt.sim.camps)) {
+        const people = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, camp.id);
+        if (people && people.until === null) onGround.add(people.id);
+      }
+      if (onGround.size > count.maxPeoplesOnGround) count.maxPeoplesOnGround = onGround.size;
+    }
     if (tick % (WORLD.MINUTES_PER_DAY * SAMPLE_DAYS) === 0) {
       console.log(JSON.stringify({
         seed, day: Math.round(tick / WORLD.MINUTES_PER_DAY), phase: 'sample',
@@ -404,6 +441,11 @@ async function run(seed: number): Promise<Run> {
   count.peopleConflictPressesB = pcs.reduce((s, p) => s + p.pressesB, 0);
   count.peopleConflictLossA = Math.round(pcs.reduce((s, p) => s + p.lossA, 0));
   count.peopleConflictLossB = Math.round(pcs.reduce((s, p) => s + p.lossB, 0));
+  // A record of wrongs whose cause is measured: two distinct peoples, at
+  // least one grievance, takes made both ways counted on the record, calories
+  // lost on both sides, and the bodies that made the takes named.
+  count.peopleConflictWithCause = pcs.filter((p) => p.a !== p.b && p.grievances.length > 0
+    && p.pressesA + p.pressesB > 0 && p.lossA + p.lossB > 0 && p.involved.length > 0).length;
   // The accords between two peoples, read off the state the run left behind.
   const accs = rt.sim.accords;
   count.accordsTotal = accs.length;
@@ -412,6 +454,29 @@ async function run(seed: number): Promise<Run> {
   count.accordBroken = accs.filter((a) => a.resolved?.kind === 'broken').length;
   count.accordEnded = accs.filter((a) => a.resolved?.kind === 'ended').length;
   count.accordMaxDuration = accs.reduce((m, a) => Math.max(m, (a.until ?? rt.sim.lastBodyTick) - a.since), 0);
+
+  // The S6 gate's standing clauses, read off the state the run left behind: the
+  // settlements founded and open (each with its footprint of tiles at their
+  // terrain elevation), the peoples each holding a ground of their own, the
+  // wrongs between two peoples with their measured cause, and the partings.
+  const endSettlements = rt.sim.settlements.filter((s) => s.until === null);
+  count.settlementsTotal = rt.sim.settlements.length;
+  count.openSettlementsNow = endSettlements.length;
+  if (endSettlements.length > count.maxOpenSettlements) count.maxOpenSettlements = endSettlements.length;
+  count.openSettlementsNamed = endSettlements.filter((s) => placeNameOf(rt, s.campId) != null).length;
+  for (const s of rt.sim.settlements) {
+    for (const t of s.footprint) {
+      if (rt.bodyWorld.tile(t.x, t.y).level !== t.level) count.settlementFootprintMismatch += 1;
+    }
+  }
+  const endOnGround = new Set<string>();
+  for (const camp of openCamps(rt.sim.camps)) {
+    const people = peopleOfCamp(rt.sim.peoples, rt.sim.bodies, camp.id);
+    if (people && people.until === null) endOnGround.add(people.id);
+  }
+  if (endOnGround.size > count.maxPeoplesOnGround) count.maxPeoplesOnGround = endOnGround.size;
+  count.gateMet = count.maxOpenSettlements >= 3 && count.maxPeoplesOnGround >= 2
+    && count.peopleConflictWithCause >= 1 && count.peopleSchisms >= 1;
 
   // Reload from the world's own snapshot: the claims and the grievances are the
   // state, so they come back byte for byte and the digest covers them.
@@ -424,6 +489,17 @@ async function run(seed: number): Promise<Run> {
     alive: rt.sim.bodies.filter((b) => !b.cause).length,
     conflictsTotal: rt.sim.conflicts.length,
     ...count,
+    // The S6 gate as this seed's run saw it (session 181): the four clauses the
+    // milestone names in its own words, read off the measured records only.
+    gate: {
+      settlementsAtOnce: count.maxOpenSettlements,
+      peoplesOnGroundAtOnce: count.maxPeoplesOnGround,
+      wrongsWithCause: count.peopleConflictWithCause,
+      schisms: count.peopleSchisms,
+      accordsTotal: count.accordsTotal,
+      accordsKept: count.accordKept,
+      met: count.gateMet,
+    },
     sameAfterReload: count.reloadMismatch === 0 && count.digestMismatch === 0,
     ...(reload.detail.length ? { mismatchDetail: reload.detail } : {}),
     cpuSeconds: Math.round((Date.now() - started) / 1000),
@@ -444,10 +520,14 @@ async function main(): Promise<void> {
     peopleConflictPressesA: 0, peopleConflictPressesB: 0, peopleConflictLossA: 0, peopleConflictLossB: 0,
     accordMade: 0, accordsTotal: 0, accordsOpen: 0, accordKept: 0, accordBroken: 0, accordEnded: 0,
     accordMaxDuration: 0,
+    settlementsTotal: 0, openSettlementsNow: 0, maxOpenSettlements: 0, openSettlementsNamed: 0,
+    settlementFootprintMismatch: 0, maxPeoplesOnGround: 0, peopleConflictWithCause: 0,
     reloadMismatch: 0, digestMismatch: 0,
   };
+  const gateMetSeeds: number[] = [];
   for (const seed of SEEDS) {
     const r = await run(seed);
+    if (r.gateMet) gateMetSeeds.push(seed);
     totals.conflicts += r.conflicts;
     totals.grievanceZero += r.grievanceZero;
     totals.resolved += r.resolved;
@@ -493,10 +573,20 @@ async function main(): Promise<void> {
     totals.accordBroken += r.accordBroken;
     totals.accordEnded += r.accordEnded;
     totals.accordMaxDuration = Math.max(totals.accordMaxDuration, r.accordMaxDuration);
+    totals.settlementsTotal += r.settlementsTotal;
+    totals.openSettlementsNow += r.openSettlementsNow;
+    totals.maxOpenSettlements = Math.max(totals.maxOpenSettlements, r.maxOpenSettlements);
+    totals.openSettlementsNamed += r.openSettlementsNamed;
+    totals.settlementFootprintMismatch += r.settlementFootprintMismatch;
+    totals.maxPeoplesOnGround = Math.max(totals.maxPeoplesOnGround, r.maxPeoplesOnGround);
+    totals.peopleConflictWithCause += r.peopleConflictWithCause;
     totals.reloadMismatch += r.reloadMismatch;
     totals.digestMismatch += r.digestMismatch;
   }
-  console.log(JSON.stringify({ phase: 'totals', seeds: SEEDS, ...totals }));
+  console.log(JSON.stringify({
+    phase: 'totals', seeds: SEEDS, ...totals,
+    gateMetSeeds, gateMet: gateMetSeeds.length > 0,
+  }));
 }
 
 void main();
