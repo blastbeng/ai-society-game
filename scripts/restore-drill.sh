@@ -167,6 +167,13 @@ TICK="$(json_field "$WORK/before.json" world.tick)"
 EVENTS="$(json_field "$WORK/before.json" events)"
 DIGEST="$(json_field "$WORK/before.json" digest)"
 printf '  fixture snapshot: %s B, tick %s, events %s, digest %s\n' "$SIZE" "$TICK" "$EVENTS" "$DIGEST"
+gzip -dc "$WORK/remote/world.db.gz" > "$WORK/fixture-snapshot.db"
+node -e '
+const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1], { readOnly: true });
+console.log("  DEBUG snapshot events:", JSON.stringify(db.prepare("SELECT id, tick, kind FROM events ORDER BY id DESC LIMIT 6").all()));
+db.close();
+' "$WORK/fixture-snapshot.db" || true
 
 # ---------------------------------------------------------------------------
 # 3. A cold boot into an empty tmpfs volume, the deployment's own arrangement.
@@ -190,6 +197,12 @@ if ! grep -q 'world restored from latest' "$WORK/good.log"; then
   die 'the cold boot did not report a restore from latest'
 fi
 status "$WORK/restored.json"
+docker exec ais-drill-good node -e '
+const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync("/data/world.db", { readOnly: true });
+console.log("  DEBUG restored events:", JSON.stringify(db.prepare("SELECT id, tick, kind FROM events ORDER BY id DESC LIMIT 6").all()));
+db.close();
+' || true
 node -e '
 const fs = require("node:fs");
 const before = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
