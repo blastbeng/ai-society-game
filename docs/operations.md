@@ -308,9 +308,28 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   therefore supplies the name (a stub container on `ci-net`) instead of relaxing
   the check — the first run of this job failed exactly there, which is why the
   check exists.
-- **What it does not prove**: that a world boots, restores and ticks. That proof
-  is the deploy's (`/api/health`, `/api/status`, the running container's revision),
-  so a green run means "this commit can be deployed", never "this commit is
+- **The restore drill** (`.github/workflows/restore-drill.yml`, nightly at
+  04:17 UTC and `workflow_dispatch`, plus a push to `main` that touches the
+  restore path): `scripts/restore-drill.sh` builds the real server image from
+  the commit, generates a small fixture world (seed `restore-drill`, a few
+  seconds, ~21 kB gzipped), pauses it through the real API and lets its graceful
+  shutdown freeze a `VACUUM INTO` snapshot through the real `rclone` binary to a
+  throwaway local remote. A second container cold-boots with an empty tmpfs
+  `/data` and the restored `/api/status` must carry the fixture's exact tick,
+  event count and digest. The drill then replaces the snapshot with a corrupted
+  (valid gzip, not SQLite) and a truncated copy and requires each to exit
+  non-zero with a named error (`integrity check failed` / `no world to restore`)
+  without serving `/api/health` or claiming a restore. It never touches the live
+  host, the live database or the cloud; it publishes a local `DRILL_PORT`
+  (default `18091`) and keeps every file under a temporary directory. No binary
+  snapshot is committed — the fixture is made on the spot by the image under
+  test, so it always matches the schema of the commit (D95).
+- **What it does not prove**: that the deployed world is running this commit. The
+  images job boots the real server image against an empty `/data` and checks
+  that it ticks (session 155), and the restore drill proves a cold boot restores
+  a snapshot and refuses a broken one (session 180); the deploy's own check
+  remains `/api/health`, `/api/status` and the running container's revision, so
+  a green run means "this commit can be deployed", never "this commit is
   deployed".
 - **When CI refuses to run, the gate runs on the fallback build host** (owner's
   decision, 2026-12-08). CI is a metered service on a private repository: on

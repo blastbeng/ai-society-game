@@ -13206,3 +13206,58 @@ failed and the public `/api/health` timed out (checked 05:50–06:05 UTC on
 nothing was pulled and no host changed. The deploy waits for the next session
 that finds the host reachable (`./scripts/deploy.sh`; no schema change, no
 migration, no reset). Evidence: `MEASURE.md` §"Session 179".
+
+## Decision D95 — the restore is drilled from a fixture made on the spot, and a paused world opens no question (2026-12-21, session 180, issue #21)
+
+**The decision.** Issue #21 asked for a scheduled/on-demand CI drill of the one
+property the backup exists for: a cold boot into an empty RAM volume restores
+the world and serves it, and a corrupted or truncated snapshot is refused rather
+than becoming an empty world. The drill lives in
+`.github/workflows/restore-drill.yml` (nightly at 04:17 UTC, `workflow_dispatch`,
+and a push to `main` touching the restore path) and `scripts/restore-drill.sh`.
+It builds the real server image from the commit, generates a small fixture world
+(seed `restore-drill`) on the spot, pauses it through the real API, lets the
+graceful shutdown freeze a `VACUUM INTO` snapshot through the real `rclone`
+binary to a throwaway local remote, then cold-boots a second container with an
+empty tmpfs `/data` and asserts the restored tick, event count, digest and
+`paused` flag exactly match the fixture. It then refuses a corrupted snapshot
+(valid gzip, not SQLite) and a truncated one with named errors, never serving
+`/api/health`.
+
+**Why no committed binary fixture.** The issue text suggested a small world
+committed as a test fixture. A committed SQLite snapshot is schema-bound and
+rots on the first migration; a generated fixture always matches the image under
+test, weighs ~21 kB gzipped, takes seconds, and cannot accidentally carry a live
+world. The fixture is paused before the snapshot so the comparison is exact and
+does not race the ticker.
+
+**The defect the first run exposed.** `Deliberator.turn` (`apps/server/src/deliberate.ts`)
+ran its outside-tick questions even when `rt.row.paused` was set. A freshly
+restored paused world therefore replayed a naming turn on the frozen minute,
+adding an event between the fixture status and the restored status (the drill's
+first run saw events 4 → 5 and a moved digest). Pause is an observation tool
+("a paused world is not lived in"), so `turn` now returns immediately when
+`rt.row.paused`; `maybeTalk` already had the same guard. One test in
+`apps/server/test/naming.test.ts` pins that a paused turn emits no event and
+names nobody, and that the same turn asks again once unpaused.
+
+**Trade-off and honest limits.** The guard stops new outside-tick questions
+while paused; an answer already in flight before the pause can still land (the
+will is asynchronous by design, outside this unit and declared). Direct test
+helpers can still call `maybeName`/`maybeNamePlace` on a paused runtime; the
+production entry point is `turn`. The drill never touches the live host, live
+database or cloud remote — the local remote is a temporary directory and the
+listen port is `DRILL_PORT` (default `18091`). The deploy host remained
+unreachable at session close (`No route to host`), so `5c332d9`/`d224a17` are
+published to GHCR and wait for `./scripts/deploy.sh`.
+
+**Verified.** Restore drill run `50758853920` on `d224a17` green in 54 s
+(fixture 20 622 B, tick 1.8, events 4, digest `63b3ee4570abd491`, exact restored
+match; corrupt and truncated both exit 1 with named errors); CI run
+`50758853901` on `d224a17` green in all eight jobs (**160 files / 1 781 tests** —
+462 / 438 / 406 / 475; build; images `linux/amd64`). Cap audit no hit in the
+diff; sandbox audit only the substring `question` in comments, no objective, no
+UI change; secrecy scan tree and history clean; 2D-isometric, scale and art
+gates not exercised (no pixel or runtime UI changed); purity green in CI;
+determinism via the exact restored tick/events/digest against the settled paused
+fixture. No schema change, no migration, no reset.

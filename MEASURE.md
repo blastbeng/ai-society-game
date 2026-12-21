@@ -11265,3 +11265,98 @@ failed and the public `/api/health` timed out, re-checked at 06:01 UTC. The
 images for `5c332d9` are published to GHCR by the green CI run; the host has
 not pulled them and no host changed. Next session: `./scripts/deploy.sh` when
 the host is reachable.
+
+## Session 180 — the restore is drilled in CI, and a paused world opens no question outside the tick (2026-12-21, D95, issue #21)
+
+**Unit of work.** Issue #21: the backup was observed working, but no automated
+test proved a cold boot into an empty RAM volume restores the world and serves
+it, nor that a broken snapshot is refused instead of becoming an empty world.
+Two files added — `.github/workflows/restore-drill.yml` and
+`scripts/restore-drill.sh` — and one defect fixed that the drill's first run
+exposed: `Deliberator.turn` (`apps/server/src/deliberate.ts`) ran its questions
+while the world was paused, so a freshly restored paused world replayed a naming
+turn on the frozen minute and added an event. `turn` now returns when
+`rt.row.paused`; one test added in `apps/server/test/naming.test.ts`.
+
+**The drill, step by step** (never touching the live host, live database or
+cloud; local `rclone` remote only):
+
+1. A fresh fixture world is created by the real server image under test on a
+   bind-mounted `/data` (seed `restore-drill`, `BACKUP_REMOTE` empty so a fresh
+   world is allowed).
+2. The same data is opened with `BACKUP_REMOTE=drill:/remote` pointing to a
+   throwaway local directory through a local `rclone` configuration, the world
+   is paused at a known minute through the real login → password onboarding →
+   `/api/world/speed` path, and the graceful shutdown freezes a `VACUUM INTO`
+   snapshot through the real `rclone` binary (world, memory, app.secret).
+3. A second container cold-boots with an empty tmpfs `/data` and the same
+   remote; `/api/health` must be `ok`, and `/api/status` must carry the snapshot's
+   exact tick, event count, digest and `paused: true`.
+4. Two copies of the remote without `history/` (so fallback cannot quietly find
+   the good snapshot) are made: one with a valid gzip of non-SQLite bytes, one
+   with a half-truncated snapshot. Each container must exit non-zero, must never
+   answer `/api/health`, must name the refusal, and must not claim a restore.
+
+**Measured / verified (restore drill run `50758853920` on `d224a17`, 54 s,
+08:18:57 → 08:19:51 UTC).**
+
+| reading | value |
+|---|---|
+| fixture snapshot | **20 622 B** gzipped (small world, seconds) |
+| fixture tick / events / digest | **1.7999999999999998** / **4** / `63b3ee4570abd491` |
+| restored tick / events / digest / paused | **exact match** / **exact match** / **exact match** / `true` |
+| corrupted snapshot (valid gzip, not SQLite) | exit **1**, `no world to restore (world.db.gz: integrity check failed: file is not a database)` |
+| truncated snapshot (half bytes) | exit **1**, `no world to restore (world.db.gz: unexpected end of file)` |
+| `/api/health` served on either broken snapshot | **no** |
+| live host / live database / cloud remote touched | **no** |
+
+The first run of the workflow (`50757493897` on `7347dd7`) failed for the reason
+the drill exists to expose: restored events **4 → 5** and digest moved, because a
+restarted process asked a naming question on a paused world. Fixed by the
+`rt.row.paused` guard in `Deliberator.turn`; the fixture is also waited to
+quiescence (tick, events and digest unchanged across a second read) before the
+snapshot is frozen. The follow-up diagnostic run `50758116723` on `7cfd29e`
+passed and showed the bonus property: a paused world's status stayed stable across
+the restore.
+
+**CI.** `50758853901` on `d224a17` green in all eight jobs: secrecy (tree and
+history), typecheck, four test shards **160 files / 1 781 tests** (462 / 438 / 406
+/ 475; the one new test in `naming.test.ts`), build, images `linux/amd64` (with
+the boot/tick contract). The restore drill workflow ran green on the same commit
+as `50758853920`. Baseline before changes: CI `50739866589` on `49952ed` green
+(docs of session 179); runtime code baseline `50736854029` on `5c332d9` green.
+
+**Audits.**
+
+- **Cap audit.** Diff from `49952ed` to `d224a17` over `apps/server/src`,
+  `packages/world/src`, `apps/web/src`, `scripts` and `.github`: **no hit** for
+  `\bcap\b`, `MAX_`, `.slice(` or `\blimit\b`. The drill's `head -c` and fixture
+  size check are a local test guard, not a cap on the simulated state; no
+  simulation cap was added.
+- **Sandbox audit.** Diff: only the substring `question` in the pause-guard and
+  fixture comments; no objective, mission, quest, score, unlock or win/lose
+  condition. Whole tree counts unchanged in kind (`score` 29 — spawn score,
+  policy loss and comments saying nothing is a score; `ending` 6 — geometry/prose;
+  `objective/quest/mission/victory/defeat/achievement/unlock/campaign/chapter`
+  0). No UI element changed; the drill is CI/ops only.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh --history` tree and history
+  **clean** before the push; the only account in the script is the documented
+  placeholder `owner@example.com` with the bootstrap password `default`, and the
+  drill password is generated per run (`DrillPass<epoch>Restore`); no real
+  address, LAN IP, hostname, token, key or private domain is in the diff.
+- **2D-isometric audit.** No file under `apps/web/src` changed (no renderer,
+  tile, sprite, camera, shadow, UI). The 3D-runtime check remains clean (no
+  `three`/`babylon`/`WebGLRenderer`/`PerspectiveCamera` in runtime source). No
+  pixel changed.
+- **Scale and art gates.** Not exercised: no pixel, sprite, zoom or UI changed.
+- **Purity tests.** Green in CI (no world content changed; the pause guard lives
+  in the server's outside-tick turn).
+- **Determinism.** The drill asserts the restored tick, event count, digest and
+  paused flag equal the paused fixture snapshot; the fixture is waited until
+  quiescent; a paused world now opens no new outside-tick question.
+
+**Deploy.** Still blocked: the deploy host was unreachable at session close
+(checked 2026-12-21 08:37 UTC, SSH `No route to host`), so `5c332d9` and
+`d224a17` wait for `./scripts/deploy.sh` when reachable. No schema change, no
+migration, no reset. The documentation commit that follows changes no runtime
+file; no rebuild or restart is needed for it.
