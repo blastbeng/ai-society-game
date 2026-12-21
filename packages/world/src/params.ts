@@ -2714,6 +2714,13 @@ export const ACCORD = {
   LIFE_MINUTES: 14 * WORLD.MINUTES_PER_DAY,
   /** How long after an accord ends the same two peoples may be asked again (broken). */
   RETRY_MINUTES: 7 * WORLD.MINUTES_PER_DAY,
+  /**
+   * The longest wait between two questions over the same wrongs that were laid
+   * down and broken: a year, the same span after which a record of wrongs
+   * itself falls quiet (`PRESS.PEOPLE_QUIET_MINUTES`). Each further broken
+   * accord doubles the wait until it reaches this; a kept accord clears it.
+   */
+  MAX_RETRY_MINUTES: 365 * WORLD.MINUTES_PER_DAY,
   /** Room the answer to the accord question is given, in tokens. */
   ANSWER_TOKENS: 160,
 } as const;

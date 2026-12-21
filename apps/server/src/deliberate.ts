@@ -23,8 +23,8 @@ import {
   copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
   poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, settlementSignature, standingOf, talkCandidate, windPaysForALee, wordIndex, worldTime,
   energyFraction, openCamps, openPeoples, peopleOf, peopleOfCamp, peopleSignature,
-  ACCORD, accordDue, accordQuestion, latestAccordOnWrongs, newAccord, openAccordBetween, openPeopleConflicts,
-  parseAccordAnswer, peopleConflictLineage,
+  ACCORD, accordDue, accordQuestion, accordRetryMinutes, brokenAccordsOn, latestAccordOnWrongs, newAccord,
+  openAccordBetween, openPeopleConflicts, parseAccordAnswer, peopleConflictLineage,
   type Accord, type AccordReading, type PeopleConflict,
   type Body, type CollectiveCluster, type Lexeme, type People, type ReflexChoice, type Settlement, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
@@ -1902,7 +1902,9 @@ export class Deliberator {
    * The candidate is an open record of wrongs between two peoples that both
    * still stand. It is not asked while an accord between them stands, nor
    * again over the same wrongs once it was kept — only after a new take, or
-   * after `ACCORD.RETRY_MINUTES` following a broken one. With a model, the
+   * after a wait following a broken one that doubles with each accord over
+   * the same wrongs laid down and broken, from `ACCORD.RETRY_MINUTES` up to
+   * `ACCORD.MAX_RETRY_MINUTES` (`accordRetryMinutes`, D94). With a model, the
    * answer decides; with the gateway off, `accordDue` reads only the measured
    * minutes and kcal each side has lost. A yes writes the accord into the
    * state and the chronicle, and the tick's own rules (no errand to the shared
@@ -1946,7 +1948,10 @@ export class Deliberator {
     const latest: Accord | null = latestAccordOnWrongs(rt.sim.accords, wrong, lineage);
     if (!latest || latest.wrongs === null || !lineage.includes(latest.wrongs)) return true;
     if (latest.resolved?.kind === 'broken') {
-      return latest.until != null && tick - latest.until >= ACCORD.RETRY_MINUTES;
+      // Each accord over these wrongs that was laid down and then broken
+      // doubles the wait before the question is put again (D94).
+      const retry = accordRetryMinutes(brokenAccordsOn(rt.sim.accords, wrong, lineage));
+      return latest.until != null && tick - latest.until >= retry;
     }
     // Kept or ended: the same wrongs are not asked again until a new take has
     // happened since the accord closed.

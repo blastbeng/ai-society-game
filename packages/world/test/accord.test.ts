@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCORD, WORLD, accordDue, accordId, accordQuestion, latestAccordBetween, latestAccordOnWrongs, newAccord,
-  newPeopleConflict, normalizeAccord, openAccordBetween, openAccords, parseAccordAnswer, resolveAccord,
-  wrongsLaidDown, type Accord, type AccordReading, type PeopleConflict,
+  ACCORD, WORLD, accordDue, accordId, accordQuestion, accordRetryMinutes, brokenAccordsOn, latestAccordBetween,
+  latestAccordOnWrongs, newAccord, newPeopleConflict, normalizeAccord, openAccordBetween, openAccords,
+  parseAccordAnswer, resolveAccord, wrongsLaidDown, type Accord, type AccordReading, type PeopleConflict,
 } from '../src/index';
 
 /**
@@ -110,6 +110,40 @@ describe('the accord between two peoples', () => {
     expect(wrongsLaidDown([], wrong, lineage)).toBe(false);
   });
 
+  it('counts the accords over the same wrongs that were laid down and broken since the last kept one, and doubles the wait', () => {
+    const wrong = newPeopleConflict('p:a', 'p:b', 'cf:1', 'camp:a', 'camp:b', T0);
+    const lineage = [wrong.id];
+    // Never broken: no broken accord on these wrongs, and the base wait.
+    expect(brokenAccordsOn([], wrong, lineage)).toBe(0);
+    expect(accordRetryMinutes(0)).toBe(ACCORD.RETRY_MINUTES);
+    expect(accordRetryMinutes(1)).toBe(ACCORD.RETRY_MINUTES);
+
+    const first = newAccord('p:a', 'p:b', T0, { wrongs: wrong.id });
+    const second = newAccord('p:a', 'p:b', T0 + 10_000, { wrongs: wrong.id });
+    const third = newAccord('p:a', 'p:b', T0 + 30_000, { wrongs: wrong.id });
+    // An accord between other peoples bears on nothing here.
+    const unrelated = newAccord('p:q', 'p:r', T0 + 20_000, { wrongs: 'pc:q>r:1' });
+    resolveAccord(first, 'broken', T0 + 100, 'b:1', 50);
+    resolveAccord(second, 'broken', T0 + 10_100, 'b:2', 60);
+    expect(brokenAccordsOn([first, second, unrelated], wrong, lineage)).toBe(2);
+    expect(accordRetryMinutes(2)).toBe(ACCORD.RETRY_MINUTES * 2);
+    resolveAccord(third, 'broken', T0 + 30_100, 'b:3', 70);
+    expect(brokenAccordsOn([first, second, third, unrelated], wrong, lineage)).toBe(3);
+    expect(accordRetryMinutes(3)).toBe(ACCORD.RETRY_MINUTES * 4);
+    expect(accordRetryMinutes(4)).toBe(ACCORD.RETRY_MINUTES * 8);
+    // The wait keeps doubling and never passes its documented ceiling.
+    expect(accordRetryMinutes(50)).toBe(ACCORD.MAX_RETRY_MINUTES);
+    // A kept accord clears the count: the wait returns to its base, and the
+    // next broken accord starts the count over.
+    const held = newAccord('p:a', 'p:b', T0 + 40_000, { wrongs: wrong.id });
+    resolveAccord(held, 'kept', T0 + 40_000 + ACCORD.LIFE_MINUTES);
+    expect(brokenAccordsOn([first, second, third, held], wrong, lineage)).toBe(0);
+    const after = newAccord('p:a', 'p:b', T0 + 70_000, { wrongs: wrong.id });
+    resolveAccord(after, 'broken', T0 + 70_100, 'b:4', 80);
+    expect(brokenAccordsOn([first, second, third, held, after], wrong, lineage)).toBe(1);
+    expect(accordRetryMinutes(1)).toBe(ACCORD.RETRY_MINUTES);
+  });
+
   it('closes once, keeps why and how much, and refuses a second close', () => {
     const record = opened();
     expect(resolveAccord(record, 'broken', T0 + 30, 'b:b2', 240)).toBe(true);
@@ -141,6 +175,8 @@ describe('the accord between two peoples', () => {
     expect(ACCORD.LIFE_MINUTES).toBe(14 * WORLD.MINUTES_PER_DAY);
     expect(ACCORD.LIFE_MINUTES).toBeGreaterThan(ACCORD.MIN_MINUTES);
     expect(ACCORD.RETRY_MINUTES).toBeGreaterThan(0);
+    expect(ACCORD.MAX_RETRY_MINUTES).toBe(365 * WORLD.MINUTES_PER_DAY);
+    expect(ACCORD.MAX_RETRY_MINUTES).toBeGreaterThan(ACCORD.RETRY_MINUTES);
     expect(ACCORD.CADENCE_MINUTES).toBeGreaterThan(0);
     expect(ACCORD.ANSWER_TOKENS).toBeGreaterThan(0);
   });

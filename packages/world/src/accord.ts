@@ -124,12 +124,51 @@ export function latestAccordOnWrongs(
 ): Accord | null {
   let latest: Accord | null = null;
   for (const record of records) {
-    const pair = (record.a === wrong.a && record.b === wrong.b) || (record.a === wrong.b && record.b === wrong.a);
-    const over = record.wrongs !== null && lineage.includes(record.wrongs);
-    if (!pair && !over) continue;
+    if (!bearsOn(record, wrong, lineage)) continue;
     if (!latest || record.since >= latest.since) latest = record;
   }
   return latest;
+}
+
+/** Whether an accord bears on a record of wrongs: the same pair, or its `wrongs` in the lineage. */
+function bearsOn(record: Accord, wrong: Pick<PeopleConflict, 'a' | 'b'>, lineage: readonly string[]): boolean {
+  const pair = (record.a === wrong.a && record.b === wrong.b) || (record.a === wrong.b && record.b === wrong.a);
+  const over = record.wrongs !== null && lineage.includes(record.wrongs);
+  return pair || over;
+}
+
+/**
+ * How many accords over these wrongs were laid down and then broken since the
+ * last one that held (`kept`). A kept accord clears the count: peoples that
+ * have shown their word holds are offered another at the base retry clock;
+ * peoples whose accords keep breaking are asked less and less often.
+ */
+export function brokenAccordsOn(
+  records: readonly Accord[],
+  wrong: Pick<PeopleConflict, 'a' | 'b'>,
+  lineage: readonly string[],
+): number {
+  const ordered = records
+    .filter((record) => bearsOn(record, wrong, lineage))
+    .sort((x, y) => x.since - y.since || (x.id < y.id ? -1 : 1));
+  let broken = 0;
+  for (const record of ordered) {
+    if (record.resolved?.kind === 'kept') broken = 0;
+    else if (record.resolved?.kind === 'broken') broken += 1;
+  }
+  return broken;
+}
+
+/**
+ * How long after a broken accord the same wrongs wait before they are put to
+ * the question again: `ACCORD.RETRY_MINUTES` after the first break, doubled
+ * with each further accord over the same wrongs that was laid down and then
+ * broken, never past `ACCORD.MAX_RETRY_MINUTES`. A record that keeps breaking
+ * is asked on a longer and longer patience, never on the same week forever.
+ */
+export function accordRetryMinutes(broken: number): number {
+  const doublings = Math.max(0, broken - 1);
+  return Math.min(ACCORD.RETRY_MINUTES * 2 ** doublings, ACCORD.MAX_RETRY_MINUTES);
 }
 
 /**

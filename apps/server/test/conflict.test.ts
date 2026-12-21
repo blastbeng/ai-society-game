@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { LlmClient } from '@ais/llm';
 import {
   ACCORD, BODY, CLAIM, PRESS, WORLD, accordDue, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
-  foundedCamp, joinPeople, newAccord, newPeopleConflict, overlapOf, peopleOf, peopleOfCamp, rehome, splitPeople,
-  type Body, type Camp, type Claim, type PeopleConflict,
+  foundedCamp, joinPeople, newAccord, newPeopleConflict, overlapOf, peopleOf, peopleOfCamp, rehome, resolveAccord,
+  splitPeople, type Body, type Camp, type Claim, type PeopleConflict,
 } from '@ais/world';
 import { Deliberator } from '../src/deliberate';
 import {
@@ -1164,6 +1164,48 @@ describe('an accord between two peoples lays their wrongs down (S6, issue #27)',
     const second = rt.sim.accords[1]!;
     expect(second.wrongs).toBe(carried.id);
     expect([second.a, second.b]).toEqual([carried.a, carried.b]);
+  });
+
+  it('doubles the wait each time the same wrongs are laid down and broken again, instead of asking on the same week forever', async () => {
+    const opened = openGrievance(1234, true);
+    const { rt, taker, witness } = opened;
+    const wrong = rt.sim.peopleConflicts[0]!;
+    const now = rt.sim.lastBodyTick;
+    const first = newAccord(wrong.a, wrong.b, now, { wrongs: wrong.id, by: witness.id, with: taker.id });
+    rt.sim.accords.push(first);
+    takeAgain(opened, 40);
+    const carried = rt.sim.peopleConflicts.find((p) => p.until === null)!;
+    expect(carried.succeeds).toBe(wrong.id);
+    expect(first.resolved?.kind).toBe('broken');
+    const tick = rt.row.tick;
+    carried.since = tick - ACCORD.MIN_MINUTES - 10;
+    carried.lossA = ACCORD.MIN_LOSS_KCAL + 100;
+    carried.lossB = ACCORD.MIN_LOSS_KCAL + 100;
+    // The first broken accord waits its base week, then the wrongs are asked again.
+    first.until = tick - ACCORD.RETRY_MINUTES - 1;
+    first.resolved = { ...first.resolved!, at: first.until };
+    const patient = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    const pending = patient.maybeAccord(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+    expect(rt.sim.accords).toHaveLength(2);
+    const second = rt.sim.accords[1]!;
+    expect(second.wrongs).toBe(carried.id);
+    // The second accord over the same wrongs is broken as well: from now on
+    // the question waits twice the base week, not one.
+    const broke = rt.row.tick + 5;
+    resolveAccord(second, 'broken', broke, taker.id, 300);
+    rt.row.tick = broke + ACCORD.RETRY_MINUTES + 100;
+    const early = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    expect(early.maybeAccord(rt), 'two broken accords over the same wrongs wait twice the base clock').toBeNull();
+    expect(rt.sim.accords).toHaveLength(2);
+    rt.row.tick = broke + ACCORD.RETRY_MINUTES * 2;
+    const later = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    const third = later.maybeAccord(rt);
+    expect(third, 'once the doubled wait has passed the wrongs are asked again').not.toBeNull();
+    await third;
+    expect(rt.sim.accords).toHaveLength(3);
+    expect(rt.sim.accords[2]!.wrongs).toBe(carried.id);
   });
 
   it('closes kept after a fortnight when nothing breaks it, and ended when one people is no more', () => {
