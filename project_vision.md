@@ -13455,3 +13455,47 @@ moving, `stalled: false`, weather `storm` 16.5 → 15.6 °C, backup `uploaded: 1
 after one transient `images` job re-run (`connection reset by peer` copying a
 layer from ghcr). No schema change, no migration, no reset. Evidence:
 `MEASURE.md` §"Session 183".
+
+
+## Decision D98 — the climate history is an export of the chronicle, with one schema for every seed (2026-12-21, session 184, S7 issue #13)
+
+**The decision.** Issue #13 asks for a climate history that survives a deep
+run and is exportable with provenance and comparable between two runs of
+different seeds. It is now **a read of the chronicle, not a second simulation**:
+`apps/server/src/climate-history.ts` defines the climate kinds the world already
+writes (`rain`, `snow`, `storm`, `fog`, `clear`, `frost`, `heat`, `wind`,
+`flood`, `drought`, and `climate` for a hand's perturbation of the air), folds
+every recorded event into one fixed `ais-climate-history/1` document — provenance
+(world, seed, source `chronicle`, the tick the reading was taken at, the first
+and last event ticks and the span), counts for every kind (zero included, so the
+shape never depends on the weather a seed happened to have), and three reading
+summaries (`temperatureC`, `precipitationMmH`, `windMs`: min, max, mean and the
+number of numeric samples; absent or non-numeric fields are ignored). The
+summary always covers the whole record; `GET /api/world/climate` adds one
+cursor-paged page of the raw events (`?kind=`, `?limit=`, `?before=`,
+`?download=1`), the same payload-budget contract as `/api/chronicle`, through
+`Store.pageEventsOfKinds` / `countEventsOfKinds` / `countEventsOfKindsOlder`.
+The World drawer shows the summary and an export button, in EN/IT. No engine
+word, state field, record, schema change or migration: the climate history is
+derived history, never stored a second time, so the state hash is untouched and
+a replay produces the identical document.
+
+**Why this shape.** The chronicle already records every climate transition and
+threshold with its cause-bearing data (temperature, precipitation, humidity,
+wind, cloud, visibility, clock) and its own row id, and the chronicle is durable
+with the database — so an export derived from it cannot drift from the sky the
+world actually simulated. A fixed schema with zeroed kinds makes two seeds
+comparable on the same fields instead of on the fields that happened to appear.
+The summary is folded in pages of `CLIMATE_SCAN_PAGE` (500) rows, so memory is a
+function of the page, never of the age of the world.
+
+**Trade-off and honest limits.** The summary is recomputed per request by
+scanning the world's climate events in pages; on a 1 000-year chronicle that is
+a linear read of the climate rows (the export is a diagnostic/observability
+endpoint, not a per-tick path), and an incremental cache is deliberately not
+kept in state. The metrics are summaries of the event samples the chronicle
+recorded, not an integration of precipitation over time — the raw events remain
+in the paged export for any run that needs the series. The climate history is
+read at the spawn (where `detectEvent` samples the field), so it is the history
+of the band's sky, not a map-wide climatology. A full 1 000-year export is
+streamed by the same cursor in pages.

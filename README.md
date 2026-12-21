@@ -34,7 +34,9 @@ following, never rotating.
 - **Weather that is simulated, not painted.** Atmosphere from temperature,
   humidity, wind and solar radiation; rain shadows behind ridges, coastal
   breezes, valley fog, storms that move and dissipate. The same state feeds the
-  sky, the shadows, the header, the soil moisture and the rivers.
+  sky, the shadows, the header, the soil moisture and the rivers. The chronicle's
+  climate history is exportable with provenance, so two runs compare seed against
+  seed.
 - **Water on the elevation field.** Rivers descend from ridge to mouth, lakes sit
   in basins at a constant level, deltas and wetlands follow from runoff. Water
   never climbs a slope.

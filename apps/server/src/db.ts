@@ -865,6 +865,54 @@ export class Store {
   }
 
   /**
+   * One page of the chronicle over a set of kinds, in the record's own order.
+   *
+   * The climate history (S7, issue #13) is a reader of several kinds at once:
+   * rain, snow, storm, fog, clear, frost, heat, wind, flood, drought and a
+   * hand's perturbation of the air. The record is the events table and it is
+   * never cut — what is bounded here is one page, walked back with the same
+   * `before` cursor the chronicle pages under.
+   */
+  pageEventsOfKinds(
+    worldId: string,
+    kinds: readonly string[],
+    opts: { before?: number | null; limit?: number } = {},
+  ): EventRow[] {
+    if (kinds.length === 0) return [];
+    const before = Number.isFinite(opts.before) ? (opts.before as number) : null;
+    const limit = Math.max(1, Math.min(500, Math.floor(opts.limit ?? 100)));
+    const placeholders = kinds.map(() => '?').join(', ');
+    return this.db.prepare(`
+      SELECT * FROM events
+      WHERE world_id = ? AND kind IN (${placeholders})
+        AND (? IS NULL OR id < ?)
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(worldId, ...kinds, before, before, limit) as unknown as EventRow[];
+  }
+
+  /** How many events of the named kinds this world's chronicle holds. */
+  countEventsOfKinds(worldId: string, kinds: readonly string[]): number {
+    if (kinds.length === 0) return 0;
+    const placeholders = kinds.map(() => '?').join(', ');
+    const row = this.db.prepare(`
+      SELECT COUNT(*) AS n FROM events WHERE world_id = ? AND kind IN (${placeholders})
+    `).get(worldId, ...kinds) as unknown as { n: number } | undefined;
+    return row?.n ?? 0;
+  }
+
+  /** How many of those events are older than the cursor (the exact `hasMore`). */
+  countEventsOfKindsOlder(worldId: string, kinds: readonly string[], before: number): number {
+    if (kinds.length === 0) return 0;
+    const placeholders = kinds.map(() => '?').join(', ');
+    const row = this.db.prepare(`
+      SELECT COUNT(*) AS n FROM events
+      WHERE world_id = ? AND kind IN (${placeholders}) AND id < ?
+    `).get(worldId, ...kinds, before) as unknown as { n: number } | undefined;
+    return row?.n ?? 0;
+  }
+
+  /**
    * The last events of one kind: a page of a view, never a deletion of rows.
    * A decision taken together (S4) lives in the chronicle, because it is history
    * and not a quantity the simulation reads back; the page is how the Codex shows

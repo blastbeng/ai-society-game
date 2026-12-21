@@ -1,5 +1,5 @@
 import type {
-  BodySheetView, ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
+  BodySheetView, ChronicleEvent, ClimateFieldView, ClimateHistoryView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
   LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, OrderView, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 import type { ChronPage } from './ui/chroniclepages';
@@ -54,6 +54,20 @@ export const api = {
     if (opts.before !== null && opts.before !== undefined) q.set('before', String(opts.before));
     const query = q.toString();
     return request(`/api/chronicle${query ? `?${query}` : ''}`);
+  },
+  /**
+   * The world's climate history (S7, issue #13): the summary of every climate
+   * event the chronicle recorded, with provenance, and one page of the record.
+   */
+  climateHistory: (
+    opts: { limit?: number; kind?: string | null; before?: number | null } = {},
+  ): Promise<ClimateHistoryView> => {
+    const q = new URLSearchParams();
+    if (opts.limit) q.set('limit', String(opts.limit));
+    if (opts.kind && opts.kind !== 'all') q.set('kind', opts.kind);
+    if (opts.before !== null && opts.before !== undefined) q.set('before', String(opts.before));
+    const query = q.toString();
+    return request(`/api/world/climate${query ? `?${query}` : ''}`);
   },
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),

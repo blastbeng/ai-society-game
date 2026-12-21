@@ -1,0 +1,59 @@
+name: Measure climate history
+
+# The measurement of issue #13's climate clause (session 184, S7): two seeds run
+# the same deterministic tick with the gateway off, every climate event the
+# chronicle records is written to a throwaway store, and `climateHistoryOfStore`
+# folds both records into the same export schema. The script prints each seed's
+# summary (counts, temperature range, strongest rain and wind, provenance, span)
+# and the comparison (schemaMatch, comparable, counts and metrics side by side).
+# It is a measurement, not a gate, so it is dispatched by hand, on CI, and the
+# output is kept as an artifact beside the job log.
+#
+#   gh workflow run measure-climate.yml -f days=90 -f seeds=1234,7
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days each seed is stepped through'
+        required: true
+        default: '90'
+      seeds:
+        description: 'Seeds compared, comma-separated'
+        required: true
+        default: '1234,7'
+
+permissions:
+  contents: read
+
+jobs:
+  climate:
+    name: measure climate history
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: measure
+        run: |
+          set -euo pipefail
+          npx tsx scripts/measure-climate.ts --days "${{ inputs.days }}" --seeds "${{ inputs.seeds }}" \
+            | tee climate.log
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: climate-history
+          path: climate.log
+          retention-days: 30

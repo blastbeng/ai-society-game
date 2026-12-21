@@ -3,7 +3,7 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
+  BodyView, CampView, ChronicleEvent, ClimateHistoryView, CollectiveView, ConceptView, FrameInfo,
   PublicWorld, SessionUser, StructureView,
   WorldState,
 } from '../types';
@@ -217,6 +217,8 @@ function WorldDrawer({
         </div>
       </div>
 
+      <ClimateHistoryPanel key={world?.seed ?? 0} lang={lang} />
+
       {/* The hand does not act from here. Everything that touches the world is
           asked of the thing it points at, on the map: this is where the player
           is told so, once, in the place they went looking for it. */}
@@ -282,6 +284,66 @@ function WorldDrawer({
       {/* The shared mind of the band: one policy, learned from the same experiences. */}
       <MindPanel lang={lang} policy={policy} />
     </>
+  );
+}
+
+/**
+ * The world's climate history (S7, issue #13): what the chronicle recorded of
+ * the air — counts of droughts, floods and storms, the range of temperature the
+ * samples carried, the strongest rain and wind, the span the record covers —
+ * with an export of the same document `/api/world/climate` serves. It is a
+ * window on the record, not a forecast and not a task.
+ */
+function ClimateHistoryPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [history, setHistory] = useState<ClimateHistoryView | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.climateHistory({ limit: 1 })
+      .then((h) => { if (alive) setHistory(h); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []);
+  const temp = history?.metrics.temperatureC;
+  const rain = history?.metrics.precipitationMmH;
+  const wind = history?.metrics.windMs;
+  const counts: Record<string, number> = history?.counts ?? {};
+  const days = history && history.provenance.firstTick !== null
+    ? Math.max(1, Math.round(history.provenance.minutes / WORLD.MINUTES_PER_DAY))
+    : null;
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.climateHistory}</div>
+      <p className="sheet-hint">{t.climateHistoryHint}</p>
+      {failed ? <p className="sheet-hint">{t.climateHistoryUnavailable}</p> : null}
+      {history ? (
+        <>
+          <div className="stat-grid two">
+            <Stat label={t.climateDroughts} value={String(counts.drought ?? 0)} />
+            <Stat label={t.climateFloods} value={String(counts.flood ?? 0)} />
+            <Stat label={t.climateStorms} value={String(counts.storm ?? 0)} />
+            <Stat label={t.climateFrost} value={String(counts.frost ?? 0)} />
+            <Stat label={t.climateHeat} value={String(counts.heat ?? 0)} />
+            <Stat label={t.climateEvents} value={String(history.total)} />
+            <Stat
+              label={t.climateTempRange}
+              value={temp && temp.min !== null && temp.max !== null ? `${temp.min.toFixed(1)}–${temp.max.toFixed(1)} °C` : '—'}
+            />
+            <Stat label={t.climateMaxPrecip} value={rain && rain.max !== null ? `${rain.max.toFixed(1)} mm/h` : '—'} />
+            <Stat label={t.climateMaxWind} value={wind && wind.max !== null ? `${wind.max.toFixed(1)} m/s` : '—'} />
+            <Stat label={t.climateSpan} value={days !== null ? `${days} ${t.days}` : '—'} />
+          </div>
+          {history.total === 0 ? <p className="sheet-hint">{t.climateHistoryEmpty}</p> : null}
+        </>
+      ) : null}
+      <button
+        className="wide-btn"
+        onClick={() => window.open('/api/world/climate?download=1', '_blank', 'noopener')}
+      >
+        {t.climateExport}
+      </button>
+    </div>
   );
 }
 

@@ -32,6 +32,10 @@ import {
   stateDigest, stepRuntime, tickIntervalMs, type SimEvent,
   type SimState, type WorldRuntime,
 } from './sim';
+import {
+  CLIMATE_KINDS, CLIMATE_PAGE_ROWS, CLIMATE_PAGE_ROWS_MAX,
+  climateEventView, climateHistoryOfStore, isClimateKind,
+} from './climate-history';
 
 const COOKIE = 'ais_session';
 const SESSION_DAYS = 7;
@@ -1759,6 +1763,48 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       total: store.countEvents(rt.row.id, kind),
       hasMore: last ? store.countEventsOlder(rt.row.id, kind, last.id) > 0 : false,
       filter: { kind: kind ?? 'all' },
+    };
+  });
+
+  /**
+   * The world's climate history, exportable and comparable between runs (S7,
+   * issue #13).
+   *
+   * It is read off the chronicle and nothing else: every climate event the
+   * deterministic tick, the world's own storms or a hand's perturbation of the
+   * air recorded, folded into one summary with provenance (world, seed, source,
+   * the tick the reading was taken at and the span the record covers). The shape
+   * is fixed (`ais-climate-history/1`) so two runs of different seeds compare on
+   * the same numbers. `events` is one page of the record, newest first, with the
+   * chronicle's own cursor contract (`?before=` the oldest id shown, exclusive;
+   * `page.total` and `page.hasMore` answered by the store) — a payload budget,
+   * never a cut of the record. `?download=1` names the file the same way the
+   * snapshot export does. `?kind=` narrows the page to one climate kind; the
+   * summary always covers the whole record.
+   */
+  app.get('/api/world/climate', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const q = req.query as { limit?: string; before?: string; kind?: string; download?: string };
+    const limit = Math.max(1, Math.min(CLIMATE_PAGE_ROWS_MAX,
+      Number.isFinite(Number(q.limit)) && Number(q.limit) > 0 ? Math.floor(Number(q.limit)) : CLIMATE_PAGE_ROWS));
+    const kind = q.kind && q.kind !== 'all' ? String(q.kind) : null;
+    if (kind && !isClimateKind(kind)) return reply.code(400).send({ error: 'INVALID_KIND' });
+    const before = Number.isFinite(Number(q.before)) ? Number(q.before) : null;
+    const kinds = kind ? [kind] : CLIMATE_KINDS;
+    const history = climateHistoryOfStore(store, { world: rt.row.id, seed: rt.row.seed, tick: rt.row.tick });
+    const rows = store.pageEventsOfKinds(rt.row.id, kinds, { before, limit });
+    const events = rows.map(climateEventView);
+    const last = events[events.length - 1];
+    const total = store.countEventsOfKinds(rt.row.id, kinds);
+    const hasMore = last ? store.countEventsOfKindsOlder(rt.row.id, kinds, last.id) > 0 : false;
+    if (q.download === '1' || q.download === 'true') {
+      reply.header('Content-Disposition', `attachment; filename="ais-climate-${rt.row.seed}-${Math.round(rt.row.tick)}.json"`);
+    }
+    return {
+      ...history,
+      events,
+      page: { total, limit, cursor: last ? last.id : null, hasMore, filter: kind ?? 'all' },
     };
   });
 

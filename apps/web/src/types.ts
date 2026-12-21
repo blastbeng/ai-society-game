@@ -760,3 +760,39 @@ export interface GroundView {
     after: { kind: 'sea' | 'lake' | 'river' | null; depth: number };
   };
 }
+
+/** One reading's summary over the recorded climate samples (S7, issue #13). */
+export interface ClimateReadingView {
+  min: number | null;
+  max: number | null;
+  mean: number | null;
+  samples: number;
+}
+
+/**
+ * The world's climate history as `/api/world/climate` exports it: the summary
+ * of every climate event the chronicle holds, with its provenance, and one page
+ * of the record. The same shape for every seed, so two runs compare directly.
+ */
+export interface ClimateHistoryView {
+  format: string;
+  provenance: {
+    world: string;
+    seed: number;
+    source: string;
+    kinds: string[];
+    tick: number;
+    firstTick: number | null;
+    lastTick: number | null;
+    minutes: number;
+  };
+  counts: Record<string, number>;
+  total: number;
+  metrics: {
+    temperatureC: ClimateReadingView;
+    precipitationMmH: ClimateReadingView;
+    windMs: ClimateReadingView;
+  };
+  events: ChronicleEvent[];
+  page: { total: number; limit: number; cursor: number | null; hasMore: boolean; filter: string };
+}
