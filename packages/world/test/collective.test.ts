@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, COLLECTIVE, WORLD, agreedDecision, applyCollective, collectiveCandidate, decide,
-  factsOfBody, failingNeedOf, findSpawn, reflexChoices, spawnBand, stepBodies, type Body,
+  BODY, BodyWorld, COLLECTIVE, POLICY, WORLD, agreedDecision, applyCollective, collectiveCandidate, decide,
+  factsOfBody, failingNeedOf, findSpawn, freshWorldPolicy, recordSituation, reflexChoices, situationVector,
+  spawnBand, stepBodies, type Body,
 } from '../src';
 // `Intention` lives behind its own entry point, exactly as the server reads it.
 import type { Intention } from '../src/will';
@@ -254,6 +255,46 @@ describe('the decision reaches the bodies, and the body has the last word', () =
     decide(world, walker, 0, bodies);
     expect(walker.action).toBe('drink');
     expect({ x: walker.goalX, y: walker.goalY }).not.toEqual(unreachable);
+  });
+});
+
+describe('a reflex copy is a question, never a life', () => {
+  /**
+   * Session 177: `reflexChoices` ran `decide` on a clone of each member, and
+   * `decide` closed the member's open act on the clone and filed it in the
+   * shared pool under the copy's name. Each probe re-filed the same key, the
+   * pool held the one life many times, the label picked it twice — and the
+   * reload probe of seed 7 (day 30) caught a live curation of 32 picks that came
+   * back as 28, because `normalizePolicy` drops repeats.
+   */
+  it('files no experience and leaves the member\'s open act for the member to close', () => {
+    const { world, bodies } = band();
+    settle(bodies);
+    const policy = freshWorldPolicy(SEED);
+    world.setPolicy(policy);
+    for (const body of bodies.slice(0, 6)) thirsty(body);
+    const cluster = collectiveCandidate(world, bodies, 0)!;
+    // Every member carries the open act of a quiet decision, old enough to measure.
+    for (const member of cluster.members) {
+      recordSituation(member.policy!, situationVector({ water: 0.5, energy: 0.5 }), 0, {
+        energy: 0.5, water: 0.5, warmth: 0.6, fatigue: 0.2, injury: 0,
+      }, 0);
+    }
+    const tick = POLICY.MIN_WINDOW_MINUTES + 30;
+    const choices = reflexChoices(world, cluster, tick, bodies);
+    expect(choices.every((c) => c.action === 'drink')).toBe(true);
+    // The world's mind is untouched: the copy lived nothing, so nothing was filed.
+    expect(policy.pool).toHaveLength(0);
+    expect(policy.curation).toBeNull();
+    expect(policy.steps).toBe(0);
+    // The member's open act is still open: the probe closed its own copy only.
+    for (const member of cluster.members) {
+      expect(member.policy!.situation).not.toBeNull();
+      expect(member.policy!.outcomes).toBe(0);
+    }
+    // Asking again files nothing either.
+    reflexChoices(world, cluster, tick + 4, bodies);
+    expect(policy.pool).toHaveLength(0);
   });
 });
 

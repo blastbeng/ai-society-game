@@ -205,6 +205,22 @@ export function sampleId(sample: Pick<PolicySample, 'bodyId' | 'tick' | 'action'
 }
 
 /**
+ * The suffix a reflex copy of a body carries (`reflexChoices` in the world's
+ * collective layer): a copy asked "what would this body do?", never a body that
+ * lived. A probe takes no act of its own, so no experience is filed under its
+ * name — the pool holds lives, and a probe lived nothing.
+ *
+ * It is here, beside the key of an experience, because the pool is what must
+ * never carry one: `normalizePolicy` drops any that an older build let in.
+ */
+export const PROBE_ID_SUFFIX = '~probe';
+
+/** Whether an id names a reflex copy rather than a body that lives in the world. */
+export function isProbeId(bodyId: string): boolean {
+  return bodyId.endsWith(PROBE_ID_SUFFIX);
+}
+
+/**
  * The weights, and everything a replay must have to produce the same lives.
  *
  * `w1`/`b1` are the input layer (features → hidden, row-major by hidden unit),
@@ -1039,9 +1055,10 @@ export function normalizePolicy(raw: unknown, seed: number): PolicyRecord {
       ? (baselineRaw.length ? baselineRaw.reduce((a: number, b: number) => a + b, 0) / baselineRaw.length : 0)
       : null;
   if (baseline === null) return fresh;
-  const pool = Array.isArray(r.pool)
+  const valid = Array.isArray(r.pool)
     ? r.pool.filter((s): s is PolicySample => !!s
       && typeof s.bodyId === 'string'
+      && !isProbeId(s.bodyId)
       && typeof s.tick === 'number'
       && Number.isFinite(s.tick)
       && typeof s.action === 'number'
@@ -1052,6 +1069,19 @@ export function normalizePolicy(raw: unknown, seed: number): PolicyRecord {
       && s.features.length === features
       && s.features.every((v) => typeof v === 'number' && Number.isFinite(v)))
     : [];
+  // An experience is its own key (`sampleId`): the same key filed twice is one
+  // experience, the latest filing of it. A pool written by an older build that
+  // let a reflex copy file its act carried the same key many times — the label
+  // then picked one life as two and a reload dropped the repeats (session 177).
+  const pool: PolicySample[] = [];
+  const keys = new Set<string>();
+  for (let i = valid.length - 1; i >= 0; i--) {
+    const key = sampleId(valid[i]);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    pool.push(valid[i]);
+  }
+  pool.reverse();
   const rec: PolicyRecord = {
     w1: (r.w1 as number[]).slice(),
     b1: (r.b1 as number[]).slice(),

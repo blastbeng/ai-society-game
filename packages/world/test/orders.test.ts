@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { PROBE_ID_SUFFIX } from '@ais/policy';
 import {
   BODY, BodyWorld, ORDER, STRUCTURE, decide, fatCapacity, findSpawn, glycogenCapacity,
   interpretClaim, normalizeOrder, openOrderFor, orderAgeDays, orderTakeable, ruleSignature, spawnBand,
   standingOrders, stepBodies, stepOrders, takeOrder, answerOrder, lapseOrder, releaseOrders, waterCapacity,
-  type ClaimContext, type OrderEvent, type Structure, type Technique, type WorkOrder,
+  type Body, type ClaimContext, type OrderEvent, type Structure, type Technique, type WorkOrder,
 } from '../src';
 
 /**
@@ -278,6 +279,49 @@ describe('end to end: the hand asks, a body that holds the idea answers with its
     const closed = stepOrders(world.ordersOf() as WorkOrder[], tick + 1);
     expect(closed.events.find((e) => e.kind === 'raised')?.structureId).toBe(heap.id);
     expect(closed.kept).toHaveLength(0);
+  });
+
+  it('a reflex copy asked about a request takes it for nobody and lapses nothing', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    const idea = sleepingRaiser();
+    body.techniques.push(idea);
+    const order = orderAt(idea, at.x, at.y);
+    world.setOrders([order]);
+    const probe: Body = { ...structuredClone(body), id: `${body.id}${PROBE_ID_SUFFIX}` };
+
+    decide(world, probe, TICK, [body]);
+    // The copy shows what the body would do (it would answer the ask) and leaves
+    // the request exactly as it found it: no taker, nothing raised.
+    expect(probe.action).toBe('build');
+    expect(probe.raising).not.toBeNull();
+    expect(order.takenBy).toBeNull();
+    expect(order.takenAt).toBeNull();
+    expect(world.structuresOf()).toHaveLength(0);
+
+    // A request the ground refuses is not lapsed by a question either.
+    let refused: { x: number; y: number } | null = null;
+    for (let r = 1; r <= ORDER.SEEK_TILES && !refused; r++) {
+      for (let dy = -r; dy <= r && !refused; dy++) {
+        for (let dx = -r; dx <= r && !refused; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (Math.hypot(dx, dy) >= ORDER.SEEK_TILES) continue;
+          const x = Math.round(at.x) + dx;
+          const y = Math.round(at.y) + dy;
+          const t = world.tile(x, y);
+          if (t.water || t.slope > STRUCTURE.MAX_SLOPE) refused = { x, y };
+        }
+      }
+    }
+    expect(refused).not.toBeNull();
+    const unreachable = orderAt(idea, refused!.x, refused!.y, { id: 'order:2' });
+    world.setOrders([unreachable]);
+    const fresh: Body = { ...structuredClone(body), id: `${body.id}${PROBE_ID_SUFFIX}` };
+    decide(world, fresh, TICK, [body]);
+    expect(unreachable.until).toBe(TICK + ORDER.LIFE_MINUTES);
+    expect(fresh.raising).toBeNull();
+    expect(fresh.action).not.toBe('build');
   });
 
   it('leaves the ask standing when no body holds the shape of idea it names', () => {

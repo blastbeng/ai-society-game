@@ -40,7 +40,7 @@ import {
 import { answerOrder, lapseOrder, openOrderFor, takeOrder, type WorkOrder } from './orders';
 import { forgetWord, type Lexeme } from './lexicon';
 import { nameText, type PersonName } from './naming';
-import { pruneCuration, type PolicyRecord, type PolicySample } from '@ais/policy';
+import { isProbeId, pruneCuration, sampleId, type PolicyRecord, type PolicySample } from '@ais/policy';
 import {
   chooseDiscretionary, learningOf, newBodyPolicy, normalizeBodyPolicy, noteGain, recordSituation, settlePolicy,
   situationVector, trainBodyPolicy, trainPolicy, type BodyPolicyState, type LearningVerdict, type NeedsAt,
@@ -964,6 +964,16 @@ export class BodyWorld {
   learn(sample: PolicySample): void {
     const policy = this.policy;
     if (!policy) return;
+    // An experience is its own key (`sampleId`): the same key filed again is
+    // that one life written again, never a second experience of it. A copy that
+    // re-closed the same open act used to flood the window with one key
+    // (session 177: measured as a reload that dropped duplicate picks).
+    const key = sampleId(sample);
+    const at = policy.pool.findIndex((s) => sampleId(s) === key);
+    if (at >= 0) {
+      policy.pool[at] = sample;
+      return;
+    }
     policy.pool.push(sample);
     if (policy.pool.length > POLICY.POOL) {
       policy.pool.splice(0, policy.pool.length - POLICY.POOL);
@@ -2912,6 +2922,10 @@ function takeQuietVerb(
 
 export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] = [], grid?: BodyGrid<Body>): void {
   if (body.cause) return;
+  // A reflex copy (`PROBE_ID_SUFFIX`) is a question about what this body would
+  // do, never a life: it closes no act, files no experience and takes no
+  // request. Everything the copy works out stays on the copy.
+  const probe = isProbeId(body.id);
   body.lastDecision = tick;
   body.engaged = false;
   // A share errand's object belongs to the decision that opened it: any other
@@ -2956,7 +2970,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * from nothing else.
    */
   const needs = needsNow(body);
-  settleAct(world, body, tick, true);
+  // A probe still carries the member's open act in its copy: closing it there
+  // would file the same life again under a name nobody lives by (`learn` would
+  // take it for a second experience), and the member closes its own once.
+  if (!probe) settleAct(world, body, tick, true);
   // The eyes reach further by day than by night, and further under a full moon
   // than under a new one: the ears do not care about either.
   const sightTiles = sightTilesOf(body, tick, daylight);
@@ -3589,9 +3606,11 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         offered.order.x, offered.order.y, tick,
       );
       if (!plan.structure) {
-        world.lapseOrder(offered.order.id, tick);
+        // A probe asks the ground on the member's behalf and leaves the request
+        // exactly as it found it: no lap, no taker.
+        if (!probe) world.lapseOrder(offered.order.id, tick);
       } else if (startRaising(world, body, tick, offered.technique, { x: offered.order.x, y: offered.order.y })) {
-        world.takeOrder(offered.order.id, body.id, tick);
+        if (!probe) world.takeOrder(offered.order.id, body.id, tick);
         // The errand `startRaising` wrote stands on the heap's own site, which the
         // plan above already read from the same ground and the same place: the
         // body walks to where the matter will stand, not to the point of the ask.

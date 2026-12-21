@@ -238,4 +238,14 @@ describe('a body keeps its own policy checkpoint on the shared network', () => {
     expect(POLICY.PERSONAL_MIN_SAMPLES).toBeLessThanOrEqual(POLICY.PERSONAL_BATCH);
     expect(POLICY.PERSONAL_TRAIN_EVERY_MINUTES).toBeGreaterThan(0);
   });
+
+  it('files one experience per key: the same act written again is the same experience', () => {
+    const { world, policy, bodies } = band(9108);
+    const a = bodies[0];
+    const sample: PolicySample = { bodyId: a.id, tick: 100, features: features(), action: 1, gain: 0.2 };
+    world.learn(sample);
+    world.learn({ ...sample, gain: 0.4 });
+    expect(policy.pool).toHaveLength(1);
+    expect(policy.pool[0].gain).toBe(0.4);
+  });
 });

@@ -441,4 +441,21 @@ describe('what a batch is made of', () => {
     const back = normalizeWorldPolicy(JSON.parse(JSON.stringify(policy)), 4242);
     expect(back.curation).toEqual(c);
   });
+
+  it('holds one experience per key and none of a reflex copy (session 177)', () => {
+    // A pool written by a build that let a reflex copy file its act carried the
+    // same key many times. On load the repeats and the copies are dropped, and
+    // the latest filing of a key is the one the pool keeps.
+    const rec = lived(12);
+    const first = rec.pool[3];
+    rec.pool.push({ ...first, gain: first.gain + 0.5 });
+    rec.pool.push({ ...rec.pool[0], bodyId: `${rec.pool[0].bodyId}~probe` });
+    const back = normalizeWorldPolicy(JSON.parse(JSON.stringify(rec)), 4242);
+    expect(back.pool).toHaveLength(12);
+    expect(new Set(back.pool.map(sampleId)).size).toBe(back.pool.length);
+    expect(back.pool.some((s) => s.bodyId.endsWith('~probe'))).toBe(false);
+    const kept = back.pool.find((s) => sampleId(s) === sampleId(first))!;
+    expect(kept).toBeDefined();
+    expect(kept.gain).toBeCloseTo(first.gain + 0.5, 9);
+  });
 });

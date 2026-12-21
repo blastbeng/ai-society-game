@@ -21,6 +21,7 @@
  * and an answer that either lands on the bodies or does not.
  */
 
+import { PROBE_ID_SUFFIX } from '@ais/policy';
 import { COLLECTIVE } from './params';
 import { notePractice, type Practice } from './norm';
 import {
@@ -109,13 +110,14 @@ export function collectiveCandidate(world: BodyWorld, bodies: Body[], tick: numb
  * What each member's own body was about to do, before the group said anything.
  *
  * It is the reflex layer itself, run on a copy: no second opinion about what a
- * body wants, no formula copied from `decide`. The copy carries a marked id so
- * that a route the reflex worked out is not left in the world's cache under the
- * name of a body that never walked it.
+ * body wants, no formula copied from `decide`. The copy is marked as a probe
+ * (`PROBE_ID_SUFFIX`): a question, not a life. It files no experience, takes no
+ * work request and leaves no route in the world's cache under the name of a
+ * body that never walked it.
  */
 export function reflexChoices(world: BodyWorld, cluster: CollectiveCluster, tick: number, band: Body[]): ReflexChoice[] {
   return cluster.members.map((member) => {
-    const probe: Body = { ...structuredClone(member), id: `${member.id}~probe`, intent: null };
+    const probe: Body = { ...structuredClone(member), id: `${member.id}${PROBE_ID_SUFFIX}`, intent: null };
     decide(world, probe, tick, band);
     world.setRoute(probe.id, '', null);
     return {
