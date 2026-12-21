@@ -1,5 +1,5 @@
 import type {
-  BodySheetView, ChronicleEvent, ClimateFieldView, ClimateHistoryView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
+  BodySheetView, ChronicleEvent, ClimateFieldView, ClimateHistoryView, EraHistoryView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
   LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, OrderView, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 import type { ChronPage } from './ui/chroniclepages';
@@ -69,6 +69,11 @@ export const api = {
     const query = q.toString();
     return request(`/api/world/climate${query ? `?${query}` : ''}`);
   },
+  /**
+   * The world's own eras (S7, issue #13): each era opens when a new generation
+   * is first born and its label is composed of the world's own counts.
+   */
+  eras: (): Promise<EraHistoryView> => request('/api/world/eras'),
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),
   /** A reset is a new world: no seed means the engine picks one. */

@@ -2242,9 +2242,35 @@ export function noteLost(rt: WorldRuntime, record: { signature: string; conceptI
 /**
  * Fold one slice of body events into the archive, and say so in the chronicle
  * when a record that had been lost has come back.
+ *
+ * A death is one of the ways an idea leaves the world: the body that dies still
+ * stands in the band with its cause set (its decay is what takes it out of the
+ * state), so its own techniques are read here, and an idea whose last living
+ * holder just died is closed in the archive on the same minute — exactly as one
+ * the last holder forgot. Before this, an idea whose last holder died stayed
+ * open in the archive for ever and its return could never be a rediscovery.
  */
-function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
+export function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
   for (const event of events) {
+    if (event.kind === 'death') {
+      const deadId = typeof event.data.bodyId === 'string' ? event.data.bodyId : '';
+      if (!deadId) continue;
+      const dead = rt.sim.bodies.find((b) => b.id === deadId);
+      if (!dead) continue;
+      for (const technique of dead.techniques) {
+        const signature = ruleSignature(technique.rule);
+        // An archive entry is closed only for an idea the archive knows of: a
+        // technique carried by a legacy snapshot is not invented as lost here.
+        if (!rt.sim.codexHistory.some((e) => e.signature === signature)) continue;
+        noteLost(rt, {
+          signature,
+          conceptId: technique.concept.id,
+          kind: technique.concept.kind,
+          label: technique.concept.label,
+        }, tick);
+      }
+      continue;
+    }
     if (event.kind !== 'technique') continue;
     const data = event.data as Record<string, unknown>;
     const signature = typeof data.signature === 'string' ? data.signature : null;

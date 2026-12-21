@@ -36,6 +36,7 @@ import {
   CLIMATE_KINDS, CLIMATE_PAGE_ROWS, CLIMATE_PAGE_ROWS_MAX,
   climateEventView, climateHistoryOfStore, isClimateKind,
 } from './climate-history';
+import { eraHistoryOfStore } from './era-history';
 
 const COOKIE = 'ais_session';
 const SESSION_DAYS = 7;
@@ -1806,6 +1807,29 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       events,
       page: { total, limit, cursor: last ? last.id : null, hasMore, filter: kind ?? 'all' },
     };
+  });
+
+  /**
+   * The world's own eras (S7, issue #13).
+   *
+   * Read off the chronicle and nothing else: each era opens the first minute a
+   * new generation is born into the world and its label is composed of the
+   * world's own counts (lineage depth, lives begun and ended, ideas first seen,
+   * lost and rediscovered, grounds taken, groups come apart). There is no
+   * calendar of named ages and no authored label: the shape is fixed
+   * (`ais-era-history/1`) so two seeds compare field by field, the record is
+   * walked in `ERA_SCAN_PAGE` pages and never cut, and `?download=1` names the
+   * file the same way the other exports do.
+   */
+  app.get('/api/world/eras', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const q = req.query as { download?: string };
+    const history = eraHistoryOfStore(store, { world: rt.row.id, seed: rt.row.seed, tick: rt.row.tick });
+    if (q.download === '1' || q.download === 'true') {
+      reply.header('Content-Disposition', `attachment; filename="ais-eras-${rt.row.seed}-${Math.round(rt.row.tick)}.json"`);
+    }
+    return history;
   });
 
   /**

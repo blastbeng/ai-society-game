@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { codexOf, interpretClaim, nameIdea, ruleSignature, type Technique } from '@ais/world';
-import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, stepRuntime, type WorldRuntime } from '../src/sim';
+import { createRuntime, noteLost, noteProduced, prepareSave, settleCodex, stateDigest, stepRuntime, type WorldRuntime } from '../src/sim';
 
 /**
  * The Codex's memory of what has existed, and what a *rediscovery* is.
@@ -76,6 +76,39 @@ describe('the world remembers what has existed', () => {
     // And a third body working it out is one more holder, not a return.
     expect(noteProduced(rt, record(technique('b-3:60')), 60)).toBeNull();
     expect(rt.sim.codexHistory[0].rediscoveries).toBe(0);
+  });
+
+  it('marks an idea lost when its last living holder dies, and calls its return a rediscovery', () => {
+    const rt = runtime();
+    const body = rt.sim.bodies[0];
+    const first = technique(`${body.id}:0`);
+    body.techniques.push(first);
+    noteProduced(rt, record(first), 10);
+    // The only holder dies: the archive closes the idea on the same minute.
+    body.cause = 'age';
+    body.diedAt = 100;
+    body.decay = 0;
+    settleCodex(rt, [{ kind: 'death', severity: 1, data: { bodyId: body.id, cause: 'age' } }], 100);
+    expect(rt.sim.codexHistory[0].until).toBe(100);
+    // Somebody who never knew it works it out again: a rediscovery, not a first invention.
+    const back = noteProduced(rt, record(technique('b-7:200')), 200);
+    expect(back?.conceptId).toBe(first.concept.id);
+    expect(rt.sim.codexHistory[0].rediscoveries).toBe(1);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+  });
+
+  it('leaves an idea open when another living holder still has it while one dies', () => {
+    const rt = runtime();
+    const [a, b] = rt.sim.bodies;
+    const first = technique(`${a.id}:0`);
+    a.techniques.push(first);
+    b.techniques.push(technique(`${b.id}:0`));
+    noteProduced(rt, record(first), 10);
+    a.cause = 'age';
+    a.diedAt = 50;
+    a.decay = 0;
+    settleCodex(rt, [{ kind: 'death', severity: 1, data: { bodyId: a.id, cause: 'age' } }], 50);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
   });
 
   it('survives a snapshot: the archive is state, like everything the world knows of itself', () => {

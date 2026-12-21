@@ -3,10 +3,11 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, CampView, ChronicleEvent, ClimateHistoryView, CollectiveView, ConceptView, FrameInfo,
+  BodyView, CampView, ChronicleEvent, ClimateHistoryView, CollectiveView, ConceptView, EraHistoryView, FrameInfo,
   PublicWorld, SessionUser, StructureView,
   WorldState,
 } from '../types';
+import { eraLabel } from './era';
 import { api } from '../api';
 import { BodySheetLive, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
@@ -217,6 +218,7 @@ function WorldDrawer({
         </div>
       </div>
 
+      <EraPanel key={`era-${world?.seed ?? 0}`} lang={lang} />
       <ClimateHistoryPanel key={world?.seed ?? 0} lang={lang} />
 
       {/* The hand does not act from here. Everything that touches the world is
@@ -284,6 +286,57 @@ function WorldDrawer({
       {/* The shared mind of the band: one policy, learned from the same experiences. */}
       <MindPanel lang={lang} policy={policy} />
     </>
+  );
+}
+
+/**
+ * The world's own eras (S7, issue #13): a new era opens the first minute a new
+ * generation is born, and its label is composed of the counts the world itself
+ * recorded inside it — lives, ideas, losses, returns, places, groups. Never a
+ * written calendar and never a name the engine chose.
+ */
+function EraPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [history, setHistory] = useState<EraHistoryView | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.eras()
+      .then((h) => { if (alive) setHistory(h); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []);
+  const current = history && history.eras.length ? history.eras[history.eras.length - 1] : null;
+  const days = current ? Math.max(1, Math.round(current.minutes / WORLD.MINUTES_PER_DAY)) : null;
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.eraHistory}</div>
+      <p className="sheet-hint">{t.eraHistoryHint}</p>
+      {failed ? <p className="sheet-hint">{t.eraHistoryUnavailable}</p> : null}
+      {current && history ? (
+        <>
+          <p className="sheet-hint">{eraLabel(current, lang)}</p>
+          <div className="stat-grid two">
+            <Stat label={t.eraGeneration} value={String(current.label.generation)} />
+            <Stat label={t.eraBirths} value={String(current.label.births)} />
+            <Stat label={t.eraDeaths} value={String(current.label.deaths)} />
+            <Stat label={t.eraIdeas} value={String(current.label.ideas)} />
+            <Stat label={t.eraIdeasLost} value={String(current.label.ideasLost)} />
+            <Stat label={t.eraIdeasRediscovered} value={String(current.label.ideasRediscovered)} />
+            <Stat label={t.eraPlaces} value={String(current.label.placesFounded)} />
+            <Stat label={t.eraPeoples} value={String(current.label.peoplesFounded)} />
+            <Stat label={t.eraSpan} value={days !== null ? `${days} ${t.days}` : '—'} />
+            <Stat label={t.eraCount} value={String(history.eras.length)} />
+          </div>
+        </>
+      ) : null}
+      <button
+        className="wide-btn"
+        onClick={() => window.open('/api/world/eras?download=1', '_blank', 'noopener')}
+      >
+        {t.eraExport}
+      </button>
+    </div>
   );
 }
 

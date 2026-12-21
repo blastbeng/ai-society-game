@@ -761,6 +761,49 @@ export interface GroundView {
   };
 }
 
+/** One era's label: only counts of what the world's own record holds (S7, issue #13). */
+export interface EraLabelView {
+  generation: number;
+  births: number;
+  deaths: number;
+  ideas: number;
+  ideasLost: number;
+  ideasRediscovered: number;
+  placesFounded: number;
+  peoplesFounded: number;
+}
+
+/** One era of the world's own history, as `/api/world/eras` serves it. */
+export interface EraRecordView {
+  index: number;
+  since: number;
+  until: number | null;
+  minutes: number;
+  open: boolean;
+  label: EraLabelView;
+}
+
+/**
+ * The world's own eras as `/api/world/eras` exports them: a generation opens an
+ * era and its label is composed of the world's own counts, never a calendar.
+ */
+export interface EraHistoryView {
+  format: string;
+  provenance: {
+    world: string;
+    seed: number;
+    source: string;
+    kinds: string[];
+    tick: number;
+    firstTick: number | null;
+    lastTick: number | null;
+    minutes: number;
+  };
+  eras: EraRecordView[];
+  totals: Omit<EraLabelView, 'generation'>;
+  deepestGeneration: number;
+}
+
 /** One reading's summary over the recorded climate samples (S7, issue #13). */
 export interface ClimateReadingView {
   min: number | null;
