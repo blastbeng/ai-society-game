@@ -22,6 +22,7 @@ import { POLICY, labelWorldBatch } from '@ais/world';
 import { curationObservation, curationPrompt, parseCuration } from '@ais/world/will';
 import { sampleId, type PolicyRecord } from '@ais/policy';
 import { Store, loadAppSecret } from '../apps/server/src/db';
+import { partsToState } from '../apps/server/src/sim';
 import { deriveKey } from '../apps/server/src/auth';
 import { loadLlmRuntime } from '../apps/server/src/llm-settings';
 
@@ -198,7 +199,10 @@ async function main(): Promise<number> {
       say(`  no world "${worldId}" in ${dbFile}: nothing to ask about`);
       failed++;
     } else {
-      const state = JSON.parse(row.sim_state) as { policy?: PolicyRecord };
+      // A world saved since session 182 keeps its state in `world_parts`, one
+      // row per member; one written before that is a single document.
+      const parts = store.readWorldParts(worldId);
+      const state = (parts.length ? partsToState(parts) : JSON.parse(row.sim_state || '{}')) as { policy?: PolicyRecord };
       const rec = state.policy;
       if (!rec || !Array.isArray(rec.pool) || rec.pool.length === 0) {
         say('  this world has no policy pool yet: the question would be about nothing');

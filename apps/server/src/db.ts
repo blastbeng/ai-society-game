@@ -50,6 +50,22 @@ export interface WorldRow {
   updated_at: number;
 }
 
+/**
+ * One member of a world's hot state as it is stored: the JSON of one top-level
+ * member (`bodies`, `policy`, `settlements`, …) and its place in the state's own
+ * key order (`ord`).
+ *
+ * The order is kept so that a state read back from its parts serialises to the
+ * same document, key for key and byte for byte, as the one document the old
+ * layout held — which is what keeps the digest of the world unchanged across
+ * the migration.
+ */
+export interface StatePart {
+  part: string;
+  ord: number;
+  json: string;
+}
+
 export interface EventRow {
   id: number;
   world_id: string;
@@ -511,6 +527,27 @@ export class Store {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (world_id, seq)
       ) WITHOUT ROWID;
+      -- The hot state, one row per member (session 182, S7 issue #14).
+      --
+      -- Until this table a save rewrote `worlds.sim_state` whole — 11.5 MB on
+      -- the deployed world, stringified and updated in place on every save — so
+      -- the bytes written grew with the age of the world. The members of the
+      -- state move at their own rates: bodies every tick, policy every hour, a
+      -- settlement once in its life and never again. Each member is a row here
+      -- and a save writes only the rows whose JSON changed. `ord` is the
+      -- member's place in the state's key order, so a load reconstructs the
+      -- same document and the digest is unchanged. A snapshot written before
+      -- this table holds its state in `worlds.sim_state` and migrates on its
+      -- first save; `worlds.sim_state` stays in the schema for that and is
+      -- stored empty beside parts.
+      CREATE TABLE IF NOT EXISTS world_parts (
+        world_id TEXT NOT NULL,
+        part TEXT NOT NULL,
+        ord INTEGER NOT NULL,
+        json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (world_id, part)
+      ) WITHOUT ROWID;
     `);
     // A database written before the master admin existed keeps its users: the
     // column is added in place, never with a table rebuild.
@@ -720,10 +757,44 @@ export class Store {
     return !!row;
   }
 
-  saveWorld(world: WorldRow): void {
+  /**
+   * The parts of a world's hot state, in the state's own key order.
+   *
+   * A world saved before this layout existed has none: its state is the one
+   * document in `worlds.sim_state`, and `createRuntime` reads that instead. An
+   * empty list is how it knows.
+   */
+  readWorldParts(worldId: string): StatePart[] {
+    return this.db.prepare('SELECT part, ord, json FROM world_parts WHERE world_id = ? ORDER BY ord, part')
+      .all(worldId) as unknown as StatePart[];
+  }
+
+  /**
+   * Write the world's row and the parts of its state that moved.
+   *
+   * `worlds.sim_state` is stored empty: an empty document beside parts is how a
+   * load knows the state lives in `world_parts`. Only the parts handed in are
+   * written, so a save that changed one member of the state touches one part
+   * row and the small world row — never the whole state.
+   */
+  saveWorldParts(world: WorldRow, parts: ReadonlyArray<StatePart>): void {
+    const now = Date.now();
     this.db.prepare(`
-      UPDATE worlds SET tick = ?, speed = ?, paused = ?, sim_state = ?, updated_at = ? WHERE id = ?
-    `).run(world.tick, world.speed, world.paused ? 1 : 0, world.sim_state, Date.now(), world.id);
+      UPDATE worlds SET tick = ?, speed = ?, paused = ?, sim_state = '', updated_at = ? WHERE id = ?
+    `).run(world.tick, world.speed, world.paused ? 1 : 0, now, world.id);
+    if (!parts.length) return;
+    const upsert = this.db.prepare(`
+      INSERT INTO world_parts (world_id, part, ord, json, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(world_id, part) DO UPDATE SET ord = excluded.ord, json = excluded.json, updated_at = excluded.updated_at
+    `);
+    for (const p of parts) upsert.run(world.id, p.part, p.ord, p.json, now);
+  }
+
+  /** Drop parts of a state that no longer exist as members (a schema key retired). */
+  deleteWorldParts(worldId: string, parts: ReadonlyArray<string>): void {
+    if (!parts.length) return;
+    const drop = this.db.prepare('DELETE FROM world_parts WHERE world_id = ? AND part = ?');
+    for (const part of parts) drop.run(worldId, part);
   }
 
   /**
@@ -737,6 +808,9 @@ export class Store {
     // The journal is the record of the world that is gone: a reset is a new world
     // under the same name, and its answers are not the new one's.
     this.db.prepare('DELETE FROM decision_journal WHERE world_id = ?').run(worldId);
+    // The parts of the state go with the world: the next save writes the new
+    // world's own parts, never a row of the world that is gone.
+    this.db.prepare('DELETE FROM world_parts WHERE world_id = ?').run(worldId);
     this.db.prepare('UPDATE worlds SET seed = ?, tick = 0, speed = 1, paused = 0, sim_state = \'{}\', updated_at = ? WHERE id = ?')
       .run(seed, Date.now(), worldId);
     // The journal keeps what the world that is gone did — the audit reads it, and

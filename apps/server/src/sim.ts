@@ -24,7 +24,7 @@ import {
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
-import type { Store, WorldRow } from './db';
+import type { StatePart, Store, WorldRow } from './db';
 import type { JournalEntry } from './deliberate';
 
 export interface SimState {
@@ -324,6 +324,16 @@ export interface WorldRuntime {
   journalLoaded: number;
   /** The digest of the entries already written, carried forward by each save. */
   journalHash: string;
+  /**
+   * The parts of the hot state as they were last written or loaded, keyed by
+   * member name: what a save compares against to write only what moved.
+   *
+   * Empty (`null`) for a runtime that has never held a stored layout — a fresh
+   * world, a legacy single-document snapshot, a test runtime — whose first save
+   * writes every part and fills the map. Never state: it is not in the snapshot
+   * and not in the digest, only the bytes `world_parts` already holds.
+   */
+  parts: Map<string, { ord: number; json: string }> | null;
 }
 
 const SPAWN_CACHE = new Map<number, SpawnPoint>();
@@ -436,9 +446,23 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
    */
   const written = store ? store.countJournal(row.id) : 0;
   const tail = store ? store.readJournalTail(row.id, WORLD.JOURNAL_TAIL_ENTRIES) : [];
+  /**
+   * Since session 182 the hot state lives in `world_parts`, one row per member,
+   * written only when it moved (S7 issue #14). A snapshot written before that
+   * layout is one document in `worlds.sim_state` and is read here once, its
+   * first save migrating it part by part. An empty `sim_state` with no parts is
+   * not a fresh world — a fresh world carries `'{}'` — so it is refused rather
+   * than read as an empty planet.
+   */
+  const storedParts = store ? store.readWorldParts(row.id) : [];
+  if (!storedParts.length && row.sim_state === '') {
+    throw new Error(`world ${row.id} has no state: sim_state is empty and world_parts holds no part`);
+  }
   let sim: SimState;
   try {
-    const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
+    const parsed = (storedParts.length
+      ? partsToState(storedParts)
+      : JSON.parse(row.sim_state || '{}')) as unknown as Partial<SimState>;
     if (parsed.prevCategory && typeof parsed.prevTemp === 'number') {
       // A body saved by an older build is brought up to the current record
       // (stature, pregnancy, parentage) instead of being read as a half-object.
@@ -651,6 +675,11 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
     // pages: 276 MB of journal never sits in memory as one string, and the
     // digest a save continues is the digest of the whole record.
     journalHash: store && written > 0 ? store.foldJournal(row.id, 0, written, journalDigestOf) : '',
+    // A part layout read from disk is what the next save compares against; a
+    // legacy document or a fresh world has none yet and writes every part once.
+    parts: storedParts.length
+      ? new Map(storedParts.map((p) => [p.part, { ord: p.ord, json: p.json }]))
+      : null,
   };
   /**
    * A runtime opened from a snapshot stands on the same world a runtime that
@@ -2522,6 +2551,9 @@ export function resetJournal(rt: WorldRuntime): void {
   rt.journalSaved = 0;
   rt.journalLoaded = 0;
   rt.journalHash = '';
+  // The parts of the world that is gone are rows of the old state: the new
+  // world's first save writes every part and clears the cache.
+  rt.parts = null;
 }
 
 /**
@@ -2542,6 +2574,77 @@ export function digestOf(row: WorldRow, hotJson: string, journalHash: string, ev
   const hash = createHash('sha256');
   hash.update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|`);
   hash.update(hotJson);
+  hash.update(`|${journalHash}|${eventCount}`);
+  return hash.digest('hex').slice(0, 16);
+}
+
+/**
+ * The hot state as parts: one JSON string per top-level member, in the state's
+ * own key order (session 182, S7 issue #14).
+ *
+ * `hotState` is the document a save used to build whole — every member inside
+ * one string. A member of the state moves at its own rate (the bodies each
+ * tick, the policy each hour, a settlement once and never again), so the save
+ * compares these strings against the ones already stored and writes only the
+ * members whose bytes changed. The parts together are still exactly that
+ * document: `digestOfParts` over them hashes the same bytes as `digestOf` over
+ * `JSON.stringify(hotState(sim))` (pinned in `apps/server/test/digest.test.ts`).
+ *
+ * A member whose JSON is `undefined` (a key JSON.stringify would omit) is not a
+ * part either.
+ */
+export function stateParts(sim: SimState): StatePart[] {
+  const hot = hotState(sim) as unknown as Record<string, unknown>;
+  const parts: StatePart[] = [];
+  for (const key of Object.keys(hot)) {
+    const json = JSON.stringify(hot[key]);
+    if (json === undefined) continue;
+    parts.push({ part: key, ord: parts.length, json });
+  }
+  return parts;
+}
+
+/**
+ * Put a state back together from its parts, in the order they were written.
+ *
+ * The key order is part of the state: a document rebuilt in another order would
+ * hash differently and a reload would no longer be the world that was saved
+ * (the defect two suites caught in session 101 on a bond's clock).
+ */
+export function partsToState(parts: ReadonlyArray<StatePart>): Record<string, unknown> {
+  const ordered = [...parts].sort((a, b) => a.ord - b.ord || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
+  const state: Record<string, unknown> = {};
+  for (const p of ordered) state[p.part] = JSON.parse(p.json);
+  return state;
+}
+
+/**
+ * The digest of a state written as parts: the same hash as `digestOf` over the
+ * one document `JSON.stringify(hotState(sim))`.
+ *
+ * Hashed member by member straight into the hash instead of joined into one
+ * string first: the bytes fed to SHA-256 are the document's own (`{"bodies":[…
+ * ],"camps":[…]}`, the quoted key, the colon, the commas), so a state saved in
+ * parts and a state saved as one document have the same digest, and a deep
+ * world's save does not build a second copy of the whole state to hash it.
+ */
+export function digestOfParts(
+  row: WorldRow,
+  parts: ReadonlyArray<StatePart>,
+  journalHash: string,
+  eventCount: number,
+): string {
+  const ordered = [...parts].sort((a, b) => a.ord - b.ord || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
+  const hash = createHash('sha256');
+  hash.update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|`);
+  hash.update('{');
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (i > 0) hash.update(',');
+    hash.update(JSON.stringify(ordered[i].part));
+    hash.update(':');
+    hash.update(ordered[i].json);
+  }
+  hash.update('}');
   hash.update(`|${journalHash}|${eventCount}`);
   return hash.digest('hex').slice(0, 16);
 }
@@ -2626,7 +2729,11 @@ export function nextSaveIntervalMs(
   return Math.min(ceil, Math.max(floor, Math.round(prev * ratio)));
 }
 
-/** Persist runtime state with the world row so a restart continues the same history. */
+/**
+ * The whole state as one document, for a caller that wants a file or a test
+ * fixture (the snapshot export, `scripts/measure-conflict.ts`'s reload probe).
+ * The live save no longer writes this way: see `applySavedWorld`.
+ */
 export function prepareSave(rt: WorldRuntime): WorldRow {
   return { ...rt.row, sim_state: JSON.stringify(rt.sim) };
 }
@@ -2636,8 +2743,16 @@ export function prepareSave(rt: WorldRuntime): WorldRow {
  *
  * This is the one door a save goes through in the server, so the digest a screen
  * reads is always the digest of the last state on disk (see `WorldRuntime.digest`).
- * The JSON is built once here — the save needs it — and the digest is one pass
- * over that string instead of a walk of the object.
+ * Since session 182 (S7 issue #14) the hot state is written **a part at a time**:
+ * each top-level member has its own row in `world_parts` and only the parts
+ * whose JSON differs from what was last written are sent to SQLite. A save that
+ * moved the bodies and the policy writes those two rows, not the settlements,
+ * the conflicts or the archive that did not change. The digest is still the same
+ * hash over the same document (`digestOfParts`): the parts are joined into one
+ * SHA-256 pass, never into one string.
+ *
+ * The journal stays its own append-only table: the snapshot is the hot state,
+ * and a save appends only the entries the world produced since the last one.
  */
 export function applySavedWorld(store: Store, rt: WorldRuntime): void {
   const total = rt.sim.journal.length;
@@ -2656,14 +2771,36 @@ export function applySavedWorld(store: Store, rt: WorldRuntime): void {
   const start = rt.journalLoaded ?? 0;
   const fresh = start < total ? rt.sim.journal.slice(start) : [];
   /**
-   * The snapshot is the hot state: the journal is *not* in it. As a member of
-   * this JSON it was 42 MB of 46.6 MB rewritten on every save — measured at 556
+   * The snapshot is the hot state: the journal is *not* in it (its `journal`
+   * part is the empty list, as it was in the one document). As a member of that
+   * document it was 42 MB of 46.6 MB rewritten on every save — measured at 556
    * MB/min of SD-card writes on the deployed world, session 93 — while being the
-   * one part of the state that never changes once an entry is written. It has its
-   * own table now, and a save appends only the entries it does not have.
+   * one part of the state that never changes once an entry is written. It has
+   * its own table, and a save appends only the entries it does not have.
    */
-  const saved = { ...rt.row, sim_state: JSON.stringify(hotState(rt.sim)) };
-  store.saveWorld(saved);
+  const saved = { ...rt.row, sim_state: '' };
+  const parts = stateParts(rt.sim);
+  const changed: StatePart[] = [];
+  for (const p of parts) {
+    const known = rt.parts?.get(p.part);
+    if (!known || known.json !== p.json || known.ord !== p.ord) changed.push(p);
+  }
+  store.saveWorldParts(saved, changed);
+  // A member that no longer exists (a key retired from the record) must not
+  // come back on the next load as a row nobody overwrote.
+  if (rt.parts) {
+    const live = new Set(parts.map((p) => p.part));
+    const gone = [...rt.parts.keys()].filter((k) => !live.has(k));
+    if (gone.length) {
+      store.deleteWorldParts(saved.id, gone);
+      for (const k of gone) rt.parts.delete(k);
+    }
+  }
+  if (!rt.parts) rt.parts = new Map();
+  for (const p of changed) rt.parts.set(p.part, { ord: p.ord, json: p.json });
+  // The runtime no longer carries the legacy document either: the state on disk
+  // is the parts, and the row it mirrors is the small one.
+  rt.row.sim_state = '';
   if (fresh.length) {
     store.appendJournal(saved.id, (rt.journalSaved ?? 0), fresh, Date.now());
     rt.journalHash = journalDigest(rt.journalHash || '', fresh);
@@ -2676,5 +2813,5 @@ export function applySavedWorld(store: Store, rt: WorldRuntime): void {
   } else {
     rt.journalLoaded = total;
   }
-  rt.digest = digestOf(saved, saved.sim_state, rt.journalHash || '', store.countEvents(saved.id));
+  rt.digest = digestOfParts(saved, parts, rt.journalHash || '', store.countEvents(saved.id));
 }

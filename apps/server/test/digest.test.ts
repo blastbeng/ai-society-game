@@ -7,8 +7,8 @@ import { WORLD, fedBy } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import type { WorldRow } from '../src/db';
 import {
-  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, journalTotal, liveJournalHash, prepareSave,
-  stateDigest, stepRuntime, type SimState, type WorldRuntime,
+  applySavedWorld, createRuntime, digestOf, digestOfParts, hotState, journalDigest, journalTotal, liveJournalHash,
+  partsToState, prepareSave, stateDigest, stateParts, stepRuntime, type SimState, type WorldRuntime,
 } from '../src/sim';
 
 /**
@@ -126,6 +126,28 @@ describe('the digest is a function of the whole state, computed in pieces', () =
     expect(stateDigest(row, awkward, 0)).toBe(writtenDigest(row, awkward, 0));
   });
 
+  it('hashes a state written as parts to the same digest as the one document', () => {
+    // Session 182: the hot state is stored one member at a time (`world_parts`),
+    // and the digest is still the hash of the same document — byte for byte.
+    const row = rowOf(42, 960.5);
+    const journal = journalDigest('', rt.sim.journal ?? []);
+    expect(digestOfParts(row, stateParts(rt.sim), journal, 3))
+      .toBe(digestOf(row, JSON.stringify(hotState(rt.sim)), journal, 3));
+
+    const awkward = {
+      hole: undefined,
+      nothing: null,
+      nan: Number.NaN,
+      inf: Number.POSITIVE_INFINITY,
+      quoted: 'a"b\\c\nd\te\u00e9\u001f',
+      list: [1, undefined, Number.NaN, 'x', null, { inner: [true, false] }],
+      emptyList: [] as unknown[],
+    } as unknown as SimState;
+    expect(digestOfParts(row, stateParts(awkward), '', 0)).toBe(stateDigest(row, awkward, 0));
+    // And put back together the parts are the same document, key for key.
+    expect(JSON.stringify(partsToState(stateParts(awkward)))).toBe(JSON.stringify(hotState(awkward)));
+  });
+
   it('is a function of the chronicle too, and of nothing that is not the state', () => {
     const row = rowOf(42, 960.5);
     const one = stateDigest(row, rt.sim, 1);
@@ -174,9 +196,13 @@ describe('a poll reads the digest of what the world wrote', () => {
     applySavedWorld(server.store, rt);
     const written = digestOf(rt.row, JSON.stringify(hotState(rt.sim)), liveJournalHash(rt), count);
     expect(rt.digest).toBe(written);
-    // And the row on disk is the hot state: the journal is a table, not a member.
+    // And what is on disk is the hot state split into its parts: the journal is
+    // a table, not a member (its part is the empty list), and the single
+    // document the old layout wrote is emptied.
     const row = server.store.getWorld(rt.row.id)!;
-    expect((safeParse(row.sim_state) as { journal?: unknown[] }).journal).toEqual([]);
+    const parts = server.store.readWorldParts(rt.row.id);
+    expect(row.sim_state).toBe('');
+    expect(safeParse(parts.find((p) => p.part === 'journal')!.json)).toEqual([]);
     // The table is the whole journal; the runtime holds its window (`journalTotal`
     // counts the rows plus what this runtime has produced since it was opened).
     expect(server.store.countJournal(rt.row.id)).toBe(journalTotal(rt));

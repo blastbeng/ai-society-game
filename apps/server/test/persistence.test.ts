@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORLD } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import {
-  applySavedWorld, createRuntime, digestOf, freshSimState, hotState, journalDigest, nextSaveIntervalMs, resetJournal,
-  spawnFor, type JournalEntry, type WorldRuntime,
+  applySavedWorld, createRuntime, digestOf, freshSimState, hotState, journalDigest, nextSaveIntervalMs, partsToState,
+  resetJournal, spawnFor, stateDigest, type JournalEntry, type WorldRuntime,
 } from '../src/sim';
 
 /**
@@ -85,18 +85,43 @@ describe('a save writes the hot state, and appends the journal', () => {
 
     applySavedWorld(server.store, rt);
     const row = server.store.getWorld(rt.row.id)!;
-    // The row is the hot state's size, not the world's: a tenth of it here, and
-    // the ratio grows with the age of the world.
-    expect(row.sim_state.length).toBeLessThan(whole / 10);
+    // Since session 182 the hot state is stored as parts, one row per member
+    // (`world_parts`), and the single-document column is empty. The parts are
+    // the hot state's own bytes — a tenth of `whole` here, and the ratio grows
+    // with the age of the world.
+    const parts = server.store.readWorldParts(rt.row.id);
+    expect(row.sim_state).toBe('');
+    expect(parts.length).toBeGreaterThan(10);
+    const storedBytes = parts.reduce((n, p) => n + Buffer.byteLength(p.json), 0);
+    expect(storedBytes).toBeLessThan(whole / 10);
     expect(server.store.countJournal(rt.row.id)).toBe(before + 2_000);
-    // The row on disk is a state with no journal at all: the state's own bytes,
-    // not a copy of the table next to it.
-    expect((JSON.parse(row.sim_state) as { journal: unknown[] }).journal).toEqual([]);
+    // Put back together in their stored order, the parts are the same document
+    // the old layout wrote, and the journal is its empty part.
+    expect(JSON.stringify(partsToState(parts))).toBe(JSON.stringify(hotState(rt.sim)));
+    expect((JSON.parse(parts.find((p) => p.part === 'journal')!.json) as unknown[])).toEqual([]);
     // And the window in memory is a window: the table kept 2 000 entries, the
     // runtime a tail of them (the deployed journal was 12 967 entries and 276 MB,
     // and holding it whole is what killed the process on 2026-12-05).
     expect(rt.sim.journal.length).toBeLessThanOrEqual(WORLD.JOURNAL_TAIL_ENTRIES * 2);
     expect(rt.sim.journal.length).toBeGreaterThan(0);
+  });
+
+  it('rewrites only the parts of the state that moved', () => {
+    // The state is on disk as parts (the test above saved it). Change one
+    // scalar member: a save must touch the world's own row and that one part,
+    // not the bodies, the camps or the archive that stand where they were.
+    const before = server.store.readWorldParts(rt.row.id);
+    const changes = (): number => (server.store.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+    applySavedWorld(server.store, rt);
+    const base = changes();
+    rt.sim.soil = rt.sim.soil > 0.5 ? rt.sim.soil - 0.1 : rt.sim.soil + 0.1;
+    applySavedWorld(server.store, rt);
+    // One UPDATE of `worlds` and one changed part (`soil`): nothing else.
+    expect(changes() - base).toBe(2);
+    const after = server.store.readWorldParts(rt.row.id);
+    expect(after.map((p) => p.part)).toEqual(before.map((p) => p.part));
+    const moved = after.filter((p, i) => p.json !== before[i].json).map((p) => p.part);
+    expect(moved).toEqual(['soil']);
   });
 
   it('keeps the order of the world, and a second save appends nothing', () => {
@@ -167,14 +192,31 @@ describe('a save writes the hot state, and appends the journal', () => {
     expect(legacy.journalSaved).toBe(0);
     expect(legacy.journalLoaded).toBe(0);
     expect(legacy.journalHash).toBe('');
+    // The digest the old single-document save wrote for this world.
+    const oldDigest = digestOf(legacy.row, JSON.stringify(hotState(legacySim)), journalDigest('', inline), 0);
 
     applySavedWorld(server.store, legacy);
     expect(server.store.countJournal('legacy')).toBe(inline.length);
-    expect((JSON.parse(server.store.getWorld('legacy')!.sim_state) as { journal: unknown[] }).journal).toEqual([]);
+    // The first save migrates the one document into `world_parts`: every member
+    // becomes a row, the single-document column is emptied, and the digest is
+    // the one the old layout wrote, to the character.
+    expect(server.store.getWorld('legacy')!.sim_state).toBe('');
+    const parts = server.store.readWorldParts('legacy');
+    expect(parts.length).toBeGreaterThan(10);
+    expect((JSON.parse(parts.find((p) => p.part === 'journal')!.json) as unknown[])).toEqual([]);
+    expect(legacy.digest).toBe(oldDigest);
     expect(legacy.journalHash).toBe(journalDigest('', inline));
-    // A repeated first save is not a second copy of the past.
+    // A repeated first save is not a second copy of the past, and rewrites no
+    // part: only the world's own row (its clock) changes.
+    const changes = (): number => (server.store.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+    const base = changes();
     applySavedWorld(server.store, legacy);
     expect(server.store.countJournal('legacy')).toBe(inline.length);
+    expect(changes() - base).toBe(1);
+    // A boot from the parts reads the same world back: same state, same digest.
+    const reopened = createRuntime(server.store.getWorld('legacy')!, server.store);
+    expect(JSON.stringify(hotState(reopened.sim))).toBe(JSON.stringify(partsToState(parts)));
+    expect(stateDigest(reopened.row, reopened.sim, 0, reopened.journalHash)).toBe(oldDigest);
   });
 
   it('a reset starts the journal over: the dead world is not in the new digest', () => {
@@ -188,6 +230,8 @@ describe('a save writes the hot state, and appends the journal', () => {
     // the world that wrote it.
     const seed = rt.row.seed;
     server.store.resetWorld(rt.row.id, seed);
+    // The dead world's parts are rows of the world that is gone: deleted with it.
+    expect(server.store.readWorldParts(rt.row.id)).toEqual([]);
     rt.row = server.store.getWorld(rt.row.id)!;
     rt.sim = freshSimState(seed, rt.spawn, 0);
     resetJournal(rt);
@@ -196,6 +240,7 @@ describe('a save writes the hot state, and appends the journal', () => {
     // The digest of the running world is the digest its own reboot computes: a
     // runtime that kept the dead `journalHash` hashed the new world with the old
     // record, and the value changed the moment the process reopened.
+    expect(server.store.readWorldParts(rt.row.id).length).toBeGreaterThan(10);
     const reopened = createRuntime(server.store.getWorld(rt.row.id)!, server.store);
     expect(reopened.journalHash).toBe('');
     expect(digestOf(reopened.row, JSON.stringify(hotState(reopened.sim)), reopened.journalHash,
