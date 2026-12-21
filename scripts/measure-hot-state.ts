@@ -122,8 +122,11 @@ function bumpMember(value: unknown): unknown {
  * The old single-document save: `worlds.sim_state` rewritten whole, the control.
  *
  * Each repetition writes a record that differs from the one the last repetition
- * left in the table — the tick moves and the clock moves with it — because an
- * unchanged cell is skipped by SQLite and would report 0 B and the no-op time.
+ * left in the table — the tick moves, the clock moves and the payload shifts —
+ * because an unchanged cell (or unchanged overflow pages, when only the small
+ * columns move) is skipped by SQLite and reports kilobytes for a megabyte row.
+ * The shifted payload is a leading space: still valid JSON, and every byte
+ * after it moves to a different offset so the whole overflow chain is written.
  */
 function writeSingle(store: Store, row: WorldRow, reps: number): { ms: number; wal: number } {
   const stmt = store.db.prepare(`
@@ -136,7 +139,8 @@ function writeSingle(store: Store, row: WorldRow, reps: number): { ms: number; w
     checkpoint(store);
     const before = walBytes();
     const t0 = process.hrtime.bigint();
-    stmt.run(row.tick + i, row.speed, row.paused ? 1 : 0, row.sim_state, baseUpdated + i + 1, row.id);
+    const variant = i === 0 ? row.sim_state : `${' '.repeat(i)}${row.sim_state}`;
+    stmt.run(row.tick + i, row.speed, row.paused ? 1 : 0, variant, baseUpdated + i + 1, row.id);
     const dt = msSince(t0);
     if (dt < best) best = dt;
     bytes = Math.max(0, walBytes() - before);
@@ -228,11 +232,16 @@ function measurePoint(
   const partsNow = stateParts(loaded.sim);
   let partsFullWriteMs = Infinity;
   let partsFullWalBytes = 0;
+  let partsId = '';
   for (let i = 0; i < reps; i += 1) {
     // Every repetition is a first save again, into its own scratch world: an
-    // empty cache writes every row, and a fresh id means the rows are new even
-    // when the state is the one the previous point already wrote.
-    loaded.row = { ...base, id: `bench-parts-${i}`, sim_state: '' };
+    // empty cache writes every row, and a scratch world per point means the
+    // rows are new (an INSERT, never a skipped identical cell) no matter what
+    // the previous point left behind.
+    const id = `bench-parts-${day}-${scale}-${i}`;
+    partsId = id;
+    insertWorld(store, id, base.seed);
+    loaded.row = { ...base, id, sim_state: '' };
     loaded.parts = null;
     loaded.journalSaved = 0;
     loaded.journalLoaded = 0;
@@ -247,7 +256,7 @@ function measurePoint(
   }
   checkpoint(store);
 
-  const storedRow = store.getWorld(`bench-parts-${reps - 1}`)!;
+  const storedRow = store.getWorld(partsId)!;
   const partsLoad = timed(reps, () => createRuntime({ ...storedRow }, store));
   const partsDigest = timed(reps, () => digestOfParts(storedRow, partsNow, '', 0));
 
@@ -350,7 +359,6 @@ async function run(): Promise<void> {
   // The WAL is not auto-checkpointed between the save and the reading of its size.
   store.db.exec('PRAGMA wal_autocheckpoint=0;');
   for (const id of ['bench-live', 'bench-single']) insertWorld(store, id, SEED);
-  for (let i = 0; i < Math.max(1, REPS); i += 1) insertWorld(store, `bench-parts-${i}`, SEED);
 
   const rt: WorldRuntime = createRuntime(store.getWorld('bench-live')!, store);
   const deliberator = new Deliberator({ client: null, minRealMs: 0 });
