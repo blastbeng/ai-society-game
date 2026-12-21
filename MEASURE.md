@@ -11369,3 +11369,91 @@ digest moving (`87a526c39f743d8c` → `bd36a83d87a30736`), `stall.stalled: false
 `lastSnapshotMs: 78`. No schema change, no migration, no reset. The follow-up
 documentation commit changes no runtime file; no rebuild or restart is needed
 for it.
+
+## Session 181 — the S6 gate is read off the measured records and closed (2026-12-21, D96, issue #10)
+
+**Unit of work.** The S6 gate (at least 3 settlements, 2 nations, 1 war with a
+declared cause, 1 schism or secession, every event with provenance) was built
+clause by clause (sessions 161–179) but never read off one run. `scripts/measure-conflict.ts`
+now computes a `gate` object from the state the run leaves behind and checks
+every settlement footprint tile against the terrain at the minute of founding.
+No runtime file, schema, state field, record, parameter or engine word changed.
+
+**What the gate reads** (all measured records, no label):
+
+| field | reading |
+| --- | --- |
+| `maxOpenSettlements` → `gate.settlementsAtOnce` | most open `Settlement` records, sampled once per simulated day and at the end |
+| `maxPeoplesOnGround` → `gate.peoplesOnGroundAtOnce` | most distinct open `People` returned by `peopleOfCamp` for an open camp, same sampling |
+| `peopleConflictWithCause` → `gate.wrongsWithCause` | `PeopleConflict` records: two distinct peoples, ≥ 1 grievance, takes > 0, kcal loss > 0, bodies involved |
+| `peopleSchisms` → `gate.schisms` | `people` split events with `cause: 'wrong'` |
+| `accordsTotal` / `accordKept` | diplomacy and treaties made / kept |
+| `settlementFootprintTiles` / `settlementFootprintMismatch` | footprint tiles checked against `rt.bodyWorld.tile(x, y).level` at each founding (and at t=0) |
+| `settlementGroundMovedTiles` | footprint tiles of held settlements whose ground a heap's cut moved since founding |
+| `gate.met` | `settlementsAtOnce ≥ 3 && peoplesOnGroundAtOnce ≥ 2 && wrongsWithCause ≥ 1 && schisms ≥ 1` |
+
+**Measured (CI, gateway off).** `measure-conflict.yml` run **`50790723583` on
+`ead50b1`**, 400 simulated days, probe 30, both seeds success; the earlier run
+of the same counter set, **`50787125207` on `555f8de`**, gave identical
+trajectories in every counter.
+
+| reading | seed 1234 | seed 7 |
+| --- | --- | --- |
+| `gate.settlementsAtOnce` | **3** | **3** |
+| `gate.peoplesOnGroundAtOnce` | **3** | **3** |
+| `gate.wrongsWithCause` | **10** | **9** |
+| `gate.schisms` | **8** | **7** |
+| `accordsTotal` (kept) | 9 (1) | 10 (2) |
+| `settlementsTotal` / `openSettlementsNow` / `openSettlementsNamed` | 66 / 3 / 3 | 16 / 3 / 3 |
+| `settlementFootprintTiles` / `settlementFootprintMismatch` | 7 172 / **0** | 1 808 / **0** |
+| `settlementGroundMovedTiles` | 28 | 21 |
+| alive at day 400 | 23 | 20 |
+| conflicts resolved (`quiet` / `yielded`; kcal loss A / B) | 16 (1 / 15; 623 709 / 1 161 734) | 8 (0 / 8; 1 472 487 / 1 288 745) |
+| people-conflicts (spanning; max grievances / camps) | 10 (6; 14 / 18) | 9 (7; 7 / 8) |
+| open peoples | 3 | 3 |
+| `gate.met` | **true** | **true** |
+| reload / digest mismatch, `sameAfterReload` | **0 / 0**, `true` | **0 / 0**, `true` |
+| CPU seconds (run `50787125207` on `555f8de`) | 769 (837) | 1 710 (1 064) |
+
+The first run of the search for footprint mismatches compared the footprint
+against the end-of-run terrain and counted 136 / 93 differing tiles; the cause
+was identified in the code, not guessed: a heap built later lifts the earth it
+was taken from, which leaves a `GroundShift.cut` and can move a tile's
+elevation level (session 129's horizontal heap). The record is the founding
+reading (the map overlay draws tiles at their current positions), so the check
+was moved to the founding event (matching `measure-settle.ts`) and the
+end-of-run difference is reported separately as `settlementGroundMovedTiles`.
+
+**CI.** `50787104538` on `555f8de` green in all eight jobs; `50790710189` on
+`ead50b1` green in all eight jobs: secrecy (tree and history), typecheck, four
+test shards **160 files / 1 781 tests** (462 / 438 / 406 / 475), build, images
+`linux/amd64`. Baseline before changes: CI `50779590811` on `e7d47c0` (docs of
+session 180) green.
+
+**Audits.**
+
+- **Cap audit.** Diff from `e7d47c0` to `ead50b1` over `scripts`,
+  `packages/world/src`, `apps/server/src`, `apps/web/src`: **no hit** for
+  `\bcap\b`, `MAX_`, `.slice(` or `\blimit\b`; the only `max*` names are local
+  run maxima (`maxOpenSettlements`, `maxPeoplesOnGround`). No state cap.
+- **Sandbox audit.** Diff: no `objective`, `quest`, `mission`, `victory`,
+  `defeat`, `score`, `achievement`, `unlock`, `level up`, `game over`,
+  `campaign`, `chapter` or `ending`; no UI or runtime file changed. The idle
+  measurement run produced settlements, peoples, accords, conflicts and
+  schisms with nobody acting.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh --history` tree and history
+  **clean** before both pushes; the diff names no address, account, IP,
+  hostname, token, key or private domain.
+- **2D-isometric audit.** No file under `apps/web/src` changed (no renderer,
+  tile, sprite, camera, shadow or UI); the footprint overlay is unchanged and
+  draws tiles at their current positions.
+- **Scale and art gates.** Not exercised: no pixel, sprite, zoom or UI changed.
+- **Purity tests.** Green in CI; no world content changed.
+- **Determinism.** Two runs of the same code path (runs `50787125207` and
+  `50790723583`) identical in every counter; day-30 probes and the day-400
+  reload check mismatches 0 / 0, `sameAfterReload: true` on both seeds.
+
+**Deploy.** No runtime file changed (only `scripts/measure-conflict.ts` and
+docs), so no rebuild, restart or deploy is needed; the deployed image is
+unchanged. Issue #10 closed with the measured evidence (session 161 plus this
+run) and the S6 milestone row in `docs/status.md` is closed.

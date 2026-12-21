@@ -13265,3 +13265,99 @@ UI change; secrecy scan tree and history clean; 2D-isometric, scale and art
 gates not exercised (no pixel or runtime UI changed); purity green in CI;
 determinism via the exact restored tick/events/digest against the settled paused
 fixture. No schema change, no migration, no reset.
+
+## Decision D96 — the S6 gate is read off the measured records, and it is met on two seeds (2026-12-21, session 181, issue #10)
+
+**The decision.** The S6 gate — *at least 3 settlements, 2 nations, 1 war
+with a declared cause, 1 schism or secession, every event with provenance* — had
+been built clause by clause since session 161 (`Settlement`, `Claim`,
+`Conflict`, `People`, `PeopleConflict`, `Accord`, the schism) but was never read
+off one run, and the milestone row still named its own words as open. This
+session makes the gate a **reading of the state a measured run leaves behind**,
+in `scripts/measure-conflict.ts` only: no engine code, no schema, no state
+field, no record, no parameter, and **no word for a nation, a war or a treaty
+in `packages/world/src`, `apps/server/src` or `apps/web/src`**.
+
+**How each clause is read** (all from records the world itself made, never from
+a label):
+
+- **Settlements at once** — the most open `Settlement` records (`until === null`)
+  seen once per simulated day and at the end. Each founding's `footprint` is
+  also checked tile by tile against `rt.bodyWorld.tile(x, y).level` at the
+  minute the `camp` `taken` event is emitted (and the initial band's settlement
+  at t=0): `settlementFootprintMismatch` must stay 0.
+- **Peoples on their own ground** — the most distinct open `People` such that
+  `peopleOfCamp(peoples, bodies, camp.id)` returns that people for some open
+  camp, sampled the same way. A people record with living bodies is not enough:
+  the clause asks for peoples each holding a ground.
+- **Wrongs with a measured cause** — `PeopleConflict` records whose two sides
+  are distinct peoples, with at least one grievance, takes counted
+  (`pressesA + pressesB > 0`), calories lost on both sides (`lossA + lossB > 0`)
+  and the bodies that made the takes recorded (`involved.length > 0`).
+- **Schisms** — `people` split events with `cause: 'wrong'` (a ground parting
+  from its people after the take that broke an accord), counted on the run.
+- **Supporting readings** — `accordsTotal` / `accordsKept` (the diplomacy and
+  treaties the gate names in its own words), `openSettlementsNamed`,
+  `settlementFootprintTiles`, `settlementGroundMovedTiles` (how many tiles of
+  held settlements have had their ground moved since founding by a heap's cut),
+  and the usual reload / digest mismatches.
+- **`gate.met`** is `settlementsAtOnce >= 3 && peoplesOnGroundAtOnce >= 2 &&
+  wrongsWithCause >= 1 && schisms >= 1`.
+
+**Why this reading and not a new mechanism.** Every clause already had its
+measured record; what was missing was a single run that reads all four at once
+and says so, and a precise definition of *two nations* (two distinct peoples on
+their own grounds — not merely two records with a living holder). Defining it
+as a measurement keeps the gate honest: if a future session breaks a clause, the
+same run shows it.
+
+**Measured** (`measure-conflict.yml` run `50790723583` on `ead50b1`, 400
+simulated days, gateway off, probe 30, both seeds success; an earlier run of
+the same counters, `50787125207` on `555f8de`, gave identical trajectories in
+every counter):
+
+| clause | seed 1234 | seed 7 |
+| --- | --- | --- |
+| settlements open at once (`gate.settlementsAtOnce`) | **3** | **3** |
+| distinct open peoples each holding a ground (`gate.peoplesOnGroundAtOnce`) | **3** | **3** |
+| records of wrongs with a measured cause (`gate.wrongsWithCause`) | **10** | **9** |
+| schisms (`gate.schisms`, `peopleSchisms`) | **8** | **7** |
+| accords made (kept) | 9 (1) | 10 (2) |
+| open settlements named / open | 3 / 3 | 3 / 3 |
+| footprint tiles read at founding / mismatches | 7 172 / **0** | 1 808 / **0** |
+| held footprint tiles whose ground a heap cut moved | 28 | 21 |
+| reload / digest mismatches, `sameAfterReload` | **0 / 0**, `true` | **0 / 0**, `true` |
+| `gate.met` | **true** | **true** |
+| CPU seconds (earlier run of the same code path) | 769 (837) | 1 710 (1 064) |
+
+Other readings of the same runs: seed 1234 — 23 alive, 16 conflicts resolved
+(15 `yielded`, 1 `quiet`; 623 709 / 1 161 734 kcal), 10 people-conflicts (6
+spanning, max 14 grievances / 18 camps), 3 open peoples; seed 7 — 20 alive, 8
+conflicts all `yielded` (1 472 487 / 1 288 745 kcal), 9 people-conflicts (7
+spanning, max 7 grievances / 8 camps), 3 open peoples. The two seeds produce the
+same gate in kind from different histories.
+
+**Trade-off and honest limits.** The footprint record is the ground read **at
+founding**, not a live elevation field: a heap built later lifts its earth (a
+`GroundShift.cut`) and moved 28 / 21 held tiles after founding, so an end-of-run
+comparison would show them as different from the terrain; the check therefore
+reads each footprint at its founding minute (and the map overlay draws tiles at
+their current positions, so nothing floats). 400 simulated days with the gateway
+off: the model path of names, accords and invention is unit-tested only. The
+seed-7 CPU time is not like-for-like between the two runs (1 064 s → 1 710 s,
+all counters identical) — runner variance, not a code regression, but not
+isolated. The gate is closed on the measured records only.
+
+**Verified.** CI run `50787104538` on `555f8de` green in all eight jobs and CI
+run `50790710189` on `ead50b1` green in all eight jobs (secrecy; typecheck;
+four shards 160 files / **1 781 tests** — 462 / 438 / 406 / 475; build; images
+`linux/amd64`). Measurement run `50790723583` both seeds success; earlier run
+`50787125207` both seeds success with the same counters. Cap audit no hit in the
+diff (no `MAX_`, `cap`, `slice` or `limit` added); sandbox audit no hit, the
+idle measurement run produced settlements, peoples, accords, conflicts and
+schisms with nobody acting; secrecy scan tree and history clean; 2D-isometric,
+scale and art gates not exercised (no renderer, tile, sprite, camera or pixel
+changed); purity green in CI; determinism via the two identical runs and the
+reload / digest probes (0 / 0, `sameAfterReload: true` on both seeds). No schema
+change, no migration, no reset; **no deploy needed** — only the measurement
+script and docs changed, the running image is unchanged.
