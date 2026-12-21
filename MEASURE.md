@@ -11058,3 +11058,123 @@ the 1× pace of the ten-minute day), digest moving (`98b7f7fbfe873b83` →
 **274 081 B** with `lastError: null` (`uploaded: 1`, `snapshots: 3`,
 `history: 3`). The follow-up documentation commit changes no runtime file; no
 rebuild or restart was performed for it.
+
+## Session 178 — an accord question goes to the wrongs that are due, and no pair holds its slot forever (2026-12-21, D93)
+
+**What was declared open and what was wrong.** D92 (session 177) left open why
+seed 7 made **0 accords** in 400 days (`measure-conflict.yml` run
+`50702212240` on `81cce4e`, 400 simulated days, gateway off, probe 30) while
+its newer record of wrongs — `pc:p52801:7-11>p93535:7-4:94075` — met every
+threshold the reflex reads. The seed-7 artifact of that run holds **two** open
+records: the older `pc:p0:band>p52801:7-11:57579` (opened day 40 at 57 578.6,
+1 grievance, 2 camps, lossA 29 292 / lossB 10 223 — one side frozen below
+`ACCORD.MIN_LOSS_KCAL` 20 000 once its grievance resolved `yielded` on day 53)
+and the newer record above it (`since` 94 074.6; 3 grievances, pressA/B 406 /
+359, lossA/B 418 072 / 424 023 at day 100; 8 grievances / 9 camps, pressA/B
+1 459 / 1 370, lossA/B 1 787 616 / 1 645 398 at day 200; still open at day 400).
+`maybeAccord` (`apps/server/src/deliberate.ts`) sorted the askable records by
+`since` and put only the first to the question. The oldest record won every
+cadence; with the gateway off `accordFor` answered `not due` for it, set
+`lastAccordTick` and spent the 720-minute cadence on a certain refusal — the
+due record was never asked.
+
+**What was changed.**
+
+1. `apps/server/src/deliberate.ts` — `maybeAccord`: the askable records (open,
+   both peoples standing, `accordAskable`) are filtered by `accordDue(wrong,
+   tick)` when `this.client?.enabled` is false — with no mind to answer, a
+   record the reflex does not measure due is not a question. With a model every
+   askable record is still a question.
+2. `apps/server/src/deliberate.ts` — among the records that are questions, the
+   one asked longest ago goes first (never asked first, `accordAskedAt` default
+   -1; ties broken by older `since`, then id). The new runtime map
+   `accordAskedAt` (record id → simulated minute) is written only when the
+   question passes the gate and is put; it is scheduler memory like
+   `lastAccordTick`, in no state.
+
+No new parameter, state field, record or engine word; no schema change, no
+migration, no reset.
+
+**Tests.** 3 cases in `apps/server/test/conflict.test.ts`: 1 rewritten (`is not
+asked while the wrongs are small — the cadence is not spent on a certain
+refusal — nor between one and the same people`: the reflex question is not put
+for a short record, `refusedAccords` 0, and the same mind asks the minute the
+wrongs become due) and 2 new (`no longer lets an old pair whose losses never
+grew starve a due pair of the question`: the due record is asked and the accord
+made even though the older record is still open and shorter; `gives each record
+its turn when a mind declines, instead of asking the oldest on every cadence`:
+a model that answers no to both records is asked about them alternately, older
+first, then the other, then the older again).
+
+**Measured** (`measure-conflict.yml` run `50712027224` on `423a1f4`, 400
+simulated days, gateway off, 4-minute steps, probe 30, both seeds success;
+against `50702212240` on `81cce4e`):
+
+| seed | `423a1f4` (D93) | `81cce4e` (D92) |
+|---|---|---|
+| 7 | **16 accords made (2 kept, 14 broken)**, the first on day 67 on the record that was due (`ac:p52801:7-11>p93535:7-4:96961` over `pc:p52801:7-11>p93535:7-4:94075`, `by` `7-16` / `with` `7-12`, 1 grievance, 2 camps, 46 takes / 62 136 kcal — broken 6 min later by `7-3`, 1 507 kcal); kept on day 102 and day 200 (20 160 min); 14 broken, 12 of them within 114 min, longest 2 754 min; **20 alive**; 16 people-conflicts (14 spanning, max 8 grievances / 9 camps, 14 carried, 15 ended, 1 open); 16 splits / 14 schisms, 17 peoples (3 open); 9 conflicts all `yielded` (2 227 223 / 1 791 466 kcal); reload / digest mismatches 0 / 0, `sameAfterReload: true`; CPU 1 368 s | **0 accords**; 18 alive; 2 people-conflicts (1 spanning 8 grievances / 9 camps, 1 open); 2 splits / 0 schisms, 3 open peoples; 9 conflicts all `yielded` (1 700 281 / 1 802 199 kcal); mismatches 0 / 0; CPU 1 547 s |
+| 1234 | **9 accords (2 kept, 7 broken)**, first day 77; 19 alive; 14 conflicts (13 `yielded`, 1 open; 952 013 / 753 256 kcal); 8 people-conflicts (8 spanning, max 14 grievances / 17 camps, 7 carried, 7 ended, 1 open); 8 splits / 7 schisms, 9 peoples (2 open); mismatches 0 / 0, `sameAfterReload: true`; CPU 370 s | 10 accords (3 kept, 7 broken); 22 alive; 16 conflicts all `yielded` (2 651 710 / 1 474 197 kcal); 9 people-conflicts (8 spanning, max 14 grievances / 18 camps, 7 carried, 7 ended, 2 open); 9 splits / 7 schisms, 10 peoples (3 open); mismatches 0 / 0; CPU 785 s |
+
+The due record of seed 7 was laid down at the first cadence turn after it
+crossed the reflex's two thresholds (`since` 94 074.6 + `ACCORD.MIN_MINUTES`
+2 880 = 96 954.6, day 67.33; accord at 96 960.6). Every broken accord parted the
+wronged ground from its people (`cause: 'wrong'`, session 169's rule) — 14
+schisms on seed 7 in this window. Seed 1234's nine accords all carry the wrongs
+record `pc:p0:band>p20547:ya-0:21999` across the lineage; 2 were kept (days 120
+and 163), 7 broken.
+
+**Trade-off.** A short record of wrongs no longer costs the band the accord
+question for the rest of the run, and a mind that declines one record turns to
+the others on the next cadence. On seed 7 the consequence is a visible cycle:
+each broken accord falls to the next take within minutes, parts a ground, and
+the reflex puts the same wrongs to the question again after
+`ACCORD.RETRY_MINUTES` (7 days) — 16 accords, 14 schisms and 17 peoples over 400
+days, where the defect had frozen the mechanism at 0 accords and 0 schisms.
+
+**Honest limits and open questions.** (1) 400 days, gateway off, two seeds; the
+model path is unit-tested only (the turn-taking test). (2) The trajectory of
+both seeds changed (seed 1234: 19 alive against 22, 9 accords against 10; seed
+7: 20 alive against 18), so the CPU numbers (seed 7 1 547 → 1 368 s, seed 1234
+785 → 370 s) are not a like-for-like measure; the CPU rise session 177 measured
+against session 173 (seed 7 708 s) remains not isolated and open. (3)
+`accordAskedAt` is runtime memory (one entry per record put to the question),
+bounded by nothing and in no state; it is not a cap and enters neither snapshot
+nor digest. (4) Whether a record that keeps breaking should keep being asked on
+the 7-day retry clock is the next question, declared open. (5) The measurement
+run predates the deploy and this documentation commit (which changes no runtime
+file).
+
+**Audits.** Cap audit on the unit diff: one hit, `which.slice(0, 2)` in the new
+test (`apps/server/test/conflict.test.ts`, the test's own array of asked
+records, not a state cap); sandbox audit on the unit diff: only the substring
+`quest` inside `question`/`questions` in comments and test names — no objective,
+quest, mission, score, unlock or win/lose condition, and the idle measurement
+run produced accords, schisms and carried wrongs with nobody acting; secrecy
+scan tree clean and diff clean (CI ran the scan on tree and history for the
+branch and main runs); 2D-isometric audit: no renderer, tile, sprite or camera
+changed; scale and art gates not exercised (no pixel of the map changed);
+purity green in CI; determinism: the 30-day reload probes and the day-400
+reload check 0 / 0 on both seeds and `sameAfterReload: true`. No schema change,
+no migration, no reset.
+
+**The verified run (CI).** Branch run **`50712018296` on `423a1f4`**, green in
+all eight jobs in 10 m 0 s: secrecy, typecheck, the four shards **160 files /
+1 778 tests** (405 / 437 / 475 / 461; shard 4 completed 8 m 29 s), build,
+images `linux/amd64`. `main` run **`50715019762` on `423a1f4`**, green in all
+eight jobs in 9 m 23 s (02:32:54 → 02:42:17 UTC; secrecy 02:33:14, typecheck
+02:33:47, shards 02:34:22–02:40:40, build 02:41:06, images 02:42:16).
+
+**Deployed** via `scripts/deploy.sh` at `423a1f4e0b81`: both images `amd64`, the
+revision label matched `HEAD` before and after the restart, `/api/health`
+answered `{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled: false}`,
+the running container read back at `423a1f4e0b81`. The world came back from its
+shutdown save **not reset** — tick **41 227.2**, chronicle **1 638** events,
+digest `8068f0104bffac19` — and, left alone with nobody acting, advanced tick
+**41 317.8 → 41 353.8** in 15 s (**+36.0 simulated minutes = +2.4 simulated
+minutes per real second**, the 1× pace of the ten-minute day), chronicle
+**1 639 → 1 640**, digest moving (`16e04f0625f63f15` → `aec35814bced28fe`),
+`stall.stalled: false`, `unmovedSeconds` 0.1, weather `clear` at **13.7 → 12.9
+°C** with **0** mm precipitation; the snapshot stands at **530 401 B** with
+`lastError: null` (`uploaded: 1`, `snapshots: 3`, `history: 3`). The follow-up
+documentation commit changes no runtime file; no rebuild or restart was
+performed for it.
