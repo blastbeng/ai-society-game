@@ -11457,3 +11457,168 @@ session 180) green.
 docs), so no rebuild, restart or deploy is needed; the deployed image is
 unchanged. Issue #10 closed with the measured evidence (session 161 plus this
 run) and the S6 milestone row in `docs/status.md` is closed.
+
+
+## Session 183 — the hot state is kept in parts, and its save is measured honestly (2026-12-21, D97, issue #14)
+
+**Unit of work.** Issue #14 asked for a measured answer to what the hot state
+costs to save and to load as a function of simulated years, and — if the
+measurement says so — a state written in parts (terrain shifts, records, bodies,
+policy) so that a save rewrites what moved, with a migration (not a rewrite of
+history) and the digest unchanged. The parts layout landed in session 182's
+commits (`6278451`, `2f89a3c`): a `world_parts` table (one row per top-level
+member, `ord` + `json`, key order preserved), `stateParts` / `partsToState` /
+`digestOfParts` (`apps/server/src/sim.ts`), `saveWorldParts` / `readWorldParts`
+/ `deleteWorldParts` (`apps/server/src/db.ts`), `applySavedWorld` comparing the
+parts against the last written ones and sending only the changed rows, a legacy
+single-document snapshot migrating on its first save, a reset deleting the old
+parts; 2 tests added (`apps/server/test/digest.test.ts`,
+`apps/server/test/persistence.test.ts` → 160 files / 1 783 tests). This session
+audited the measurement harness, found that the numbers it printed were not the
+cost of a write, fixed the harness, re-ran the workflow, and wrote the record.
+**No runtime file changed in this session**; no new parameter, schema, state
+field, record or engine word.
+
+**The defect the audit found** (in `scripts/measure-hot-state.ts`, not in the
+world). SQLite does not rewrite a row whose cell bytes are identical to the one
+already stored, and it writes only the pages that differ: moving only the small
+columns of a megabyte row leaves the overflow chain untouched (probed directly:
+changing `tick` and `updated_at` of a 1.5 MB row writes 2 pages, shifting the
+payload writes the whole row). The session-182 harness reused one scratch world
+and one stored document across repetitions, so its second repetition wrote an
+identical cell: `singleWalBytes` read **8 172 B** (2 pages) for a 1.6 MB row,
+`steadyWalBytes` read **49 472 B**, and "best of N" reported the no-op time
+(1.06 ms for the single document at day 400; `steadyMs` 49.17 ms was the CPU of
+`stateParts` + a skipped write). Run `50823280805` on `2f89a3c` is that pass and
+its numbers are not used here. The harness now:
+
+- shifts the single document's payload per repetition (a leading space — valid
+  JSON, every byte after it moves) and moves its tick and clock;
+- writes every parts repetition to its own scratch world for the point (an
+  INSERT, never a skipped identical cell);
+- measures the steady save by loading the state just written, moving the members
+  a real save interval moves (`bumpMember`), and timing `applySavedWorld` on the
+  changed rows; the point log gains `steadyMoved`.
+
+**Measured (CI, gateway off, seed 1234, 400 simulated days, sample every 100
+days, step 4 minutes).** `measure-hot-state.yml` run **`50857482690` on
+`1d56037`**, success in 20 m 46 s. "single" is the old one-document save:
+`JSON.stringify` of the hot state + `UPDATE worlds` + SHA-256 digest. "parts
+full" is `applySavedWorld` writing every `world_parts` row of the state ("steady"
+is `applySavedWorld` after one save interval — 24 simulated minutes at 1×, 6
+steps — moved the members a real band moves, on the state just saved). WAL bytes
+are what the save left in the database's WAL file (`wal_autocheckpoint=0`,
+truncated before each timed write). The 10× / 100× points are the end state's
+record arrays repeated — a state of that size, not a 10 or 100 year trajectory.
+
+| point | hot state | bodies | single save: ms (stringify + write + digest) / WAL / load ms | parts full save: ms (parts + write + digest) / WAL / load ms | steady save: ms / WAL / changed bytes (share of state) |
+| --- | --- | --- | --- | --- | --- |
+| day 0 | 56 593 B | 18 | 0.62 (0.28 + 0.30 + 0.04) / 65 952 B / 1.34 ms | 1.02 / 218 392 B / 1.49 ms | — |
+| day 100 | 971 201 B | 18 | 8.89 (5.88 + 2.01 + 1.00) / 988 832 B / 7.37 ms | 7.22 / 1 289 592 B / 7.60 ms | 6.93 / 968 232 B / 867 885 B (89.4 %) |
+| day 200 | 1 323 218 B | 18 | 11.27 (7.24 + 2.63 + 1.40) / 1 343 152 B / 9.37 ms | 9.24 / 1 680 992 B / 9.42 ms | 9.82 / 1 182 472 B / 1 068 990 B (80.8 %) |
+| day 300 | 1 515 072 B | 20 | 13.84 (9.17 + 3.14 + 1.53) / 1 536 792 B / 10.45 ms | 10.41 / 1 829 312 B / 12.90 ms | 10.76 / 1 306 072 B / 1 205 059 B (79.5 %) |
+| day 400 | 1 616 208 B | 23 | 14.50 (9.29 + 3.52 + 1.69) / 1 635 672 B / 12.97 ms | 11.50 / 1 899 352 B / 11.35 ms | 11.30 / 1 384 352 B / 1 280 901 B (79.3 %) |
+| 10× (day 4 000) | 16 311 505 B | 342 | 164.67 (103.18 + 32.68 + 28.81) / 16 447 072 B / 113.78 ms | 134.16 / 16 706 632 B / 159.38 ms | 150.58 / 16 191 632 B / 15 976 198 B (97.9 %) |
+| 100× (day 40 000) | 161 713 644 B | 3 526 | 1 815.79 (1 108.26 + 424.09 + 283.44) / 162 843 032 B / 1 117.31 ms | 1 923.06 / 163 106 712 B / 1 744.23 ms | 1 676.46 / 162 735 912 B / 161 378 337 B (99.8 %) |
+
+The steady save measured on the real band during the run itself (not on a
+snapshot) agrees with the day-100 / 200 / 300 points: **7.44 ms / 906 432 B WAL**
+(867 803 B moved) at day 100, **10.16 ms / 1 128 912 B** (1 068 892 B) at day
+200, **11.71 ms / 1 285 472 B** (1 204 976 B) at day 300.
+
+`sameDigest` is **true at every point** (7 of 7), and every digest equals the
+one the session-182 run printed for the same point (`81b29c5fae6de862` at day 0,
+`f84e96c6443d69a4` at day 100, `7f4e1c5499e2ae32` at day 200,
+`cd12381bb268321e` at day 300, `c45cb4b7f2a951bc` at day 400,
+`c99e57c81bfbb451` at 10×, `0a9ad2a77fc7b9af` at 100×): the parts layout does
+not move the state hash, and the run is deterministic.
+
+**What the numbers say.**
+
+- At a 400-day band the hot state is 1.62 MB and `bodies` is 1 050 638 B of it
+  (65 %). A steady save moves the bodies every time, with `policy` (113 664 B),
+  `structures` (59 629 B), `foraged` (44 508 B), `ground` (38 898 B), `camps`
+  (12 068 B) — **1 280 901 B, 79.3 % of the state** — and writes nothing of the
+  members that stand still (`settlements` 258 769 B, `claims`, `conflicts`,
+  `people-conflicts`, `accords`, `codexHistory`, `peoples`, `herds`). So the
+  save writes 21 % fewer bytes and costs **11.3 ms against 14.5 ms** for the
+  single document, and a load 11.35 ms against 12.97 ms.
+- At 10× and 100× the repeated state is almost all `bodies` (15.75 MB of
+  16.31 MB; 161.1 MB of 161.7 MB), so a steady save writes **97.9 % / 99.8 %**
+  of the state and the split buys little: 150.6 ms against 164.7 ms at 10×,
+  1 676 ms against 1 816 ms at 100×. The parts load is slower at 100×
+  (1 744 ms against 1 117 ms) because `partsToState` parses 33 members
+  separately.
+- **Honest limit, declared:** the parts layout does not shrink what moves every
+  save — the living bodies, which grow with the population. It removes from
+  every save the archive that stands still (settlements, claims, conflicts,
+  accords, codex history), which is the part that grows with the age of a world.
+  A state whose every member moves gets no byte saving, and the scaled 100×
+  point is that extreme case. The 1 000-year run of issue #13 is still open, and
+  its blocker by these numbers is the tick and the bodies' own size, not the
+  save.
+
+**Acceptance criteria of issue #14.** (1) a table in `MEASURE.md`: save ms,
+load ms and bytes written per save against the size of the state (the table
+above); (2) the same world digests identically before and after the migration
+(`sameDigest` true at every point; `apps/server/test/digest.test.ts` pins
+`digestOfParts == digestOf`, `apps/server/test/persistence.test.ts` pins that a
+legacy single-document snapshot migrates on its first save keeping the digest,
+that only the moved part is written and that a reset clears the old parts);
+(3) `docs/configuration.md`: no new parameter was added — `world_parts` has no
+tunable, every threshold stays where it was.
+
+**CI.** Session 182's commits: CI run `50823185801` on `2f89a3c` green in all
+eight jobs (secrecy, typecheck, four shards **160 files / 1 783 tests** —
+476 / 462 / 406 / 439 — build, images `linux/amd64`), restore drill
+`50823185771` green. This session's harness fix: CI run `50854303590` on
+`a9b0e1e` green in all eight jobs, then CI run `50857482269` on `1d56037`
+green after re-running one transient `images` job (the first attempt failed
+copying a layer from ghcr with `connection reset by peer`; the same job was
+green on re-run, typecheck, secrecy and the four test shards were green on the
+first attempt: 476 / 462 / 406 / 439 = 1 783 tests).
+
+**Audits.**
+
+- **Cap audit.** Diff `6c601e9..1d56037` over `scripts`, `packages/world/src`,
+  `apps/server/src`, `apps/web/src`: two hits, both legitimate —
+  `hash.digest('hex').slice(0, 16)` in `digestOfParts` (the 64-bit state hash
+  is 16 hex characters, same as `digestOf`) and `value.slice(1)` in the
+  harness's `bumpMember` (the tail of an array copied for the measurement
+  only). No state cap: `world_parts` holds every member of the state, every
+  row.
+- **Sandbox audit.** Diff: no `objective`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending`; the only hit is the substring `quest` inside the word
+  `question` in a comment of `scripts/measure-hot-state.ts`. No UI or runtime
+  file changed; the idle deployed world moved with nobody acting (below).
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree **clean** and
+  `--history` **clean** before every push; the diff names no address, account,
+  IP, hostname, token, key, hash or private domain.
+- **2D-isometric audit.** No file under `apps/web/src` changed (no renderer,
+  tile, sprite, camera, shadow or UI).
+- **Scale and art gates.** Not exercised: no pixel, sprite, zoom or UI
+  changed.
+- **Purity tests.** Green in CI; no world content changed.
+- **Determinism.** `sameDigest: true` at every point; every digest matches the
+  session-182 run's value for the same point (listed above).
+
+**Deploy.** The runtime commit of session 182 (`2f89a3c`) was deployed this
+session with `scripts/deploy.sh` after CI green: both images pulled at
+`2f89a3c28b00` (`amd64`), the revision label matched `HEAD` before and after
+the restart, the compose was carried into the stack directory and the unit
+restarted; `/api/health` answered `{ok: true, version: '0.1.0', db: 'ok',
+worlds: 1, stalled: false}`, and the running container read back
+`2f89a3c28b00`. The world came back from its shutdown save **not reset** —
+tick **118 953.6**, chronicle **7 799** events, digest `0454cc8c876604c4` — and,
+left alone with nobody acting, advanced tick **118 965.6 → 119 001.6** in 15 s
+(**+36.0 simulated minutes = +2.4 simulated minutes per real second**, the 1×
+pace of the ten-minute day), chronicle **7 801 → 7 808**, digest moving
+(`b7fce3adec3e3dd3` → `810be9e218fa48b2`), `stall.stalled: false`,
+`unmovedSeconds` 0.1, weather `storm` at **16.5 → 15.6 °C** with **9.36 →
+9.54 mm** precipitation; the backup stands with `uploaded: 1`, `lastError:
+null`, snapshot **2 787 498 B** (memory 926 929 B, `lastSnapshotMs` 120,
+`history` 0). The harness commits (`a9b0e1e`, `1d56037`) and the documentation
+commit after them change no runtime file — the server image bundles
+`apps/server/dist/server.cjs` only — so no rebuild, restart or deploy is needed
+for them. Issue #14 closed with this record.

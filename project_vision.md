@@ -13361,3 +13361,97 @@ changed); purity green in CI; determinism via the two identical runs and the
 reload / digest probes (0 / 0, `sameAfterReload: true` on both seeds). No schema
 change, no migration, no reset; **no deploy needed** — only the measurement
 script and docs changed, the running image is unchanged.
+
+
+## Decision D97 — the hot state is kept in parts, and a save is measured on changed rows (2026-12-21, session 183, issue #14)
+
+**The decision.** Issue #14 asked whether `worlds.sim_state` — one JSON document,
+stringified and rewritten whole on every save, 11.5 MB on the deployed world at
+79 ms — is fine for a 1 000-year world, and required a measurement before any
+layout changed. The answer has two parts: the state is now stored **a part at a
+time** (`world_parts`: one row per top-level member, `ord` + `json`, key order
+preserved), a save writes only the rows whose JSON moved, a legacy
+single-document snapshot migrates on its first save and a reset clears the old
+parts; and the measurement that justifies the layout is taken on **rows that
+really changed**.
+
+**What landed and when.** The layout is session 182's commits (`6278451`,
+`2f89a3c`): `StatePart` and `saveWorldParts` / `readWorldParts` /
+`deleteWorldParts` (`apps/server/src/db.ts`), `stateParts` / `partsToState` /
+`digestOfParts` and the rewritten `applySavedWorld` (`apps/server/src/sim.ts`);
+`digestOfParts` hashes the parts straight into SHA-256 with the document's own
+bytes so the state hash is unchanged; `createRuntime` refuses an empty
+`sim_state` with no parts rather than reading it as an empty planet. Two tests
+pin it: `digestOfParts == digestOf` (including awkward keys),
+`applySavedWorld` touching only the moved part, the legacy migration keeping
+the digest, the reset clearing the parts. No new parameter, schema field
+beyond the table, record or engine word. Session 183 owns the measurement and
+this record: no runtime file changed in it.
+
+**The harness defect found by auditing its own numbers.** The first measurement
+(`measure-hot-state.yml` run `50823280805` on `2f89a3c`) reported
+`singleWalBytes` 4 152 B and `steadyWalBytes` 49 472 B for a 1.6 MB state and a
+single write of 2.96 ms — numbers too small to be a write, and a "steady save"
+slower than the single document it replaced. The cause is SQLite's own
+behaviour, not the world's: a row whose cell bytes are identical to the one
+stored is skipped (0 bytes to the WAL) and an update that changes only small
+columns leaves the overflow chain untouched (2 pages written for a 1.5 MB row;
+probed directly). The harness had timed the *second* repetition against the same
+stored bytes: it measured a no-op and took the minimum. The harness
+(`scripts/measure-hot-state.ts`) now shifts the single document's payload per
+repetition (a leading space — valid JSON, every byte after it moves) and moves
+its tick and clock, writes every parts repetition to its own scratch world per
+point (an INSERT), and measures the steady save by loading the state just
+saved, moving the members a real save interval moves (`bumpMember`) and timing
+`applySavedWorld` on the changed rows. The point log gains `steadyMoved`. Tests
+and verification are CI only; the corrected run is **`50857482690` on `1d56037`**
+(gateway off, seed 1234, 400 days, sample 100 days).
+
+**The honest numbers** (full table in `MEASURE.md` §"Session 183"):
+
+| point | hot state | single save ms / WAL | steady save ms / WAL / moved bytes |
+| --- | --- | --- | --- |
+| day 0 | 56 593 B | 0.62 / 65 952 B | — |
+| day 100 | 971 201 B | 8.89 / 988 832 B | 6.93 / 968 232 B / 867 885 B (89.4 %) |
+| day 200 | 1 323 218 B | 11.27 / 1 343 152 B | 9.82 / 1 182 472 B / 1 068 990 B (80.8 %) |
+| day 300 | 1 515 072 B | 13.84 / 1 536 792 B | 10.76 / 1 306 072 B / 1 205 059 B (79.5 %) |
+| day 400 | 1 616 208 B | 14.50 / 1 635 672 B | 11.30 / 1 384 352 B / 1 280 901 B (79.3 %) |
+| 10× (day 4 000) | 16 311 505 B | 164.67 / 16 447 072 B | 150.58 / 16 191 632 B / 15 976 198 B (97.9 %) |
+| 100× (day 40 000) | 161 713 644 B | 1 815.79 / 162 843 032 B | 1 676.46 / 162 735 912 B / 161 378 337 B (99.8 %) |
+
+("single" includes `JSON.stringify` + write + digest; "steady" includes the
+parts serialisation + write of the changed rows + digest; the 10× / 100× points
+repeat the end state's record arrays — a state of that size, not a 10 or 100
+year trajectory. The live-band steady saves measured in the same run agree:
+7.44 ms / 906 432 B at day 100, 10.16 ms / 1 128 912 B at day 200, 11.71 ms /
+1 285 472 B at day 300.) `sameDigest` is true at every point and every digest
+equals the session-182 value, so the layout does not move the state hash.
+
+**Trade-off and honest limits.** At a 400-day band the split writes 1.28 MB of
+1.62 MB (79.3 %) per save and is faster than the single document (11.3 against
+14.5 ms): the members that stand still (settlements 259 kB, claims, conflicts,
+people-conflicts, accords, codex history) are not rewritten, and that archive is
+the part that grows with the age of the world. It does **not** shrink what
+moves every save: the bodies are 65 % of a 400-day state and 99.6 % of the
+scaled 100× state, so at 10× and 100× a steady save still writes 97.9 % / 99.8 %
+of the bytes, and the parts load is slower at 100× (1 744 ms against 1 117 ms)
+because 33 members are parsed separately. The layout is kept on that reading:
+it bounds the rewrite to what moved and strips the standing archive out of every
+save; the 1 000-year run of issue #13 remains open, and by these numbers its
+blocker is the tick and the size of the living bodies, not the save. The load
+path from parts has not been profiled beyond this table; the 10× / 100× points
+are scaled states, not real deep runs; the harness is a CI-only script and its
+correctness is shown by the numbers it now prints (WAL ≈ pages of the bytes
+changed, steady < single) rather than by a unit test.
+
+**Deployed and verified.** `scripts/deploy.sh` deployed session 182's runtime
+`2f89a3c` after CI run `50823185801` was green (both images `amd64`, revision
+label matched, `/api/health` ok, running revision `2f89a3c28b00`): the world came
+back not reset (tick 118 953.6, chronicle 7 799, digest `0454cc8c876604c4`) and
+moved idle in 15 s (tick 118 965.6 → 119 001.6, events 7 801 → 7 808, digest
+moving, `stalled: false`, weather `storm` 16.5 → 15.6 °C, backup `uploaded: 1`,
+`lastError: null`, snapshot 2 787 498 B). CI run `50854303590` on `a9b0e1e` and
+`50857482269` on `1d56037` green in all eight jobs — 160 files / 1 783 tests —
+after one transient `images` job re-run (`connection reset by peer` copying a
+layer from ghcr). No schema change, no migration, no reset. Evidence:
+`MEASURE.md` §"Session 183".
