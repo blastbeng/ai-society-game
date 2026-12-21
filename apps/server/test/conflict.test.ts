@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { LlmClient } from '@ais/llm';
 import {
-  ACCORD, BODY, CLAIM, PRESS, WORLD, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
-  foundedCamp, joinPeople, newAccord, overlapOf, peopleOf, peopleOfCamp, rehome, splitPeople, type Body, type Camp, type Claim,
+  ACCORD, BODY, CLAIM, PRESS, WORLD, accordDue, ageYearsAt, claimAt, claimCovers, claimOfCamp, currentCamp, energyFraction,
+  foundedCamp, joinPeople, newAccord, newPeopleConflict, overlapOf, peopleOf, peopleOfCamp, rehome, splitPeople,
+  type Body, type Camp, type Claim, type PeopleConflict,
 } from '@ais/world';
 import { Deliberator } from '../src/deliberate';
 import {
@@ -749,24 +751,118 @@ describe('an accord between two peoples lays their wrongs down (S6, issue #27)',
     expect(stateDigest(restored.row, restored.sim, 0)).toBe(stateDigest(rt.row, rt.sim, 0));
   });
 
-  it('is not made while the wrongs are small, nor between one and the same people', async () => {
+  /**
+   * A world with two open records of wrongs: an older pair whose losses stayed
+   * short on one side (the reflex will never lay them down) and a newer pair
+   * the reflex measures due on both sides.
+   */
+  function twoWrongs(): { rt: ReturnType<typeof createRuntime>; tick: number; older: PeopleConflict; due: PeopleConflict } {
+    const opened = openGrievance(1234, true);
+    const { rt, campA, campB, witness } = opened;
+    // A minute late enough that the older record's whole age is of the past.
+    const tick = 10 * WORLD.MINUTES_PER_DAY;
+    rt.row.tick = tick;
+    const older = rt.sim.peopleConflicts[0]!;
+    const parent = rt.sim.peoples.find((p) => p.id === witness.peopleId)!;
+    const splinter = splitPeople(parent, witness.id, campA.id, campB.id, 'hunger', tick);
+    rt.sim.peoples.push(splinter);
+    joinPeople([witness], splinter);
+    older.since = tick - 5 * WORLD.MINUTES_PER_DAY;
+    older.lastWrongAt = older.since;
+    older.lossA = ACCORD.MIN_LOSS_KCAL * 10;
+    older.lossB = 1;
+    const due = newPeopleConflict(older.b, splinter.id, 'cf:due', campB.id, campA.id, tick - ACCORD.MIN_MINUTES - 100);
+    due.lossA = ACCORD.MIN_LOSS_KCAL + 100;
+    due.lossB = ACCORD.MIN_LOSS_KCAL + 100;
+    rt.sim.peopleConflicts.push(due);
+    return { rt, tick, older, due };
+  }
+
+  /** A gateway that answers every question with whatever the test says, without a socket. */
+  function client(reply: () => { status?: number; content?: string }): LlmClient {
+    const fetchImpl = (async () => {
+      const r = reply();
+      return new Response(JSON.stringify({ choices: [{ message: { content: r.content ?? '' } }] }), { status: r.status ?? 200 });
+    }) as unknown as typeof fetch;
+    return new LlmClient(
+      {
+        baseUrl: 'http://gateway.invalid/v1',
+        apiKey: 'test-key',
+        timeoutMs: 1_000,
+        budgetPerMinute: 100,
+        chain: [[{ id: 'fake-model' }]],
+        jsonMode: true,
+      },
+      { fetchImpl, random: () => 0.99, now: () => 1_000_000 },
+    );
+  }
+
+  it('is not asked while the wrongs are small — the cadence is not spent on a certain refusal — nor between one and the same people', async () => {
     const small = openGrievance(1234, true);
     const wrong = small.rt.sim.peopleConflicts[0]!;
     wrong.since = small.rt.row.tick - ACCORD.MIN_MINUTES - 1;
     wrong.lossA = ACCORD.MIN_LOSS_KCAL + 100;
     wrong.lossB = 1;
     const quiet = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    expect(quiet.maybeAccord(small.rt), 'a wrong the reflex measures short is no question').toBeNull();
+    expect(small.rt.sim.accords).toEqual([]);
+    expect(quiet.status(0).refusedAccords).toBe(0);
+    // The same mind asks on the minute the wrongs become due: the cadence was
+    // not spent on the wrongs that were short.
+    wrong.lossB = ACCORD.MIN_LOSS_KCAL + 100;
     const pending = quiet.maybeAccord(small.rt);
     expect(pending).not.toBeNull();
     await pending;
-    expect(small.rt.sim.accords).toEqual([]);
-    expect(quiet.status(0).refusedAccords).toBeGreaterThan(0);
+    expect(small.rt.sim.accords).toHaveLength(1);
 
     const one = openGrievance();
     const same = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
     expect(one.rt.sim.peopleConflicts).toEqual([]);
     expect(same.maybeAccord(one.rt)).toBeNull();
     expect(one.rt.sim.accords).toEqual([]);
+  });
+
+  it('no longer lets an old pair whose losses never grew starve a due pair of the question', async () => {
+    const { rt, tick, older, due } = twoWrongs();
+    expect(accordDue(older, tick), 'the older record is short on one side').toBe(false);
+    expect(accordDue(due, tick), 'the newer record is due on both sides').toBe(true);
+    const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
+    const pending = deliberator.maybeAccord(rt);
+    expect(pending, 'the due record must be put to the question').not.toBeNull();
+    await pending;
+    expect(rt.sim.accords).toHaveLength(1);
+    const record = rt.sim.accords[0]!;
+    expect(record.wrongs).toBe(due.id);
+    expect([record.a, record.b]).toEqual([due.a, due.b]);
+    // The older record is still open and still short: the next cadence asks nobody.
+    rt.row.tick = tick + ACCORD.CADENCE_MINUTES;
+    expect(deliberator.maybeAccord(rt)).toBeNull();
+    expect(rt.sim.accords).toHaveLength(1);
+  });
+
+  it('gives each record its turn when a mind declines, instead of asking the oldest on every cadence', async () => {
+    const { rt, tick, older } = twoWrongs();
+    // To a mind both records are questions, even the one the reflex calls short.
+    older.lossB = ACCORD.MIN_LOSS_KCAL + 100;
+    const deliberator = new Deliberator({
+      client: client(() => ({ content: JSON.stringify({ accord: false, because: 'not yet' }) })),
+      emit: () => {},
+      minRealMs: 0,
+    });
+    for (let n = 0; n < 3; n++) {
+      rt.row.tick = tick + n * ACCORD.CADENCE_MINUTES;
+      const pending = deliberator.maybeAccord(rt);
+      expect(pending, `question ${n + 1} must be asked`).not.toBeNull();
+      await pending;
+    }
+    const which = rt.sim.journal
+      .filter((e) => e.kind === 'accord')
+      .map((e) => (e.input as { wrongs?: string }).wrongs);
+    expect(which).toHaveLength(3);
+    // The first two questions go to the two different records; the third returns to the first.
+    expect(new Set(which.slice(0, 2)).size).toBe(2);
+    expect(which[2]).toBe(which[0]);
+    expect(rt.sim.accords).toEqual([]);
   });
 
   it('is broken by the next take between the two peoples, and the take is still counted', () => {

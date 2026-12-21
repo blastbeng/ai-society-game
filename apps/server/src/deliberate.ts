@@ -318,6 +318,15 @@ export class Deliberator {
   private accordInFlight = false;
   private accordsMade = 0;
   private refusedAccords = 0;
+  /**
+   * The last simulated minute each record of wrongs was put to the question.
+   *
+   * Runtime only, never state: it is the scheduler's own memory of whose turn
+   * it is, beside `lastAccordTick`, and not something the world measures. A
+   * pair that was asked waits while the records that were never asked, or
+   * asked longer ago, have their turn (D93).
+   */
+  private readonly accordAskedAt = new Map<string, number>();
   private lastError: string | null = null;
   /** The last minute two people were let into a conversation, and how many. */
   private lastTalkTick: number | null = null;
@@ -1898,18 +1907,30 @@ export class Deliberator {
    * minutes and kcal each side has lost. A yes writes the accord into the
    * state and the chronicle, and the tick's own rules (no errand to the shared
    * ground while it stands; a take breaks it) do the rest.
+   *
+   * With the gateway off, a record the reflex does not measure due is not a
+   * question: putting it would spend the cadence on a certain refusal. And
+   * among the records that are questions, the one asked longest ago (never
+   * asked first) goes first — an older pair whose losses never grew used to
+   * hold the slot on every cadence and starve every other due pair (D93).
    */
   maybeAccord(rt: WorldRuntime): Promise<void> | null {
     if (this.accordInFlight) return null;
     const tick = rt.row.tick;
     if (this.lastAccordTick != null && tick - this.lastAccordTick < this.accordCadence) return null;
     const open = new Set(openPeoples(rt.sim.peoples).map((people) => people.id));
-    const wrongs = openPeopleConflicts(rt.sim.peopleConflicts)
+    const askable = openPeopleConflicts(rt.sim.peopleConflicts)
       .filter((wrong) => open.has(wrong.a) && open.has(wrong.b) && this.accordAskable(rt, wrong, tick));
+    // A mind may lay wrongs down before the reflex would, so with a model every
+    // askable record is a question; without one, only the due records are.
+    const wrongs = this.client?.enabled ? askable : askable.filter((wrong) => accordDue(wrong, tick));
     if (!wrongs.length) return null;
-    const wrong = wrongs.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))[0]!;
+    const lastAsked = (wrong: PeopleConflict): number => this.accordAskedAt.get(wrong.id) ?? -1;
+    const wrong = wrongs.sort((a, b) =>
+      lastAsked(a) - lastAsked(b) || a.since - b.since || (a.id < b.id ? -1 : 1))[0]!;
     if (!this.gate('accord')) return null;
     this.lastAccordTick = tick;
+    this.accordAskedAt.set(wrong.id, tick);
     this.accordInFlight = true;
     return this.accordFor(rt, wrong, tick).finally(() => { this.accordInFlight = false; this.settled(); });
   }
