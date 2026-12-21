@@ -142,17 +142,29 @@ curl -fsS -m 10 -b "$JAR" -H 'content-type: application/json' \
   -d '{"speed":1,"paused":true}' \
   "http://127.0.0.1:$PORT/api/world/speed" >/dev/null
 status "$WORK/before.json"
-sleep 1
-status "$WORK/before-again.json"
 node -e '
 const fs = require("node:fs");
 const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-const b = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 if (a.world.paused !== true) { console.error("the fixture world did not pause"); process.exit(1); }
-if (a.world.tick !== b.world.tick) { console.error("the paused fixture world moved: " + a.world.tick + " → " + b.world.tick); process.exit(1); }
 if (typeof a.digest !== "string" || a.digest.length === 0) { console.error("no digest in /api/status"); process.exit(1); }
 if (!Number.isFinite(a.world.tick) || a.world.tick <= 0) { console.error("bad tick: " + a.world.tick); process.exit(1); }
-' "$WORK/before.json" "$WORK/before-again.json" || die 'the fixture world was not paused at a known minute'
+' "$WORK/before.json" || die 'the fixture world was not paused at a known minute'
+# Wait until the paused world is quiescent — a question opened just before the
+# pause may still be settling — and compare the snapshot against a settled tick,
+# event count and digest instead of racing the background turn.
+stable=0
+for _ in $(seq 1 10); do
+  sleep 1
+  status "$WORK/before-again.json"
+  if node -e '
+const fs = require("node:fs");
+const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const b = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+process.exit(a.world.tick === b.world.tick && a.events === b.events && a.digest === b.digest && b.world.paused === true ? 0 : 1);
+' "$WORK/before.json" "$WORK/before-again.json"; then stable=1; break; fi
+  cp "$WORK/before-again.json" "$WORK/before.json"
+done
+[ "$stable" = 1 ] || die 'the paused fixture world did not settle (tick, events or digest kept moving)'
 stop_container ais-drill-fixture
 
 HISTORY="$(ls "$WORK/remote/history" | grep -E '\.db\.gz$' | grep -v '\.mem\.db\.gz$' | tail -n 1 || true)"
@@ -167,13 +179,6 @@ TICK="$(json_field "$WORK/before.json" world.tick)"
 EVENTS="$(json_field "$WORK/before.json" events)"
 DIGEST="$(json_field "$WORK/before.json" digest)"
 printf '  fixture snapshot: %s B, tick %s, events %s, digest %s\n' "$SIZE" "$TICK" "$EVENTS" "$DIGEST"
-gzip -dc "$WORK/remote/world.db.gz" > "$WORK/fixture-snapshot.db"
-node -e '
-const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync(process.argv[1], { readOnly: true });
-console.log("  DEBUG snapshot events:", JSON.stringify(db.prepare("SELECT id, tick, kind FROM events ORDER BY id DESC LIMIT 6").all()));
-db.close();
-' "$WORK/fixture-snapshot.db" || true
 
 # ---------------------------------------------------------------------------
 # 3. A cold boot into an empty tmpfs volume, the deployment's own arrangement.
@@ -197,12 +202,6 @@ if ! grep -q 'world restored from latest' "$WORK/good.log"; then
   die 'the cold boot did not report a restore from latest'
 fi
 status "$WORK/restored.json"
-docker exec ais-drill-good node -e '
-const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync("/data/world.db", { readOnly: true });
-console.log("  DEBUG restored events:", JSON.stringify(db.prepare("SELECT id, tick, kind FROM events ORDER BY id DESC LIMIT 6").all()));
-db.close();
-' || true
 node -e '
 const fs = require("node:fs");
 const before = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));

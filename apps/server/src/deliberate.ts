@@ -753,6 +753,11 @@ export class Deliberator {
    * every turn lose nothing by waiting one of them.
    */
   turn(rt: WorldRuntime, willTurn: boolean): void {
+    // A paused world is not lived in: pause is an observation tool, and a
+    // question opened while time stands still would name, invent or convene on
+    // a frozen minute (and a restarted paused world would repeat the turn its
+    // previous process had already asked). Nothing new is asked until it moves.
+    if (rt.row.paused) return;
     void this.maybeCurate(rt);
     if (willTurn) {
       void this.maybe(rt);

@@ -335,3 +335,28 @@ describe('a naming question asks for room to answer', () => {
     expect(recorder.bodies[0].max_tokens).toBe(NAMING.ANSWER_TOKENS);
   });
 });
+
+describe('a paused world is not lived in outside the tick', () => {
+  it('opens no question while paused, and asks again once the world moves', async () => {
+    const rt = runtime();
+    rt.row.paused = 1;
+    const events: SimEvent[] = [];
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, emit: (e) => events.push(e) });
+
+    deliberator.turn(rt, true);
+    deliberator.turn(rt, false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(events).toEqual([]);
+    expect(rt.sim.journal).toHaveLength(0);
+    expect(rt.sim.bodies.every((b) => !b.name)).toBe(true);
+
+    rt.row.paused = 0;
+    deliberator.turn(rt, false);
+    for (let i = 0; i < 20 && !rt.sim.bodies.some((b) => b.name); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(rt.sim.bodies.some((b) => b.name)).toBe(true);
+    expect(events.some((e) => e.kind === 'name')).toBe(true);
+  });
+});
