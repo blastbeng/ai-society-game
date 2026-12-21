@@ -102,18 +102,41 @@ function insertWorld(store: Store, id: string, seed: number): void {
   `).run(id, id, seed, now, now);
 }
 
-/** The old single-document save: `worlds.sim_state` rewritten whole, the control. */
+/**
+ * Move a member so that its JSON differs from the bytes already on disk.
+ *
+ * Shallow copies only: the measurement times a write, it does not build a
+ * second copy of the world. SQLite skips the write of a row whose cell bytes
+ * are identical to the ones already stored (0 bytes to the WAL), so a timed
+ * save that writes the same state twice measures the second one as a no-op.
+ */
+function bumpMember(value: unknown): unknown {
+  if (Array.isArray(value)) return value.length ? [bumpMember(value[0]), ...value.slice(1)] : value;
+  if (value && typeof value === 'object') return { ...(value as Record<string, unknown>), __measure: 1 };
+  if (typeof value === 'number') return value + 1;
+  if (typeof value === 'string') return `${value} `;
+  return value;
+}
+
+/**
+ * The old single-document save: `worlds.sim_state` rewritten whole, the control.
+ *
+ * Each repetition writes a record that differs from the one the last repetition
+ * left in the table — the tick moves and the clock moves with it — because an
+ * unchanged cell is skipped by SQLite and would report 0 B and the no-op time.
+ */
 function writeSingle(store: Store, row: WorldRow, reps: number): { ms: number; wal: number } {
   const stmt = store.db.prepare(`
     UPDATE worlds SET tick = ?, speed = ?, paused = ?, sim_state = ?, updated_at = ? WHERE id = ?
   `);
   let best = Infinity;
   let bytes = 0;
+  const baseUpdated = Date.now();
   for (let i = 0; i < reps; i += 1) {
     checkpoint(store);
     const before = walBytes();
     const t0 = process.hrtime.bigint();
-    stmt.run(row.tick, row.speed, row.paused ? 1 : 0, row.sim_state, Date.now(), row.id);
+    stmt.run(row.tick + i, row.speed, row.paused ? 1 : 0, row.sim_state, baseUpdated + i + 1, row.id);
     const dt = msSince(t0);
     if (dt < best) best = dt;
     bytes = Math.max(0, walBytes() - before);
@@ -143,6 +166,7 @@ interface Point {
   steadyMs: number | null;
   steadyWalBytes: number | null;
   steadyParts: string[];
+  steadyMoved: string[];
   steadyBytes: number | null;
   sameDigest: boolean;
   digest: string;
@@ -165,9 +189,16 @@ function memberSizes(
  * Measure one state in both layouts: serialise, write, load, digest.
  *
  * `steadyParts` is the set of members a steady save is known to move (measured
- * on a real band); deleting them from the parts cache makes `applySavedWorld`
- * write exactly those rows against the state in hand, which is the steady
- * save's cost at this state's size.
+ * on a real band). The steady point loads the state just written, moves those
+ * members (`bumpMember`) and saves again, so the rows written are the rows that
+ * really changed on disk and not a rewrite of identical bytes SQLite would skip.
+ *
+ * Each timed write targets a record that differs from the one the previous
+ * repetition left: the single document moves its tick and clock, the parts are
+ * written to a scratch world per repetition (`bench-parts-0`, `bench-parts-1`,
+ * …). Without that a repetition re-writes identical cells, SQLite writes 0 bytes
+ * to the WAL, and the "best of N" reports the no-op — which is what the first
+ * version of this harness measured (session 183).
  */
 function measurePoint(
   store: Store,
@@ -198,8 +229,10 @@ function measurePoint(
   let partsFullWriteMs = Infinity;
   let partsFullWalBytes = 0;
   for (let i = 0; i < reps; i += 1) {
-    // Every repetition is a first save again: an empty cache writes every row.
-    loaded.row = { ...base, id: 'bench-parts', sim_state: '' };
+    // Every repetition is a first save again, into its own scratch world: an
+    // empty cache writes every row, and a fresh id means the rows are new even
+    // when the state is the one the previous point already wrote.
+    loaded.row = { ...base, id: `bench-parts-${i}`, sim_state: '' };
     loaded.parts = null;
     loaded.journalSaved = 0;
     loaded.journalLoaded = 0;
@@ -214,23 +247,32 @@ function measurePoint(
   }
   checkpoint(store);
 
-  const storedRow = store.getWorld('bench-parts')!;
+  const storedRow = store.getWorld(`bench-parts-${reps - 1}`)!;
   const partsLoad = timed(reps, () => createRuntime({ ...storedRow }, store));
   const partsDigest = timed(reps, () => digestOfParts(storedRow, partsNow, '', 0));
 
-  // Steady save at this size: the members a real save interval moves.
+  // Steady save at this size: the members a real save interval moves. The
+  // state on disk is the one just written; a fresh runtime holds it the way the
+  // server holds it, the members that move are moved, and the save writes the
+  // rows whose bytes differ from the stored ones.
   let steadyMs: number | null = null;
   let steadyWalBytes: number | null = null;
   let steadyBytes: number | null = null;
+  let steadyMoved: string[] = [];
   if (steadyParts.length) {
-    for (const name of steadyParts) loaded.parts?.delete(name);
+    const steadyRt = createRuntime({ ...storedRow }, store);
+    const state = steadyRt.sim as unknown as Record<string, unknown>;
+    for (const name of steadyParts) state[name] = bumpMember(state[name]);
     checkpoint(store);
     const before = walBytes();
     const t0 = process.hrtime.bigint();
-    applySavedWorld(store, loaded);
+    applySavedWorld(store, steadyRt);
     steadyMs = msSince(t0);
     steadyWalBytes = Math.max(0, walBytes() - before);
-    steadyBytes = partsNow.filter((p) => steadyParts.includes(p.part)).reduce((n, p) => n + Buffer.byteLength(p.json), 0);
+    const saved = new Map(partsNow.map((p) => [p.part, p.json]));
+    const after = stateParts(steadyRt.sim);
+    steadyMoved = after.filter((p) => saved.get(p.part) !== p.json).map((p) => p.part);
+    steadyBytes = after.filter((p) => steadyMoved.includes(p.part)).reduce((n, p) => n + Buffer.byteLength(p.json), 0);
     checkpoint(store);
   }
 
@@ -255,6 +297,7 @@ function measurePoint(
     steadyMs: steadyMs == null ? null : round(steadyMs),
     steadyWalBytes,
     steadyParts,
+    steadyMoved,
     steadyBytes,
     sameDigest: singleDigest.value === partsDigest.value,
     digest: singleDigest.value,
@@ -306,7 +349,8 @@ async function run(): Promise<void> {
   const store = new Store(DB_FILE);
   // The WAL is not auto-checkpointed between the save and the reading of its size.
   store.db.exec('PRAGMA wal_autocheckpoint=0;');
-  for (const id of ['bench-live', 'bench-single', 'bench-parts']) insertWorld(store, id, SEED);
+  for (const id of ['bench-live', 'bench-single']) insertWorld(store, id, SEED);
+  for (let i = 0; i < Math.max(1, REPS); i += 1) insertWorld(store, `bench-parts-${i}`, SEED);
 
   const rt: WorldRuntime = createRuntime(store.getWorld('bench-live')!, store);
   const deliberator = new Deliberator({ client: null, minRealMs: 0 });
