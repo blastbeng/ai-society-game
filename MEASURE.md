@@ -11622,3 +11622,123 @@ null`, snapshot **2 787 498 B** (memory 926 929 B, `lastSnapshotMs` 120,
 commit after them change no runtime file — the server image bundles
 `apps/server/dist/server.cjs` only — so no rebuild, restart or deploy is needed
 for them. Issue #14 closed with this record.
+
+
+## Session 184 — the world's climate history is exported from the chronicle, with one schema for every seed (2026-12-21, D98, S7 issue #13)
+
+**Unit of work.** Issue #13 asks for a climate history that survives a deep
+run, is recorded in the chronicle with provenance, and is exportable and
+comparable between two runs of different seeds. The history already existed as
+chronicle rows (`detectEvent` writes `rain`, `snow`, `storm`, `fog`, `clear`,
+`frost`, `heat`, `wind`, `flood`, `drought`; the world's own storms write
+`storm`, and a hand's perturbation of the air writes `climate`). This session
+adds the reader and the comparable export: `apps/server/src/climate-history.ts`
+(`CLIMATE_KINDS`, `isClimateKind`, `buildClimateHistory`,
+`climateHistoryOfStore`, `climateEventView`, `CLIMATE_PAGE_ROWS` 200 /
+`CLIMATE_PAGE_ROWS_MAX` 500 / `CLIMATE_SCAN_PAGE` 500),
+`Store.pageEventsOfKinds` / `countEventsOfKinds` / `countEventsOfKindsOlder` in
+`apps/server/src/db.ts`, `GET /api/world/climate` in `apps/server/src/app.ts`
+(summary with provenance + a cursor-paged page of raw events, `?kind=`,
+`?limit=`, `?before=`, `?download=1`), the `ClimateHistoryPanel` in the World
+drawer (`apps/web/src/ui/Drawers.tsx`, `api.ts`, `types.ts`, EN/IT keys in
+`i18n.ts`), 4 new tests in `apps/server/test/climate-history.test.ts`, and the
+two-seed measurement `scripts/measure-climate.ts` +
+`.github/workflows/measure-climate.yml`. No state field, record, engine word,
+schema change or migration: the document is derived from the chronicle.
+
+**Measured (CI, gateway off, two seeds, 90 simulated days each, step 4
+minutes).** `measure-climate.yml` run **`50891496390` on `ee332c7`**, success
+in 2 m 07 s (the measurement step itself 2 m 0 s; seed runs 53.9 s and 48.9 s).
+Both runs wrote every climate event `stepRuntime` emitted into a throwaway
+store, then folded the record with `climateHistoryOfStore` and walked the first
+two 50-row pages with the store cursor:
+
+| seed | climate events | first / last tick | span minutes | counts (non-zero) | temperature °C min / max / mean | precipitation mm/h max / mean (samples) | wind m/s max / mean (samples) | digest (summary) | page overlap | stable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 651 | 280 / 129 428 | 129 148 | rain 329, clear 322 | 4.3 / 19.8 / 10.776 | 8.23 / 0.958 (651) | 8.9 / 2.732 (651) | `e0502cc4c175ab4d` | 0 | true |
+| 7 | 382 | 136 / 127 628 | 127 492 | rain 159, clear 154, heat 68, storm 1 | 17.6 / 32.4 / 25.853 | 8.55 / 0.754 (314) | 6.9 / 2.187 (314) | `ea9998f19a2cccd0` | 0 | true |
+
+`phase: comparison` answered **`schemaMatch: true`, `comparable: true`** — the
+two seeds produce the same `ais-climate-history/1` key shape and the same units
+(provenance, all eleven kind counts with zeros included, the three reading
+summaries), the same summary folded twice had the same digest on both seeds
+(`stable: true`), the cursor pages overlapped 0 rows on both seeds, and each
+event list's `total` equalled the summary's total. The numbers are a reading of
+what each seed's sky did in the window: seed 1234 stayed in a cool wet-temperate
+range (4.3–19.8 °C, no heat or frost threshold crossed), seed 7 ran much warmer
+(17.6–32.4 °C, 68 heat events, one storm).
+
+**Honest limits.** 90 simulated days, gateway off: longer runs (the 1 000-year
+clause of issue #13) are not measured here. The climate history is the
+chronicle's record at the spawn, where `detectEvent` samples the field, not a
+map-wide climatology. The metrics are summaries of the recorded event samples
+(min/max/mean over samples that carried the field), not an integration of rain
+over time — the raw events remain in the paged export for any run that wants the
+series. The summary is recomputed per request by scanning the world's climate
+rows in `CLIMATE_SCAN_PAGE` pages (a linear read of the record; fine for a
+diagnostic/observability endpoint, not yet measured on a 1 000-year record).
+Seed 1234 crosses no drought/storm/flood/heat threshold in 90 days; the drought
+and flood counters are therefore non-zero only on the longer runs and in the
+seeded-store tests (`apps/server/test/climate-history.test.ts`). A `?download=1`
+export is one page plus the whole-record summary; the full event series is
+walked with the cursor, deliberately not one huge payload.
+
+**CI.** Run **`50889023302` on `ee332c7`** green in all eight jobs (secrecy,
+typecheck, four shards **161 files / 1 787 tests** — 456 / 443 / 470 / 418 —
+build, images `linux/amd64`). The `measure-climate.yml` run above was dispatched
+on the same commit.
+
+**Audits.**
+
+- **Cap audit.** New occurrences in the diff are payload-budget parameters, not
+  state caps: `CLIMATE_PAGE_ROWS` 200 / `CLIMATE_PAGE_ROWS_MAX` 500 /
+  `CLIMATE_SCAN_PAGE` 500 and the `limit` arguments they feed
+  (`apps/server/src/climate-history.ts`, `apps/server/src/app.ts`,
+  `apps/server/src/db.ts`, `apps/web/src/api.ts`), plus
+  `createHash(...).digest('hex').slice(0, 16)` in `scripts/measure-climate.ts`
+  (the 64-bit digest prefix, the same as every measurement script). The
+  chronicle is walked by cursor and never cut; the summary folds the whole
+  record in bounded pages.
+- **Sandbox audit.** Diff: no `objective`, `quest`, `mission`, `victory`,
+  `defeat`, `score`, `achievement`, `unlock`, `level up`, `game over`,
+  `campaign`, `chapter` or `ending`. New files have zero hits; the three
+  `score` hits in the touched files are pre-existing (`SpawnPoint.score`, the
+  comments that say a memory is not a score and learning is not a score). Tree
+  audit over `apps/web/src`, `apps/server/src`, `packages/world/src`: 28 hits,
+  all pre-existing and legitimate (`SpawnPoint.score`, comments containing
+  "ending"/"not a score"). Nothing in the panel asks the player for a goal: it
+  shows the world's own record and an export button. The idle deployed world
+  advanced with nobody acting (below).
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree **clean**; history scan
+  **clean** before push. No address, account, IP, hostname, token, key, hash or
+  private domain in the diff; the new test uses the documented placeholders
+  `owner@example.com` / `member@example.com`, and the measurement writes only
+  to a temporary directory.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; the server derives the export from the chronicle and the
+  World drawer adds a text/stat block in the existing drawer.
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed; the map and its first frame are untouched.
+- **Purity tests.** Green in CI; no world content added.
+- **Determinism.** The same store read twice produced the same summary digest
+  on both seeds (`stable: true`), and the page cursor overlapped 0 rows; the
+  export is derived from rows the deterministic tick wrote, so a replay writes
+  the same rows and exports the same document. The digest of the world state is
+  untouched (no state field changed).
+
+**Deploy.** `scripts/deploy.sh` deployed `ee332c7` after CI green: both images
+pulled at `ee332c7186ae` (`amd64`), the revision label matched `HEAD` before
+and after the restart, the compose was carried into the stack directory and the
+unit restarted; `/api/health` answered `{ok: true, version: '0.1.0', db: 'ok',
+worlds: 1, stalled: false}`, and the running container read back
+`ee332c7186ae`. The world came back from its shutdown save **not reset** —
+tick **148 528.8**, chronicle **10 140** events, digest `0e4eadaa615d6a8c` —
+and, left alone with nobody acting, advanced tick **148 574.4 → 148 610.4** in
+15 s (**+36.0 simulated minutes = +2.4 simulated minutes per real second**, the
+1× pace of the ten-minute day), chronicle **10 142 → 10 143**, digest moving
+(`58759d9fc438c11a` → `f5734b03bffa8855`), `stall.stalled: false`, weather
+`clear`; `GET /api/world/climate` unauthenticated answered **401** (the route
+exists and is behind the same session gate as the chronicle). No schema change,
+no migration, no reset. This documentation commit after it changes no runtime
+file — the server image bundles `apps/server/dist/server.cjs` only — so no
+rebuild or restart is needed for it.

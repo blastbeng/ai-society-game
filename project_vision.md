@@ -13499,3 +13499,38 @@ in the paged export for any run that needs the series. The climate history is
 read at the spawn (where `detectEvent` samples the field), so it is the history
 of the band's sky, not a map-wide climatology. A full 1 000-year export is
 streamed by the same cursor in pages.
+
+**Measured.** `measure-climate.yml` run **`50891496390` on `ee332c7`**, with
+the gateway off, two seeds over 90 simulated days each (step 4 minutes): seed
+1234 recorded **651** climate events (rain 329, clear 322; first/last tick
+280 / 129 428; temperature **4.3–19.8 °C**, mean 10.776; strongest rain
+8.23 mm/h, mean 0.958; strongest wind 8.9 m/s, mean 2.732; summary digest
+`e0502cc4c175ab4d`), seed 7 recorded **382** (rain 159, clear 154, heat 68,
+storm 1; first/last tick 136 / 127 628; temperature **17.6–32.4 °C**, mean
+25.853; strongest rain 8.55 mm/h, mean 0.754; strongest wind 6.9 m/s, mean
+2.187; summary digest `ea9998f19a2cccd0`). `phase: comparison` answered
+**`schemaMatch: true`, `comparable: true`**, `cursorOverlap: 0` on both seeds,
+`stable: true` on both seeds — the same `ais-climate-history/1` key shape and
+units, the same summary folded twice digests identically, and the pages walk the
+record without overlap. Nothing in the engine changed: **no new state field,
+record, engine word, schema change or migration**, and the world digest is
+untouched.
+
+**Verified.** CI run **`50889023302` on `ee332c7`** green in all eight jobs
+(secrecy, typecheck, four shards 161 files / **1 787 tests** — 456 / 443 / 470 /
+418 — build, images `linux/amd64`); `measure-climate.yml` run `50891496390` on
+the same commit success in 2 m 07 s. `scripts/deploy.sh` deployed `ee332c7`
+(both images `amd64`, revision matched, `/api/health` ok, running revision
+`ee332c7186ae`): the world came back not reset (tick 148 528.8, chronicle
+10 140, digest `0e4eadaa615d6a8c`) and moved idle with nobody acting (tick
+148 574.4 → 148 610.4 in 15 s, chronicle 10 142 → 10 143, digest moving,
+`stalled: false`), while `/api/world/climate` answered 401 without a session.
+Cap audit: only payload-budget parameters (`CLIMATE_PAGE_ROWS` 200 / max 500 /
+`CLIMATE_SCAN_PAGE` 500) and the digest prefix `slice(0, 16)` in the harness;
+no state cap. Sandbox audit: no objective/quest/mission/score/unlock/ending in
+the diff, no UI goal, idle world alive. Secrecy scan tree and history clean.
+2D-isometric, scale and art gates not exercised (no renderer, tile, sprite,
+camera, zoom, scale or art asset changed; the World drawer gained a text/stat
+block in the existing drawer). Purity green in CI; determinism via the stable
+summary digest and the zero-overlap cursor pages. Evidence: `MEASURE.md`
+§"Session 184".
