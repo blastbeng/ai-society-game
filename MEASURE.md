@@ -11178,3 +11178,90 @@ minutes per real second**, the 1× pace of the ten-minute day), chronicle
 `lastError: null` (`uploaded: 1`, `snapshots: 3`, `history: 3`). The follow-up
 documentation commit changes no runtime file; no rebuild or restart was
 performed for it.
+
+## Session 179 — a broken accord over the same wrongs waits longer each time it is broken (2026-12-21, D94)
+
+**What was declared open and what was asked.** D93 (session 178) left open
+whether a record of wrongs that keeps breaking should keep being put to the
+accord question on the `ACCORD.RETRY_MINUTES` (7-day) clock. Its measurement
+(`measure-conflict.yml` run `50712027224` on `423a1f4`, 400 simulated days,
+gateway off, probe 30) showed seed 7 running a cycle of accord → take → schism
+→ retry: **16 accords made (2 kept, 14 broken)**, 14 of the 14 broken by the
+next take (12 within 114 min, longest 2 754 min), 16 splits / 14 schisms, 17
+peoples, and every break asked again 7 days later.
+
+**What was changed.** Two pure functions in `packages/world/src/accord.ts`,
+reading only the `Accord` records already in state:
+
+1. `brokenAccordsOn(records, wrong, lineage)` — counts the accords that bear on
+   a record of wrongs (the same pair of peoples, or `wrongs` in the lineage the
+   record carries on, `bearsOn`) and closed `broken`, since the last one that
+   closed `kept` (a kept accord clears the count).
+2. `accordRetryMinutes(broken)` — `ACCORD.RETRY_MINUTES × 2^(broken − 1)`,
+   capped at the new documented parameter `ACCORD.MAX_RETRY_MINUTES`
+   (525 600 = 365 days, the span after which the wrongs themselves fall quiet,
+   `PRESS.PEOPLE_QUIET_MINUTES`).
+
+`accordAskable` (`apps/server/src/deliberate.ts`) uses them in place of the
+fixed `ACCORD.RETRY_MINUTES` check, for the reflex and the model path alike. No
+new state field, record, journal field or engine word; no schema change,
+migration or reset. `docs/configuration.md`: `ACCORD.RETRY_MINUTES` row
+extended, `ACCORD.MAX_RETRY_MINUTES` row added.
+
+**Tests.** 2 new: `packages/world/test/accord.test.ts` ("counts the accords
+over the same wrongs that were laid down and broken since the last kept one,
+and doubles the wait": the count resets on `kept`, ignores unrelated pairs,
+waits 7 → 14 → 28 → 56 days … and stops at the ceiling) and
+`apps/server/test/conflict.test.ts` ("doubles the wait each time the same
+wrongs are laid down and broken again, instead of asking on the same week
+forever": two broken accords over the same wrongs wait twice the base week on
+the real runtime); plus the `ACCORD.MAX_RETRY_MINUTES` assertion in the
+parameter test.
+
+**Measured** (`measure-conflict.yml` run `50734114516` on `5c332d9`, 400
+simulated days, gateway off, 4-minute steps, probe 30, both seeds success,
+against `50712027224` on `423a1f4`):
+
+| seed | `5c332d9` (D94) | `423a1f4` (D93) |
+|---|---|---|
+| 7 | **10 accords made (2 kept, 7 broken, 1 open)**; gaps after breaks 7 d → 14 d (kept day 102), 7 d → 14 d → 28 d (kept day 169), 7 d → 14 d (day 397 open); 9 splits / **7 schisms**, **10 peoples** (3 open); 20 alive; 9 people-conflicts (7 spanning, max 7 grievances / 8 camps, 7 carried, 8 ended, 1 open); 8 conflicts all `yielded` (1 472 487 / 1 288 745 kcal); mismatches 0 / 0, `sameAfterReload: true`; CPU **1 121 s** | 16 accords (2 kept, 14 broken); 20 alive; 16 people-conflicts (14 spanning, max 8 grievances / 9 camps, 14 carried, 15 ended, 1 open); 16 splits / 14 schisms, 17 peoples (3 open); 9 conflicts all `yielded` (2 227 223 / 1 791 466 kcal); mismatches 0 / 0, `sameAfterReload: true`; CPU 1 368 s |
+| 1234 | **9 accords (1 kept, 8 broken)**; gaps 7 d → 14 d → 28 d → 56 d (kept day 201), then on a new wrongs record 7 d → 14 d → 28 d; 23 alive; 16 conflicts (15 `yielded`, 1 `quiet`; 623 709 / 1 161 734 kcal); 10 people-conflicts (6 spanning, max 14 grievances / 18 camps, 8 carried, 8 ended, 2 open); 10 splits / 8 schisms, 11 peoples (3 open); mismatches 0 / 0, `sameAfterReload: true`; CPU 1 056 s | 9 accords (2 kept, 7 broken); 19 alive; 14 conflicts (13 `yielded`, 1 open; 952 013 / 753 256 kcal); 8 people-conflicts (8 spanning, max 14 grievances / 17 camps, 7 carried, 7 ended, 1 open); 8 splits / 7 schisms, 9 peoples (2 open); mismatches 0 / 0, `sameAfterReload: true`; CPU 370 s |
+
+The measured gap sequence on seed 7 (the event log of `50734114516`): accord
+day 67 (`ac:p52801:7-11>p93535:7-4:96961`, 46 takes / 62 136 kcal) broken 6 min
+later by `7-3` (1 507 kcal) → asked day 74 (7 d) → broken 16 min later by `7-6`
+(980 kcal) → asked day 88 (14 d) → **kept day 102** (20 160 min) → new take,
+asked day 106 → broken 20 min later by `7-6` (486 kcal) → asked day 113 (7 d)
+→ broken 114 min later by `7-4` (1 396 kcal) → asked day 127 (14 d) → broken
+12 min later by `7-4` (511 kcal) → asked day 155 (28 d) → **kept day 169** →
+new take, asked day 376 → broken 46 min later by `7-8` (423 kcal) → asked day
+383 (7 d) → broken 20 min later by `7-0` (632 kcal) → asked day 397 (14 d),
+still open at day 400. Seed 1234: day 77 break → day 84 (7 d) → day 98 (14 d)
+→ day 127 (28 d) → day 187 (56 d, kept day 201); then `pc:p0:band>p439671:ya-15:439795`
+(a new wrongs record with a new people) day 309 → 316 (7 d) → 331 (14 d) → 361
+(28 d) → the next wait (56 d) would fall on day 417, past the window.
+
+**Audits.** Cap audit on the unit diff: only `ACCORD.MAX_RETRY_MINUTES` (a
+documented parameter, a wait ceiling on an external question cadence — it caps
+no simulated state); sandbox audit: only the substring `quest` inside
+`question`/`questions` in comments and test names, no objective, and the idle
+measurement run produced accords, breaks, schisms and carried wrongs with
+nobody acting; secrecy scan tree and diff clean (CI ran the scan on the branch
+and main runs); 2D-isometric audit: no renderer, tile, sprite or camera
+changed; scale and art gates not exercised (no pixel changed); purity green in
+CI; determinism via the 30-day reload probes and the day-400 reload check
+(mismatches 0 / 0, `sameAfterReload: true` on both seeds).
+
+**The verified run (CI).** Branch run **`50732434938` on `5c332d9`**, green in
+all eight jobs: secrecy, typecheck, the four shards **160 files / 1 780 tests**
+(462 / 438 / 475 / 405; shard 4 676 s), build, images `linux/amd64`. `main` run
+**`50736854029` on `5c332d9`**, green in all eight jobs in 9 m 36 s (05:39:09 →
+05:48:45 UTC; typecheck 05:39:46, shards 05:40:30–05:46:50, build 05:47:20,
+images 05:48:45).
+
+**Deploy blocked.** `scripts/deploy.sh` ran on `5c332d9` at 05:49 UTC and
+could not reach the deploy host: SSH answered `No route to host`, LAN ping
+failed and the public `/api/health` timed out, re-checked at 06:01 UTC. The
+images for `5c332d9` are published to GHCR by the green CI run; the host has
+not pulled them and no host changed. Next session: `./scripts/deploy.sh` when
+the host is reachable.

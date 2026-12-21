@@ -13110,3 +13110,99 @@ minutes per real second**, the 1× pace of the ten-minute day), chronicle
 `lastError: null` (`uploaded: 1`, `snapshots: 3`, `history: 3`). The follow-up
 documentation commit changes no runtime file; no rebuild or restart was
 performed for it. Evidence: `MEASURE.md` §"Session 178".
+
+## Decision D94 — a broken accord over the same wrongs waits longer each time it is broken, and a kept one clears the count (2026-12-21, session 179)
+
+**The decision.** D93 left a question open: after the accord question was sent to
+the wrongs that are due, seed 7 ran a cycle of accord → take → schism → retry —
+run `50712027224` on `423a1f4` gave **16 accords (2 kept, 14 broken), 14 schisms
+and 17 peoples** in 400 days, and the same wrongs were put to the question again
+`ACCORD.RETRY_MINUTES` (7 days) after every break, however often they had been
+laid down and broken before. The answer: a record of wrongs that keeps breaking
+is asked less and less often.
+
+**The rule.** Two pure functions in `packages/world/src/accord.ts` read only the
+`Accord` records that already live in state:
+
+1. `brokenAccordsOn(records, wrong, lineage)` — the accords that bear on a
+   record of wrongs (the same pair of peoples, or `wrongs` in the lineage the
+   record carries on) and closed `broken`, since the last one that closed `kept`.
+   A `kept` accord clears the count: peoples that held their word once are
+   offered another at the base clock; a record that keeps breaking is asked on
+   a longer and longer patience.
+2. `accordRetryMinutes(broken)` — how long after the latest break the wrongs
+   wait before the question is put again: `ACCORD.RETRY_MINUTES` (7 days) after
+   the first break, doubled for each further accord over the same wrongs that
+   was laid down and then broken, capped at the new documented parameter
+   `ACCORD.MAX_RETRY_MINUTES` (525 600 = 365 days: the same span after which a
+   record of wrongs itself falls quiet, `PRESS.PEOPLE_QUIET_MINUTES`).
+
+`accordAskable` (`apps/server/src/deliberate.ts`) reads them (`broken` replaced
+the fixed `ACCORD.RETRY_MINUTES` check), so the rule holds for the reflex and
+for the model path alike. No new state field, record, journal field or engine
+word; no schema change, migration or reset. The wait is derived from records
+the snapshot already keeps.
+
+**What it does.** `measure-conflict.yml` run `50734114516` on `5c332d9` (400
+simulated days, gateway off, 4-minute steps, probe 30, both seeds success;
+against `50712027224` on `423a1f4`):
+
+| seed | `5c332d9` (D94) | `423a1f4` (D93) |
+|---|---|---|
+| 7 | **10 accords (2 kept, 7 broken, 1 open)**; gaps after breaks **7 d → 14 d** (kept day 102), then **7 d → 14 d → 28 d** (kept day 169), then **7 d → 14 d** (day 397 open); **7 schisms** (9 splits), **10 peoples** (3 open); 20 alive; 9 people-conflicts (7 spanning, max 7 grievances / 8 camps, 7 carried, 8 ended, 1 open); 8 conflicts all `yielded` (1 472 487 / 1 288 745 kcal); mismatches 0 / 0, `sameAfterReload: true`; CPU **1 121 s** | 16 accords (2 kept, 14 broken); a break nearly always retried at 7 days; 14 schisms, 16 splits, 17 peoples (3 open); 20 alive; 16 people-conflicts (14 spanning, max 8 grievances / 9 camps, 14 carried, 15 ended, 1 open); 9 conflicts all `yielded` (2 227 223 / 1 791 466 kcal); mismatches 0 / 0; CPU 1 368 s |
+| 1234 | **9 accords (1 kept, 8 broken)**; gaps **7 d → 14 d → 28 d → 56 d** (kept day 201), then a new wrongs record with a new people: **7 d → 14 d → 28 d**; 23 alive; 16 conflicts (15 `yielded`, 1 `quiet`; 623 709 / 1 161 734 kcal); 10 people-conflicts (6 spanning, max 14 grievances / 18 camps, 8 carried, 8 ended, 2 open); 10 splits / 8 schisms, 11 peoples (3 open); mismatches 0 / 0, `sameAfterReload: true`; CPU 1 056 s | 9 accords (2 kept, 7 broken); 19 alive; 14 conflicts (13 `yielded`, 1 open; 952 013 / 753 256 kcal); 8 people-conflicts (8 spanning, max 14 grievances / 17 camps, 7 carried, 7 ended, 1 open); 8 splits / 7 schisms, 9 peoples (2 open); mismatches 0 / 0; CPU 370 s |
+
+The measured gaps follow the rule exactly on both seeds: seed 7's accord of day
+67 was broken 6 minutes later by `7-3` (1 507 kcal) and asked again on day 74;
+day 74's break asked again on day 88; the accord of day 88 held (kept day 102)
+and the count cleared, so day 106's break waited 7 days (day 113), day 113's 14
+(days 127), day 127's 28 (day 155, kept day 169), and after the second kept
+accord day 376's break waited 7 days (day 383) and day 383's 14 (day 397).
+
+**Trade-off.** The cycle is slowed, not removed: seed 7 still breaks seven
+accords over 400 days and still parts a ground on each break (7 schisms against
+14), with fewer peoples (10 against 17) and less CPU (1 121 s against 1 368 s).
+A `kept` accord clearing the count is a deliberate reading — a peoples that
+showed its word can hold is tried again at the base clock after the next break
+rather than being punished for a history its latest accord laid down. Seed 1234
+changed trajectory in the other direction (23 alive against 19, 11 peoples
+against 9, CPU 1 056 s against 370 s) — the fix is general, and the CPU rise on
+that seed is not isolated (the same caveat D93 recorded for session 177).
+
+**Honest limits and open questions.** (1) 400 days, gateway off, two seeds; the
+model path reads the same rule through `accordAskable` but is unit-tested only.
+(2) Both trajectories changed; the seed-1234 CPU rise (370 → 1 056 s) is not
+like-for-like and stays open beside session 177's. (3) The ceiling
+`ACCORD.MAX_RETRY_MINUTES` (a year) was not reached in the window (the longest
+wait used was 56 days): the cap is unit-tested only. (4) On seed 1234, after
+the kept accord of day 201 the later accords were made on a new record of
+wrongs opened with a new people: its lineage starts fresh, so its count starts
+from the next break — the lineage is the `succeeds` chain, not a name. (5) The
+measurement run predates the deploy; the deploy could not be performed this
+session (see below).
+
+*Verified.* Branch CI run `50732434938` on `5c332d9` green in all eight jobs
+(secrecy, typecheck, four shards **160 files / 1 780 tests** — 462 / 438 / 475
+/ 405 — build, images `linux/amd64`); `main` CI run `50736854029` on `5c332d9`
+green in all eight jobs in 9 m 36 s (05:39:09 → 05:48:45 UTC). Tests: 2 new
+(`packages/world/test/accord.test.ts` — the count resets on `kept`, ignores
+unrelated pairs, doubles the wait from 7 to 14 to 28 … to the ceiling;
+`apps/server/test/conflict.test.ts` — two broken accords over the same wrongs
+wait twice the base week, not one) and the `ACCORD.MAX_RETRY_MINUTES` assertion
+in the parameter test. Secrecy scan tree and diff clean; cap audit: only
+`ACCORD.MAX_RETRY_MINUTES` (a documented parameter, a wait ceiling on an
+external question cadence — no state cap); sandbox audit: only the substring
+`quest` inside `question`/`questions`, no objective, and the idle measurement
+run produced accords, breaks, schisms and carried wrongs with nobody acting;
+2D-isometric audit: no renderer, tile, sprite or camera changed; scale and art
+gates not exercised (no pixel changed); purity green in CI; determinism via the
+30-day reload probes and the day-400 reload check, mismatches 0 / 0 and
+`sameAfterReload: true` on both seeds. No schema change, no migration, no reset.
+
+*Deploy blocked.* `scripts/deploy.sh` was run on `5c332d9` after CI green and
+could not reach the deploy host: SSH answered `No route to host`, LAN ping
+failed and the public `/api/health` timed out (checked 05:50–06:05 UTC on
+2026-12-21). The images for `5c332d9` are published to GHCR by the green CI run;
+nothing was pulled and no host changed. The deploy waits for the next session
+that finds the host reachable (`./scripts/deploy.sh`; no schema change, no
+migration, no reset). Evidence: `MEASURE.md` §"Session 179".
