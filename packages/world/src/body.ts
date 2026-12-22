@@ -5343,10 +5343,11 @@ function actBody(
       const morning = body.action === 'sleep' && daylightAt(body, tick) > BODY.NIGHT_DAYLIGHT && body.fatigue < 0.35;
       // A body does not stay in the windbreak for ever: it stands there until
       // it is warm, or until the spell is over and it weighs its needs again.
-      // A spell that ends inside a cohort slice is the body layer's own clock,
-      // not a new decision: the body keeps its spell to the slice's end (D104).
+      // A waking or a spell that ends inside a cohort slice is the body
+      // layer's own clock, not a new decision: the body keeps its spell to the
+      // slice's end (D104) and weighs its needs again on the next slice.
       const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
-      if (rested || morning || (spellOver && !heldSpell())) decide(world, body, tick, bodies, grid);
+      if ((rested || morning || spellOver) && !heldSpell()) decide(world, body, tick, bodies, grid);
     }
   } else if (body.action === 'nurse') {
     // A mother who answered a cry walks to the child she heard, and stays with

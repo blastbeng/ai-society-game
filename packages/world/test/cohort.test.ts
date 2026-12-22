@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BODY, COHORT, BodyWorld, atWorkHere, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp,
-  glycogenCapacityForMass, normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies,
-  stepCohort, waterCapacity, waterFraction, workable, type Camp,
+  BODY, COHORT, BodyWorld, atWorkHere, canStep, cohortId, cohortSplit, currentCamp, fatCapacityForMass, findSpawn,
+  foundedCamp, glycogenCapacityForMass, normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand,
+  stepBodies, stepCohort, waterCapacity, waterFraction, workable, type Camp,
 } from '../src/index';
 
 /**
@@ -511,6 +511,7 @@ describe('a cohort slice lives each minute the way the body layer does (session 
     body.actionUntil = 720;
     body.waterL = waterCapacity(body);
     body.energyKcal = glycogenCapacityForMass(body.massKg);
+    body.fatKcal = fatCapacityForMass(body.massKg);
     body.fatigue = 0.1;
     body.health = 1;
     body.injury = 0;
@@ -586,23 +587,29 @@ describe('a cohort slice lives each minute the way the body layer does (session 
 });
 
 describe('a failing body is woken out of an errand that is not work (session 190, D104)', () => {
-  /** A dry tile near the spawn a body can stand on, cannot work, and can reach water from. */
-  function dryStand(world: BodyWorld, spawn: { x: number; y: number }): { x: number; y: number } {
-    for (let r = 0; r <= 8; r += 1) {
+  /**
+   * A dry tile near the spawn a body can stand on, cannot work (a patch eaten
+   * bare under it), is not standing at a bank on, and can reach water from.
+   */
+  function bareStand(world: BodyWorld, spawn: { x: number; y: number }): { x: number; y: number } {
+    for (let r = 0; r <= 10; r += 1) {
       for (let dy = -r; dy <= r; dy += 1) {
         for (let dx = -r; dx <= r; dx += 1) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const x = Math.round(spawn.x) + dx;
           const y = Math.round(spawn.y) + dy;
           const here = world.local(x, y);
-          if (!here.walkable || here.water) continue;
-          if (atWorkHere(world, 'drink', x, y) || atWorkHere(world, 'forage', x, y)) continue;
+          if (!here.walkable || here.water || atWorkHere(world, 'drink', x, y)) continue;
+          for (let take = 0; take < 16 && workable(world.local(x, y)); take += 1) {
+            world.takeFrom(x, y, 0, null);
+          }
+          if (workable(world.local(x, y))) continue;
           if (!world.waterPath(x, y)) continue;
           return { x, y };
         }
       }
     }
-    throw new Error('no dry standing ground with a bank in reach near the spawn');
+    throw new Error('no bare standing ground with a bank in reach near the spawn');
   }
 
   /** A tile near the spawn where something grows. */
@@ -628,6 +635,7 @@ describe('a failing body is woken out of an errand that is not work (session 190
     body.y = y;
     body.waterL = waterCapacity(body) * 0.1;
     body.energyKcal = glycogenCapacityForMass(body.massKg);
+    body.fatKcal = fatCapacityForMass(body.massKg);
     body.fatigue = 0.1;
     body.health = 1;
     body.injury = 0;
@@ -642,7 +650,7 @@ describe('a failing body is woken out of an errand that is not work (session 190
   it('wakes a foraging body whose water is going out of an errand it is not working at', () => {
     const spawn = findSpawn(SEED);
     const world = new BodyWorld(SEED);
-    const stand = dryStand(world, spawn);
+    const stand = bareStand(world, spawn);
     const body = failingAt(world, spawn, stand.x, stand.y);
     // The patch it was walking to has been eaten bare under it: a `forage`
     // goal it stands beside and cannot work. This is the stance bodies died in
@@ -676,7 +684,7 @@ describe('a failing body is woken out of an errand that is not work (session 190
   it('leaves a drink under way to walk to the water', () => {
     const spawn = findSpawn(SEED);
     const world = new BodyWorld(SEED);
-    const stand = dryStand(world, spawn);
+    const stand = bareStand(world, spawn);
     const body = failingAt(world, spawn, stand.x, stand.y);
     const path = world.waterPath(stand.x, stand.y)!;
     const end = path[path.length - 1];
