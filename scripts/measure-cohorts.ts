@@ -345,7 +345,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
               lowWaterActions[body.action] = (lowWaterActions[body.action] ?? 0) + 1;
               if (lowLog.length < 4) {
                 const path = arm.bodyWorld.waterPath(body.x, body.y);
-                lowLog.push(`${body.id} t=${Math.round(tick)} water=${round(w, 2)} action=${body.action} engaged=${body.engaged} at ${round(body.x, 1)},${round(body.y, 1)} goal=${body.goalX},${body.goalY} carry=${round(body.stepCarry, 2)} waterPath=${path ? path.length : 'none'} camp=${body.campId}`);
+                lowLog.push(`${body.id} t=${Math.round(tick)} water=${round(w, 2)} action=${body.action} engaged=${body.engaged} at ${round(body.x, 1)},${round(body.y, 1)} goal=${body.goalX},${body.goalY} carry=${round(body.stepCarry, 2)} waterPath=${path ? path.length : 'none'} atWork=${atWorkHere(arm.bodyWorld, 'drink', body.x, body.y)} until=${round(body.actionUntil, 1)} lastMoved=${round(body.lastMoved, 1)} lastDecision=${round(body.lastDecision, 1)} camp=${body.campId} cohort=${openCohorts(arm.sim.cohorts).some((c) => c.campId === body.campId)}`);
               }
             }
             if (atWorkHere(arm.bodyWorld, 'drink', body.x, body.y)) atBankDays += 1;
