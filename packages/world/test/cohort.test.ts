@@ -193,7 +193,7 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     expect(evA).toEqual(evB);
   });
 
-  it('integrates a longer slice and quantises an act of work to the slice it is done in', () => {
+  it('integrates a longer slice and lives an act of work at the body layer\'s own minutes', () => {
     const spawn = findSpawn(SEED);
     const world = new BodyWorld(SEED);
     const body = spawnBand(SEED, spawn, 0, world)[0];

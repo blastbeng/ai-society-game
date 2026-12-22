@@ -4987,18 +4987,22 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
  * - physiology, decay, aging, forgetting and reproduction integrate over the
  *   slice by the same laws (`metabolize` and the rest are written per minute of
  *   simulated time);
- * - the body's own actions are lived at the body layer's own ticks where a tick
- *   can change the outcome and the ticks in between are skipped (session 188,
- *   the open question of D101): a walking body is ticked every
- *   `BODY.DECISION_MINUTES` (the walk, arrival and engagement happen at the
- *   same minutes as full frequency), an engaged act is run straight to its
- *   `actionUntil`, and every other action runs to the slice end.
- *   `COHORT.ACTS_MAX` bounds the loop. The earlier version quantised a whole
- *   act to the slice, and a body whose act ended at a slice boundary lost the
- *   next slice before deciding again: at 20 and 40 minutes a band gathered at
- *   half rate and starved, camps became strained and re-scanned their ground
- *   (`nextPlace`), which is why the 10-minute arm cost more than full frequency
- *   (measured, session 187).
+ * - the body's own actions are lived at the body layer's own minutes where a
+ *   minute can change the outcome and the minutes in between are skipped
+ *   (session 188, the open question of D101): an engaged act runs straight to
+ *   its `actionUntil`; a body standing at its patch or bank starts its act at
+ *   its own minute; a walking body is one batched window whose arrival is
+ *   detected through `moveToward`'s spent minutes and whose work starts on the
+ *   body layer's next tick; a free body whose decision is due gets a
+ *   `BODY.DECISION_MINUTES` window to choose and start; one that has just
+ *   decided to stay idle keeps the spell to the slice end; every other action
+ *   runs to the slice end. `COHORT.ACTS_MAX` bounds the loop. The version D101
+ *   measured quantised a whole act to the slice, and a body whose act ended at
+ *   a slice boundary lost the next slice before deciding again: the 20- and
+ *   40-minute arms died of dehydration (the measurement's death causes,
+ *   session 188), camps became strained and re-scanned their ground
+ *   (`nextPlace`), which is why the 10-minute arm cost more than full
+ *   frequency (measured, session 187).
  *
  * The body layer's own `stepBodies` still cuts every slice longer than two
  * minutes for the people who live at full frequency; that rule is unchanged.
@@ -5759,10 +5763,7 @@ function stepSlice(
             const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
             at = Math.min(tick, from + work);
           } else {
-            // a walking window never asks `moveToward` for more tiles than its
-            // substep loop can walk (`STEP_SUBSTEPS_MAX`), so a slice longer
-            // than the documented ones can never truncate a walk
-            at = Math.min(tick, from + BODY.DECISION_MINUTES * BODY.STEP_SUBSTEPS_MAX);
+            at = tick;
           }
         } else if (free && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
           // a decision is due: a body-layer tick to choose and start it

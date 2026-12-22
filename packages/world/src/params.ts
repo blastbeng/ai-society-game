@@ -2763,22 +2763,35 @@ export const COHORT = {
    * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place; `0`
    * leaves every body at full frequency and is the default.
    *
-   * **Measured, and off by default (session 187).** `scripts/measure-cohorts.ts`
-   * continues a real 160-day world (the band spread over grounds 240 to 780
-   * tiles apart, a fixture) 20 simulated days once per slice: at **10** minutes
-   * the band lives (18 of 18 alive) but the tick costs **1.30×** (seed 1234,
-   * 6 290 vs 4 822 ms per simulated day) and **1.44×** (seed 7, 21 745 vs
-   * 15 086) more than full frequency, because a strained distant camp re-reads
-   * its ground through `nextPlace` while its people move slowly; at **20** and
-   * **40** minutes the tick is **2.5×** and **3.3×** cheaper on seed 1234 and
-   * **3.5×** and **15.6×** on seed 7, but the band loses **2** and **14** of
-   * its 18 living people in those 20 days — the work quantised to the slice
-   * gathers less and bodies starve (the two seeds differ; both survive at 10).
-   * Until the coarse step is both faithful and cheaper — the next unit — the
-   * clock stays off (0): the cohort record, the partition and the cohort view
-   * are in force, the tick is not touched. Also measured: in the real 160-day
-   * trajectories on seeds 1234 and 7 no place ever lay past `WATCH_TILES`, so
-   * the world opened **0** cohorts on its own.
+   * **Measured, and still off by default (sessions 187 and 188).** Session 188
+   * fixed the coarse step's timing (work, travel and decisions are lived at the
+   * body layer's own minutes instead of being quantised to the slice boundary,
+   * `stepCohort` / `runAction` in `packages/world/src/body.ts`) and measured it
+   * again with `scripts/measure-cohorts.ts` (`measure-cohorts.yml` run
+   * `51070594356` on `66c5693`, gateway off, 160 simulated days per seed + 20
+   * simulated days per slice arm with the band spread over grounds 240 to 780
+   * tiles apart):
+   *
+   * - **seed 1234** — every arm ends with **18 of 18 alive**, 0 deaths, the
+   *   same condition (mean energy 0.70–0.75 against 0.713 off, water 0.84–0.86
+   *   against 0.822); cost per simulated day: off 5 872 ms, 10 6 054 (+3 %),
+   *   **20 4 849 (−17 %)**, 40 5 774 (−2 %).
+   * - **seed 7** — off ends 18 alive (0 deaths, energy 0.641, water 0.852);
+   *   **10** and **20** end **15 alive** (3 dehydration deaths, energy 0.515 and
+   *   0.447), cost 17 434 and 17 858 ms/day against 17 909 ms/day off (within
+   *   noise); **40** ends 9 alive (**6 hypothermia and 3 hyperthermia deaths** —
+   *   a 40-minute slice integrates the explicit-Euler physiology too coarsely)
+   *   at 11 629 ms/day.
+   *
+   * So the coarse step is now faithful on seed 1234 and close on seed 7 at 10
+   * and 20 minutes, but it is not reliably cheaper over the whole tick (the
+   * fixture's 4–6 small cohorts still pay the per-slice passes each) and 40
+   * minutes is thermally unfaithful. The clock stays off (0) until the band's
+   * own cost is isolated and the physiology sub-stepped — the next unit. With
+   * the clock off the distant places are still recorded and served as cohorts
+   * and every body is lived at full frequency. Also measured: in the real
+   * 160-day trajectories on seeds 1234 and 7 no place ever lay past
+   * `WATCH_TILES`, so the world opened **0** cohorts on its own.
    */
   SLICE_MINUTES: 0,
   /**

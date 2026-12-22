@@ -12017,3 +12017,152 @@ Reload same true on every arm; no births in the 20 days; deterministic digests.
 - **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art asset changed.
 - **Purity tests.** Green in CI; no cultural noun added to the engine (`packages/world`: `cohort.ts` is a record of a place and a clock, no name, no people-word, no written concept) and no authored content.
 - **Determinism.** The partition is pure (same state and minute → same partition); `cohorts` is in the state and the digest; save/reload byte-identical and same digest on the server test; reload same true on every measured arm; the clock is a documented parameter, mutable in tests and restored after each.
+
+## Session 188 — the cohort clock lives the body layer's own minutes, measured faithful on seed 1234 and still not reliably cheaper (2026-12-22, D102, S7 issue #13)
+
+**Unit of work.** The open question session 187's D101 left: make the coarse step
+of a distant cohort *faithful* (work, travel and decisions at their own minutes)
+before the cohort clock can be turned on. No new mechanism, no new state field,
+no schema change, no migration, no reset: the world's action layer is unchanged
+for every body at full frequency (`from == at`), and only `stepCohort` chooses
+which minutes of a coarse slice are lived.
+
+**What changed.** `packages/world/src/body.ts`: `moveToward` now returns the
+simulated minutes the walk actually spent; the per-body action chain of
+`stepSlice` was extracted into `runAction(at, budget, from)` — `at` is the
+virtual minute a window ends at, `budget` its length and `from` the minute the
+state stands at when it opens (at full frequency `from = at = tick`, the code
+that always lived there); the coarse loop chooses the windows inside the
+cohort slice — an engaged act runs straight to its `actionUntil`, a body
+standing at its patch or bank starts its act at its own minute, a walking body
+is one batched window whose arrival is detected part-way through it and whose
+work starts on the body layer's next tick, a free body whose decision is due
+gets a `BODY.DECISION_MINUTES` window to choose and start, one that has just
+decided to stay idle keeps the spell to the slice end, and every other action
+(sleep, a heap, a share, a walk to a person) runs to the slice end. A loop guard
+`COHORT.ACTS_MAX` (64) bounds one body's coarse slice. `packages/world/src/params.ts`:
+`COHORT.ACTS_MAX` 64 added; `COHORT.SLICE_MINUTES` stays **0** (off).
+`packages/world/test/cohort.test.ts`: the work test now steps a 22-minute slice
+(one act engages on the body layer's first tick at minute 2 and closes at 22),
+plus two new tests — a 44-minute slice gathers a second handful (the body
+decides again at 24 and closes at 42) and a body one tile from a patch is
+engaged on the act at the slice's end rather than losing a whole 20-minute
+slice to the boundary. `scripts/measure-cohorts.ts`: the arms now also report
+dead causes, the living condition (mean energy, water, warmth) and sampled
+low-water body-days with their action, goal and water path.
+
+**Bugs found and fixed on the way (by the measurement itself).**
+
+1. Session 187's note said the 20/40-minute arms *starved*; the death causes show
+   the deaths were **dehydration** (and hyperthermia/hypothermia at 40 minutes),
+   and energy stayed high. A body engaged on a drink at a bank was sampled with
+   water 0.07 and `atWork=true`: the act was engaged and never completed inside
+   a slice because the coarse loop quantised work to the boundary and, after an
+   act closed on a boundary, lost the whole next slice before deciding again.
+2. A first fix that batched walking through the whole slice made the body's
+   stuck check read the *closing* minute of the window against a `lastMoved`
+   from the previous window, so a body that walked 2.8 tiles in a 20-minute
+   window was declared stuck at the next slice and turned to `wander` — it never
+   reached water. Decisions, engagement and the stuck check now read `from`
+   (the window's opening minute) and `lastMoved` is written at `at` (the minute
+   reached); a walking body's window is capped by the arrival detection and by
+   the body layer's own tick.
+
+**The measurement** — `.github/workflows/measure-cohorts.yml` run
+**`51070594356`** on **`66c5693`** (the head whose behaviour the shipped head
+keeps byte for byte; only comments differ after it), gateway off with the
+deliberator's deterministic reflexes, step 4 simulated minutes;
+`scripts/measure-cohorts.ts --days 160 --seeds 1234,7 --extra 20 --slices 0,10,20,40`.
+
+1. **The real trajectory** (160 simulated days per seed): seed 1234 — **0 cohorts
+   opened**, 0 open at the end, 0 of 4 147 200 body-minutes at the cohort clock,
+   669.5 s wall, 1 128.22 ms in `stepRuntime` per simulated day; seed 7 —
+   **0 cohorts opened**, 0 open, 0 of 4 147 200 body-minutes, 1 759.1 s wall,
+   2 449.09 ms per simulated day. No place ever lay past `COHORT.WATCH_TILES`
+   (120) from the current place in 160 days: the world still opens no cohort on
+   its own in that window.
+2. **The clock against itself** — from each seed's end state, 16 of the 18
+   living people are placed on grounds 240 to 780 tiles apart (the current
+   place is the open place with the most living holders, so those 16 are
+   cohorts) and the world continues 20 simulated days from that same state once
+   per slice arm:
+
+| seed | slice (min) | step ms / day | alive | women | mean energy | mean water | mean warmth | deaths | death causes | distant grounds at start | cohorts open at end | reload same | digest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 0 (control) | 5 872.3 | 18 | 10 | 0.713 | 0.822 | 0.995 | 0 | - | 2 | 1 | true | a1cf5103b6b2171e |
+| 1234 | 10 | 6 053.76 (+3 %) | 18 | 10 | 0.745 | 0.857 | 0.997 | 0 | - | 2 | 1 | true | fe350ae885814c75 |
+| 1234 | 20 | 4 848.52 (−17 %) | 18 | 10 | 0.751 | 0.839 | 0.987 | 0 | - | 2 | 1 | true | 46dd3935849d05cf |
+| 1234 | 40 | 5 774.19 (−2 %) | 18 | 10 | 0.701 | 0.847 | 0.998 | 0 | - | 2 | 1 | true | 19bd54cf626c18d1 |
+| 7 | 0 (control) | 17 909.42 | 18 | 6 | 0.641 | 0.852 | 0.957 | 0 | - | 6 | 5 | true | 8ea2663c9bfe8781 |
+| 7 | 10 | 17 433.69 (−3 %) | 15 | 4 | 0.515 | 0.831 | 0.949 | 3 | dehydration:3 | 6 | 5 | true | 914469504852d48b |
+| 7 | 20 | 17 857.88 (−0.3 %) | 15 | 4 | 0.447 | 0.771 | 0.938 | 3 | dehydration:3 | 6 | 5 | true | 92979d689f5deb78 |
+| 7 | 40 | 11 628.8 (−35 %) | 9 | 2 | 0.086 | 0.803 | 0.916 | 9 | hypothermia:6, hyperthermia:3 | 6 | 3 | true | ec95c0576072a528 |
+
+**Verdict.** *Faithful:* on seed 1234 every arm (10, 20 and 40 minutes) ends
+with 18 of 18 alive, 0 deaths and the same condition as the control (mean
+energy 0.70–0.75 against 0.713, water 0.84–0.86 against 0.822; the low-water
+action mix is the same `drink`/`forage` as the control). On seed 7 the 10- and
+20-minute arms are close but not equal: 15 of 18 alive (3 dehydration deaths at
+the same marginal site the control's own world had lost people at in shorter
+windows), mean energy 0.45–0.52 against 0.64 and water 0.77–0.83 against 0.85;
+the 40-minute arm is thermally unfaithful (6 hypothermia, 3 hyperthermia —
+the explicit-Euler thermoregulation over a 40-minute step overshoots, a
+physiology problem and not an action-ordering one). *Cheaper:* only partially
+and inside the runner's noise — seed 1234's 20-minute arm is 17 % cheaper than
+the control (4 849 against 5 872 ms/day), its 10- and 40-minute arms are within
+±3 %, and seed 7's 10- and 20-minute arms are within ±3 % of the control
+(17.4–17.9 s against 17.9 s/day); the 40-minute arm's 35 % saving is bought
+with 9 deaths and is not accepted. **So the clock stays off by default
+(`COHORT.SLICE_MINUTES = 0`)**: the record, the partition and the view are in
+force, every body is lived at full frequency, and the distant grounds are still
+recorded and served as cohorts. The next unit is to isolate the band's own cost
+(the fixture's 4–6 small cohorts each pay the per-slice shared passes; the
+whole-tick timer is dominated by everything else the tick does), sub-step the
+physiology inside a slice longer than `BODY.MAX_STEP_MINUTES` (so 40 minutes is
+thermally honest), and close the 3-death gap on seed 7.
+
+**CI:** run `51045944543` on `1f61a82`, `51066491428` on `66c5693` and
+`51070703920` on `c76bb4d` green in all eight jobs — 167 files / **1 821 tests**
+(425 / 452 / 471 / 473), build, images `linux/amd64`; the intermediate runs
+that went red did so only on the new cohort tests as they were being corrected
+(`af40b6f` 2 failed on the first two test fixtures, `91d9862` and `3bb9c4b` 1
+failed on the walk test standing on ground that was itself a patch, `1f61a82`
+the fix); typecheck that no existing full-frequency trajectory changed (the
+1 819 tests of session 187 all green before the new ones were added). The
+documentation commit after the measurement changes no runtime file — comments
+only in `body.ts`, plus docs and a test title — so no restart is needed for it.
+
+**Audits.**
+- **Cap audit.** `git diff 117b7de..HEAD` over `packages/world`, `apps/server`
+  and `apps/web` has two hits, both comments about `COHORT.ACTS_MAX` (64): a
+  documented loop guard that bounds one body's coarse slice iterations, never a
+  cap on the simulated state (a body takes at most one decision per
+  `BODY.DECISION_MINUTES` of simulated time, so a 40-minute slice needs 20
+  iterations at most). No `MAX_`/`cap`/`slice(`/`limit` truncates a state;
+  `moveToward`'s `Math.min(dtMinutes, walkedTiles / perMinute)` is a duration,
+  not a count of bodies or records.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` added anywhere in `packages/world`, `apps/server` or
+  `apps/web`; the two hits in the diff are the substring `quest` inside the
+  phrase *open question* (D101/D102 comments). No UI change, no player action,
+  no goal; the measured worlds ran 160 + 20 × 4 simulated days with nobody
+  acting and produced deaths, water trips and movements from the simulation
+  alone.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree and `--history` clean
+  before the push; no e-mail, private IP, hostname, credential, hash, token or
+  private domain in the diff or the commits; the commit messages carry no
+  private value.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; the body layer's `level` and movement were not altered
+  at full frequency.
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed.
+- **Purity tests.** Green in CI; `packages/world` adds no cultural noun, no
+  written concept and no state field (`COHORT.ACTS_MAX` is a loop guard).
+- **Determinism.** `reloadSame: true` on every arm of both seeds; the 1 819
+  pre-existing tests (including the determinism/digest tests of the world and
+  the server) stayed green, and the full-frequency path is behaviourally
+  identical to the code that lived there before (same `from = at = tick`, same
+  results on every existing test).
+
