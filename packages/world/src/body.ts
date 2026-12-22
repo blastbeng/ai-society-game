@@ -5717,24 +5717,25 @@ function stepSlice(
     };
     if (coarse) {
       /**
-       * The coarse slice, lived at the body layer's own ticks where a tick can
-       * change the outcome and skipped where it cannot (S7, issue #13; D101's
-       * open question, session 188).
+       * The coarse slice, lived at the body layer's own minutes where a minute
+       * can change the outcome and collapsed where it cannot (S7, issue #13;
+       * D101's open question, session 188).
        *
-       * `runAction(at, budget)` is the body layer's unchanged step: `at` is the
-       * virtual minute the window ends at and `budget` its length, exactly as a
-       * full-frequency slice. The loop only chooses the window ends inside the
-       * cohort's slice:
+       * `runAction(at, budget, from)` is the body layer's own step over a window
+       * that opens at `from` and closes at `at`: a decision is taken at `from`,
+       * movement covers the window, and a completion or a position is read at
+       * `at`. The loop only chooses where each window opens and closes:
        *
-       * - a body walking to a patch or a bank is ticked every
-       *   `BODY.DECISION_MINUTES` (it is not free, so no decision is taken; the
-       *   walk, the arrival and the engagement happen at the same minutes as at
-       *   full frequency, at two minutes per window instead of at every slice);
-       * - a body engaged in work (a 20-minute forage, a 2-minute drink) is run
-       *   straight to its `actionUntil`, where the act closes — the ticks in
-       *   between would only repeat the same answer;
-       * - every other action (sleep, a heap, a share, an idle spell) runs to
-       *   the end of the slice: the pass is one decision per slice.
+       * - a body engaged on an act of work is run straight to its `actionUntil`;
+       * - a body standing at its patch or bank starts its act at its own minute;
+       * - a body walking is given one batched window (the walk branch detects the
+       *   arrival part-way through it, starts the work on the body layer's next
+       *   tick and books the act at its own minute);
+       * - a free body whose decision is due gets a body-layer tick to choose and
+       *   start, and one that has just decided to stay idle keeps the spell to
+       *   the slice's end;
+       * - every other action (sleep, a heap, a share, a walk to a person) runs to
+       *   the end of the slice: one decision per slice.
        *
        * `COHORT.ACTS_MAX` bounds the loop — a loop guard, never a cap on the
        * world: a body cannot take more than one decision per
@@ -5758,7 +5759,10 @@ function stepSlice(
             const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
             at = Math.min(tick, from + work);
           } else {
-            at = tick;
+            // a walking window never asks `moveToward` for more tiles than its
+            // substep loop can walk (`STEP_SUBSTEPS_MAX`), so a slice longer
+            // than the documented ones can never truncate a walk
+            at = Math.min(tick, from + BODY.DECISION_MINUTES * BODY.STEP_SUBSTEPS_MAX);
           }
         } else if (free && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
           // a decision is due: a body-layer tick to choose and start it
