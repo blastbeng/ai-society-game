@@ -1,0 +1,36 @@
+name: profile cohorts (temporary)
+on:
+  workflow_dispatch:
+    inputs:
+      slice:
+        description: slice
+        required: true
+        default: '20'
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: profile
+        run: |-
+          set -euo pipefail
+          rm -rf prof && mkdir -p prof
+          COHORT_PROBE=1 NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx tsx scripts/profile-cohorts.ts --far 2>&1 | tail -5
+          ls -la prof
+          node -e '
+            const fs=require("fs");const files=fs.readdirSync("prof").filter(f=>f.endsWith(".cpuprofile"));
+            const map=new Map();
+            for(const f of files){const p=JSON.parse(fs.readFileSync("prof/"+f,"utf8"));
+              for(const n of p.nodes||[]){const cf=n.callFrame||{};const key=(cf.functionName||"(anon)")+" @ "+(cf.url||"").split("/").slice(-2).join("/")+":"+(cf.lineNumber+1);
+                map.set(key,(map.get(key)||0)+(n.hitCount||0));}}
+            console.log("TOP HITS ("+files.length+" profiles):");
+            [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,30).forEach(([k,v])=>console.log(String(v).padStart(7),k));
+          '
