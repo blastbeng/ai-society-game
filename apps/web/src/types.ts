@@ -479,6 +479,9 @@ export interface WorldState {
    */
   place?: CampView | null;
   places?: CampView[];
+  /** The distant cohorts open now and how many have closed (S7, issue #13). */
+  cohorts?: CohortView[];
+  cohortsClosed?: number;
   events: number;
   /**
    * The digest of the state **as the world last wrote it** — the row at boot,
@@ -881,6 +884,24 @@ export interface PeoplesView {
   peoples: PeopleProfileView[];
   pairs: PeoplePairView[];
   distinguishable: number;
+}
+
+/**
+ * One distant cohort (S7, issue #13): the people of a ground farther than
+ * `COHORT.WATCH_TILES` from the world's current place, lived at the cohort
+ * clock. The record is the place and the clock; the count is read off the
+ * living bodies whose own place it is.
+ */
+export interface CohortView {
+  id: string;
+  campId: string;
+  since: number;
+  lastStepTick: number;
+  people: number;
+  x: number | null;
+  y: number | null;
+  sinceClock: string;
+  clock: string;
 }
 
 /** One reading's summary over the recorded climate samples (S7, issue #13). */

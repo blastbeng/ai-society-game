@@ -44,5 +44,6 @@ export * from './place';
 export * from './conflict';
 export * from './people-conflict';
 export * from './accord';
+export * from './cohort';
 export * from './structure';
 export * from './orders';

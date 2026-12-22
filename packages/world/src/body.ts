@@ -4968,8 +4968,43 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   return stepSlice(world, bodies, tick, dtMinutes);
 }
 
-/** One slice of a band's life, at most `BODY.MAX_STEP_MINUTES` long. */
-function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
+/**
+ * One step of a cohort: the slice may be longer than `BODY.MAX_STEP_MINUTES`.
+ *
+ * A cohort is the people of a ground far from the world's current place (S7,
+ * issue #13; `cohort.ts`), and the world lives them at a coarser clock than the
+ * people around its current place — `COHORT.SLICE_MINUTES` instead of two
+ * minutes. Every body is still stepped with the very functions of the body
+ * layer; what coarsens is how often it is stepped and how long one slice is:
+ *
+ * - physiology, decay, aging, forgetting and reproduction integrate over the
+ *   slice by the same laws (`metabolize` and the rest are written per minute of
+ *   simulated time);
+ * - a body decides once at the start of each slice rather than every two
+ *   minutes;
+ * - an engaged act of work (gathering, drinking) occupies the slice it is done
+ *   in (`coarse` below): the work is quantised to the slice, so a forage still
+ *   takes about `BODY.FORAGE_MINUTES` and a cohort does not eat twice as fast
+ *   as it lives. Without the quantisation a coarse slice completed the act only
+ *   at the *next* boundary and a whole slice was spent standing idle after
+ *   every handful — measured as a band that starved at a 20-minute slice.
+ *
+ * The body layer's own `stepBodies` still cuts every slice longer than two
+ * minutes for the people who live at full frequency; that rule is unchanged.
+ */
+export function stepCohort(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
+  if (dtMinutes <= BODY.MAX_STEP_MINUTES) return stepSlice(world, bodies, tick, dtMinutes);
+  return stepSlice(world, bodies, tick, dtMinutes, true);
+}
+
+/** One slice of a band's life, at most `BODY.MAX_STEP_MINUTES` long — or a cohort's slice. */
+function stepSlice(
+  world: BodyWorld,
+  bodies: Body[],
+  tick: number,
+  dtMinutes: number,
+  coarse = false,
+): BodyEvent[] {
   // The minute the senses are read at. A scar regrows with it, so a body that
   // forages on ground that burnt a month ago finds it green again.
   world.now = tick;
@@ -5398,7 +5433,15 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
         // walking *towards*, never a place to work from.
         if (atWork) {
           body.engaged = true;
-          body.actionUntil = tick + (body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES);
+          const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
+          // A cohort's act of work occupies the slice it is done in (S7,
+          // `stepCohort`): the slice is the unit of the distant clock, so the
+          // work started at the slice's own start and the act is over when the
+          // slice is. At full frequency (`coarse` false) a slice is at most
+          // `BODY.MAX_STEP_MINUTES` and the act keeps its own length.
+          body.actionUntil = coarse
+            ? tick + Math.max(0, work - dtMinutes)
+            : tick + work;
         } else {
           moveToward(world, body, tick, dtMinutes, events, true);
           // A goal the body cannot reach is given up, not walked at forever.

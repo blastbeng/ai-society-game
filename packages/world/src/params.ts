@@ -2726,6 +2726,48 @@ export const ACCORD = {
 } as const;
 
 /**
+ * Cohorts: a population far from the ground the world's own life is centred on
+ * is lived at a coarser clock (S7, issue #13).
+ *
+ * A place is a group of bodies on a ground; the place the world reports as
+ * current (`currentCamp`: the held place with the most living holders) is the
+ * ground the world's life is centred on. A body whose own place is another
+ * ground farther than `WATCH_TILES` from it belongs to a **cohort**: the world
+ * keeps every one of its bodies, their ids, their stores, their bonds, their
+ * records — nothing is truncated and no identity is dropped, which is the rule
+ * for every LOD of this world — and it steps them by `SLICE_MINUTES` instead of
+ * `BODY.MAX_STEP_MINUTES` (2). That is granularity, not existence: a distant
+ * group decides, eats and walks in coarser slices, so the world can grow a
+ * population across a wide ground without the tick paying full price for every
+ * person in it. A body that walks back within `WATCH_TILES` of the current
+ * place — or a group whose place becomes the current one — is lived at full
+ * frequency again from the next slice.
+ *
+ * `SLICE_MINUTES = 0` turns the cohort clock off (every body at full
+ * frequency): it is the control arm of the measurement, not a mode of the game.
+ */
+export const COHORT = {
+  /**
+   * Tiles between a held place and the world's current place beyond which its
+   * holders are a cohort. 24 is just past `CAMP.GROUND_RADIUS_TILES` (20) —
+   * the grounds whose people live outside the current ground's own reach, the
+   * distance a split sends a band (`CAMP.SEARCH_RINGS_TILES` starts at 26).
+   */
+  WATCH_TILES: 24,
+  /**
+   * The slice (simulated minutes) a cohort's bodies are stepped by, against
+   * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place.
+   *
+   * Chosen by measurement (`scripts/measure-cohorts.ts`, MEASURE.md §"Session
+   * 187"): a slice is a wearing-down of how often a distant body decides and
+   * moves, and the cohort's work is quantised to the slice it is done in (see
+   * `stepCohort`), so one forage still takes about `BODY.FORAGE_MINUTES`.
+   * 0 disables the cohort clock (the control arm).
+   */
+  SLICE_MINUTES: 20,
+};
+
+/**
  * Naming: how a world gets the sounds its people call each other and its ideas.
  *
  * Nothing here is a language and nothing here is a name. These are the bounds of

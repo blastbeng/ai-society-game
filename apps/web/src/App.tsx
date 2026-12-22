@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, CampView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
+  BodyView, CampView, CohortView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
   FaunaMarkView, OrderView, PickMarkView, PublicWorld, Session, ShiftView, StructureView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
@@ -143,6 +143,9 @@ export default function App() {
   const [herds, setHerds] = useState<FaunaMarkView[]>([]);
   /** The masses of matter the band has raised, from the authoritative state. */
   const [structures, setStructures] = useState<StructureView[]>([]);
+  /** The distant cohorts open now, and how many closed, from the state (S7). */
+  const [cohorts, setCohorts] = useState<CohortView[]>([]);
+  const [cohortsClosed, setCohortsClosed] = useState(0);
   /** The requests a hand has left on the ground, from the authoritative state. */
   const [orders, setOrders] = useState<OrderView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
@@ -590,6 +593,10 @@ export default function App() {
           // taken off the ground and piled where a body put it. The drawer reads
           // them as the world's own quantities, never as a named object.
           if (Array.isArray(st.structures)) setStructures(st.structures);
+          // The distant cohorts are state too (S7, issue #13): the World drawer
+          // reads how much of the world is lived at the cohort clock.
+          if (Array.isArray(st.cohorts)) setCohorts(st.cohorts);
+          if (typeof st.cohortsClosed === 'number') setCohortsClosed(st.cohortsClosed);
           // The requests a hand has left on the ground are state too: a request
           // stands at a place until a body answers it or it lapses, and the map
           // shows the ask where it stands.
@@ -1012,6 +1019,8 @@ export default function App() {
               policy={policy}
               population={aliveCount}
               structures={structures}
+              cohorts={cohorts}
+              cohortsClosed={cohortsClosed}
               chronicle={chronicle}
               chroniclePages={chroniclePages}
               chronicleFilter={chronicleFilter}

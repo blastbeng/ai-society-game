@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
+  BIOME_LIST, COHORT, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, CampView, ChronicleEvent, ClimateHistoryView, CollectiveView, ConceptView, EraHistoryView, FrameInfo,
+  BodyView, CampView, ChronicleEvent, ClimateHistoryView, CohortView, CollectiveView, ConceptView, EraHistoryView, FrameInfo,
   PeoplesView, PublicWorld, SessionUser, StructureView,
   WorldState,
 } from '../types';
@@ -42,11 +42,14 @@ interface Common {
   population: number;
   /** The masses of matter the band has raised, as the state holds them. */
   structures: StructureView[];
+  /** The distant cohorts open now, and how many have closed (S7, issue #13). */
+  cohorts: CohortView[];
+  cohortsClosed: number;
   onClose: () => void;
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, policy, population, structures, chronicle, chroniclePages, chronicleFilter, chronicleLoading, onChronicleFilter, onLoadChronicleOlder,
+  kind, onClose, lang, frame, world, user, policy, population, structures, cohorts, cohortsClosed, chronicle, chroniclePages, chronicleFilter, chronicleLoading, onChronicleFilter, onLoadChronicleOlder,
   bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
@@ -119,7 +122,7 @@ export function Drawer({
           retry={t.panelRetry}
         >
         {kind === 'world' && (
-          <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} population={population} structures={structures} />
+          <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} population={population} structures={structures} cohorts={cohorts} cohortsClosed={cohortsClosed} />
         )}
         {kind === 'chronicle' && (
           <ChronicleDrawer
@@ -182,7 +185,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function WorldDrawer({
-  lang, frame, world, policy, population, structures,
+  lang, frame, world, policy, population, structures, cohorts, cohortsClosed,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
@@ -190,6 +193,8 @@ function WorldDrawer({
   policy: WorldState['policy'];
   population: number;
   structures: StructureView[];
+  cohorts: CohortView[];
+  cohortsClosed: number;
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -222,6 +227,28 @@ function WorldDrawer({
       <EraPanel key={`era-${world?.seed ?? 0}`} lang={lang} />
       <ClimateHistoryPanel key={world?.seed ?? 0} lang={lang} />
       <PeoplesPanel key={`peoples-${world?.seed ?? 0}`} lang={lang} />
+
+      {/* The distant cohorts (S7, issue #13): the people of a ground far from
+          the place the world's life is centred on, lived at the cohort clock.
+          Granularity, not existence — every person of a cohort is still a
+          person of the world, and the panel grades nobody and asks nothing. */}
+      <div className="panel-block">
+        <div className="section-title">{t.cohortsPanel}</div>
+        <p className="sheet-hint">{t.cohortsHint}</p>
+        <div className="stat-grid two">
+          <Stat label={t.cohortsOpen} value={String(cohorts.length)} />
+          <Stat label={t.cohortsPeople} value={String(cohorts.reduce((sum, c) => sum + c.people, 0))} />
+          <Stat label={t.cohortsClosed} value={String(cohortsClosed)} />
+          <Stat label={t.cohortsSlice} value={`${COHORT.SLICE_MINUTES} min`} />
+        </div>
+        {cohorts.length === 0 ? <p className="sheet-hint">{t.cohortsEmpty}</p> : null}
+        {cohorts.map((c) => (
+          <div key={c.id} className="note-block">
+            <div className="note-mark">{t.cohortsOne}</div>
+            <p>{`${c.people} · ${t.eraSpan} ${c.sinceClock} → ${c.clock}`}</p>
+          </div>
+        ))}
+      </div>
 
       {/* The hand does not act from here. Everything that touches the world is
           asked of the thing it points at, on the map: this is where the player

@@ -3,7 +3,8 @@ import {
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   cutShiftOf, learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
-  stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  COHORT, cohortSplit, normalizeCohort, stepBodies, stepCohort, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  type Cohort,
   normalizeOrder, releaseOrders, stepOrders, type OrderEvent, type WorkOrder,
   keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
@@ -153,6 +154,16 @@ export interface SimState {
    * and a reload tell the same measured story; the digest covers it.
    */
   accords: Accord[];
+  /**
+   * The cohorts: the people of a ground far from the world's current place,
+   * lived at the cohort clock (S7, issue #13; `COHORT`). A record is the place
+   * whose people it is, the minute the ground became distant and the minute of
+   * the last coarse step (`lastStepTick`), or the minute it stopped being one.
+   * Who stands in it is read off the bodies every slice (`campId` is their
+   * place), so the record never disagrees with the people on the ground; no
+   * body is removed, merged or truncated. In the snapshot and in the digest.
+   */
+  cohorts: Cohort[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -392,6 +403,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     peopleConflicts: [],
     // No wrongs between two peoples yet: nothing has been laid down.
     accords: [],
+    // One ground at t=0, so there is nothing distant to be a cohort: the first
+    // cohort opens when a split puts people on a ground far from the current one.
+    cohorts: [],
     lastBodyTick: tick,
     bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
@@ -576,6 +590,12 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         // asked over a record of wrongs the world lives later.
         accords: Array.isArray(parsed.accords)
           ? (parsed.accords.map((a) => normalizeAccord(a)).filter((a): a is Accord => a != null))
+          : [],
+        // A snapshot written before cohorts holds none: the past is not
+        // invented, and the cohort of a distant ground opens on the next slice
+        // that finds one (S7, issue #13).
+        cohorts: Array.isArray(parsed.cohorts)
+          ? (parsed.cohorts.map((c) => normalizeCohort(c)).filter((c): c is Cohort => c != null))
           : [],
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
@@ -1353,7 +1373,39 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
     guard++;
     rt.sim.lastBodyTick += dt;
     remaining -= dt;
-    const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, dt);
+    /**
+     * Who is lived at full frequency and who is a cohort (S7, issue #13).
+     *
+     * The bodies of a ground farther than `COHORT.WATCH_TILES` from the world's
+     * current place are a cohort: the world keeps every one of them — ids,
+     * stores, bonds, records, nothing truncated — and steps them by
+     * `COHORT.SLICE_MINUTES` at the cohort's own clock (`lastStepTick`), while
+     * the bodies around the current place are stepped by this slice as before.
+     * The partition is read off the state every slice, so a body that walks
+     * back into reach, or a ground that becomes the current one, is lived at
+     * full frequency again from the next slice. `COHORT.SLICE_MINUTES <= 0`
+     * leaves the whole band at full frequency (the control arm).
+     */
+    const split = cohortSplit(rt.sim.camps, rt.sim.cohorts, rt.sim.bodies, rt.sim.lastBodyTick);
+    rt.sim.cohorts = split.cohorts;
+    const nearBefore = split.near.length;
+    const events: BodyEvent[] = stepBodies(rt.bodyWorld, split.near, rt.sim.lastBodyTick, dt);
+    for (const group of split.groups) {
+      const due = rt.sim.lastBodyTick - group.cohort.lastStepTick;
+      if (due + 1e-9 < COHORT.SLICE_MINUTES) continue;
+      group.cohort.lastStepTick = rt.sim.lastBodyTick;
+      const bornBefore = group.bodies.length;
+      events.push(...stepCohort(rt.bodyWorld, group.bodies, rt.sim.lastBodyTick, due));
+      // A cohort's birth is appended to the group's own list by the body layer
+      // (a slice only sees the bodies it was handed): it enters the band here,
+      // once, so no child is lost to the partition. Same for the near group.
+      for (let i = bornBefore; i < group.bodies.length; i += 1) rt.sim.bodies.push(group.bodies[i]);
+    }
+    // With the cohort clock off `split.near` is the band's own array (no
+    // partition was made) and a birth is already in it.
+    if (split.near !== rt.sim.bodies) {
+      for (let i = nearBefore; i < split.near.length; i += 1) rt.sim.bodies.push(split.near[i]);
+    }
     const slice: SimEvent[] = [];
     for (const e of events) {
       // A place being taken is not a line in the chronicle but a change of

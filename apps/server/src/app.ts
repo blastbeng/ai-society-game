@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
 import {
   BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, bodySheetView, codexOf, currentCamp, heightWith, latitudeAt,
-  moonEphemeris, moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  moonEphemeris, moonIllumination, openCohorts, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
   type Camp,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
@@ -1145,6 +1145,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         placeSettlementOf(rt, camp.id),
         placeNameOf(rt, camp.id),
       )),
+      // The cohorts (S7, issue #13): the people of a ground farther than
+      // `COHORT.WATCH_TILES` from the world's current place, lived at the cohort
+      // clock instead of full frequency. The record is the clock and the place;
+      // who stands in it is read off the bodies here (their `campId` is their
+      // place), never stored, so the count and the people can never disagree.
+      // Nothing is graded and nothing is assigned: it is how much of the world
+      // is lived at a coarse grain.
+      cohorts: openCohorts(rt.sim.cohorts).map((cohort) => {
+        const camp = rt.sim.camps.find((c) => c.id === cohort.campId) ?? null;
+        let people = 0;
+        for (const body of rt.sim.bodies) if (!body.cause && body.campId === cohort.campId) people += 1;
+        return {
+          id: cohort.id,
+          campId: cohort.campId,
+          since: cohort.since,
+          lastStepTick: cohort.lastStepTick,
+          people,
+          x: camp ? camp.x : null,
+          y: camp ? camp.y : null,
+          sinceClock: worldTime(cohort.since),
+          clock: worldTime(cohort.lastStepTick),
+        };
+      }),
+      cohortsClosed: rt.sim.cohorts.length - openCohorts(rt.sim.cohorts).length,
       // What the band has learned from living (S5): the state of the shared
       // policy and, per body, whether its own outcomes prove it has changed.
       // The journal rows are the witness of the last steps, not a copy of them.

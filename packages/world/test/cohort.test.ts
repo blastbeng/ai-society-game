@@ -1,0 +1,239 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BODY, COHORT, BodyWorld, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp, normalizeCohort,
+  openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, type Camp,
+} from '../src/index';
+
+/**
+ * Cohorts: a distant ground's people lived at a coarser clock (S7, issue #13).
+ *
+ * What these tests pin:
+ *
+ * 1. the partition of the band is pure in the state: the people of a ground
+ *    farther than `COHORT.WATCH_TILES` from the world's current place are a
+ *    cohort, the others are lived at full frequency, and no body is lost,
+ *    merged or retyped — identity is kept to the last id;
+ * 2. a cohort is a record with a lifetime (opened when the ground becomes
+ *    distant, closed when the ground closes or becomes the current place), and
+ *    `COHORT.SLICE_MINUTES = 0` leaves everyone at full frequency (the control);
+ * 3. a record round-trips through a snapshot field by field, and a malformed
+ *    record is dropped instead of guessed at;
+ * 4. `stepCohort` steps a slice longer than `BODY.MAX_STEP_MINUTES` and
+ *    quantises an act of work to the slice it is done in, so a distant body
+ *    does not gather once per two minutes; at `BODY.MAX_STEP_MINUTES` it is
+ *    exactly `stepBodies`.
+ */
+
+const SEED = 1234;
+
+function twoGrounds(): { camps: Camp[]; bodies: ReturnType<typeof spawnBand>; main: Camp; far: Camp } {
+  const spawn = findSpawn(SEED);
+  const world = new BodyWorld(SEED);
+  const bodies = spawnBand(SEED, spawn, 0, world);
+  const main = foundedCamp(spawn.x, spawn.y, 0);
+  rehome(bodies, main);
+  // A second ground, 60 tiles east: past `COHORT.WATCH_TILES` (24) and past the
+  // current ground's own reach (`CAMP.GROUND_RADIUS_TILES` 20).
+  const far = foundedCamp(Math.round(spawn.x) + 60, Math.round(spawn.y), 240);
+  for (const body of bodies.slice(12)) {
+    body.campId = far.id;
+    body.homeX = far.x;
+    body.homeY = far.y;
+    body.x += 60;
+  }
+  return { camps: [main, far], bodies, main, far };
+}
+
+describe('the partition of the band into the near and the cohorts', () => {
+  it('has no cohort while the world holds one ground', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const bodies = spawnBand(SEED, spawn, 0, world);
+    const camp = foundedCamp(spawn.x, spawn.y, 0);
+    rehome(bodies, camp);
+    const split = cohortSplit([camp], [], bodies, 0);
+    expect(split.groups).toHaveLength(0);
+    expect(split.cohorts).toHaveLength(0);
+    expect(split.near.map((b) => b.id)).toEqual(bodies.map((b) => b.id));
+  });
+
+  it('makes the people of a far ground a cohort and keeps every body with its identity', () => {
+    const { camps, bodies, far } = twoGrounds();
+    const split = cohortSplit(camps, [], bodies, 500);
+    expect(split.groups).toHaveLength(1);
+    const group = split.groups[0];
+    expect(group.cohort.campId).toBe(far.id);
+    expect(group.cohort.id).toBe(cohortId(far.id, 500));
+    expect(group.cohort.since).toBe(500);
+    expect(group.cohort.until).toBeNull();
+    expect(group.cohort.lastStepTick).toBe(500);
+    // The cohort's bodies are exactly the far ground's, in the band's order.
+    expect(group.bodies.map((b) => b.id)).toEqual(bodies.filter((b) => b.campId === far.id).map((b) => b.id));
+    // Every body of the world is in exactly one of the two sides: nothing dropped.
+    const all = [...split.near, ...split.groups.flatMap((g) => g.bodies)].map((b) => b.id).sort();
+    expect(all).toEqual(bodies.map((b) => b.id).sort());
+    expect(split.near.some((b) => b.campId === far.id)).toBe(false);
+  });
+
+  it('leaves a ground within `COHORT.WATCH_TILES` at full frequency', () => {
+    const { camps, bodies, main } = twoGrounds();
+    const near = foundedCamp(main.x + COHORT.WATCH_TILES - 1, main.y, 240);
+    for (const body of bodies.slice(12)) { body.campId = near.id; body.homeX = near.x; body.homeY = near.y; body.x = near.x; }
+    const split = cohortSplit([main, near], [], bodies, 500);
+    expect(split.groups).toHaveLength(0);
+    expect(split.near).toHaveLength(bodies.length);
+  });
+
+  it('is pure: the same state and minute give the same partition', () => {
+    const { camps, bodies } = twoGrounds();
+    const a = cohortSplit(camps, [], bodies, 500);
+    const b = cohortSplit(camps, [], bodies, 500);
+    expect(a.cohorts).toEqual(b.cohorts);
+    expect(a.groups.map((g) => g.bodies.map((x) => x.id))).toEqual(b.groups.map((g) => g.bodies.map((x) => x.id)));
+    expect(a.near.map((x) => x.id)).toEqual(b.near.map((x) => x.id));
+  });
+
+  it('turns the cohort clock off when `COHORT.SLICE_MINUTES` is 0 (the control arm)', () => {
+    const { camps, bodies } = twoGrounds();
+    const was = COHORT.SLICE_MINUTES;
+    try {
+      COHORT.SLICE_MINUTES = 0;
+      const split = cohortSplit(camps, [], bodies, 500);
+      expect(split.groups).toHaveLength(0);
+      expect(split.cohorts).toHaveLength(0);
+      expect(split.near).toBe(bodies);
+    } finally {
+      COHORT.SLICE_MINUTES = was;
+    }
+  });
+});
+
+describe('a cohort is a record with a lifetime', () => {
+  it('opens once: the same far ground is one cohort on the next slice', () => {
+    const { camps, bodies, far } = twoGrounds();
+    const first = cohortSplit(camps, [], bodies, 500);
+    const second = cohortSplit(camps, first.cohorts, bodies, 502);
+    expect(second.cohorts).toHaveLength(1);
+    expect(openCohorts(second.cohorts)).toHaveLength(1);
+    expect(second.cohorts[0].id).toBe(first.cohorts[0].id);
+    expect(openCohortOfCamp(second.cohorts, far.id)?.since).toBe(500);
+  });
+
+  it('closes when its ground closes, or when that ground becomes the current one', () => {
+    const { camps, bodies, main, far } = twoGrounds();
+    const opened = cohortSplit(camps, [], bodies, 500).cohorts;
+    // The far ground is left.
+    far.until = 520;
+    const closed = cohortSplit(camps, opened, bodies, 520);
+    expect(openCohorts(closed.cohorts)).toHaveLength(0);
+    expect(closed.cohorts[0].until).toBe(520);
+    expect(closed.groups).toHaveLength(0);
+    // Now the far ground is held again but its people have all left the main
+    // ground: it is the place with the most living holders, so it is the current
+    // place and its people are lived at full frequency — while the old main
+    // ground, left with fewer holders and far enough, becomes the cohort.
+    far.until = null;
+    const moved = twoGrounds();
+    for (const body of moved.bodies.slice(0, 12)) {
+      body.campId = moved.far.id;
+      body.homeX = moved.far.x;
+      body.homeY = moved.far.y;
+      body.x += 60;
+    }
+    const watch = currentCamp([moved.main, moved.far], moved.bodies);
+    expect(watch?.id).toBe(moved.far.id);
+    const split = cohortSplit([moved.main, moved.far], [], moved.bodies, 600);
+    expect(split.groups.map((g) => g.cohort.campId)).toEqual([moved.main.id]);
+    expect(split.near.every((b) => b.campId === moved.far.id)).toBe(true);
+    void main;
+  });
+});
+
+describe('a cohort record round-trips through a snapshot', () => {
+  it('keeps its fields and drops a malformed record instead of guessing at it', () => {
+    const good = { id: 'co:k1:2:10', campId: 'k1:2:10', since: 10, until: null, lastStepTick: 30 };
+    expect(normalizeCohort(good)).toEqual(good);
+    // A record written before the clock existed reads its clock from its opening.
+    expect(normalizeCohort({ id: 'co:k:0', campId: 'k:0', since: 7 })?.lastStepTick).toBe(7);
+    expect(normalizeCohort({ id: '', campId: 'k', since: 1 })).toBeNull();
+    expect(normalizeCohort({ id: 'co:k', campId: '', since: 1 })).toBeNull();
+    expect(normalizeCohort({ id: 'co:k', campId: 'k', since: 'soon' })).toBeNull();
+    expect(normalizeCohort(null)).toBeNull();
+    expect(normalizeCohort('x')).toBeNull();
+  });
+});
+
+describe('the cohort clock is a coarser slice of the same body layer', () => {
+  it('is exactly the body layer at `BODY.MAX_STEP_MINUTES`', () => {
+    const spawn = findSpawn(SEED);
+    const a = new BodyWorld(SEED);
+    const b = new BodyWorld(SEED);
+    const one = spawnBand(SEED, spawn, 0, a).slice(0, 1);
+    const two = spawnBand(SEED, spawn, 0, b).slice(0, 1);
+    const evA = stepCohort(a, one, BODY.MAX_STEP_MINUTES, BODY.MAX_STEP_MINUTES);
+    const evB = stepBodies(b, two, BODY.MAX_STEP_MINUTES, BODY.MAX_STEP_MINUTES);
+    expect(JSON.stringify(one)).toBe(JSON.stringify(two));
+    expect(evA).toEqual(evB);
+  });
+
+  it('integrates a longer slice and quantises an act of work to the slice it is done in', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    // A tile where something grows, within a few tiles of the spawn.
+    let work: { x: number; y: number } | null = null;
+    for (let r = 0; r <= 6 && !work; r += 1) {
+      for (let dy = -r; dy <= r && !work; dy += 1) {
+        for (let dx = -r; dx <= r && !work; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const local = world.local(x, y);
+          if (local.walkable && !local.water && local.food > 0.35) work = { x, y };
+        }
+      }
+    }
+    expect(work).not.toBeNull();
+    body.x = work!.x;
+    body.y = work!.y;
+    body.action = 'forage';
+    body.engaged = false;
+    body.goalX = work!.x;
+    body.goalY = work!.y;
+    body.actionUntil = 0;
+    body.lastDecision = 0;
+    const before = body.energyKcal + body.fatKcal + body.storeKcal;
+    // One 20-minute slice: the act is engaged and finished inside the slice —
+    // the work is the slice's own, and the body is idle again at its end.
+    stepCohort(world, [body], 20, 20);
+    expect(body.action).toBe('idle');
+    expect(body.engaged).toBe(false);
+    expect(body.energyKcal + body.fatKcal + body.storeKcal).toBeGreaterThan(before + 100);
+    // The same slice cut by the body layer's own clock does not finish it in
+    // 20 minutes: at full frequency an act keeps its own `FORAGE_MINUTES`.
+    const other = new BodyWorld(SEED);
+    const slow = spawnBand(SEED, spawn, 0, other)[0];
+    slow.x = work!.x;
+    slow.y = work!.y;
+    slow.action = 'forage';
+    slow.engaged = false;
+    slow.goalX = work!.x;
+    slow.goalY = work!.y;
+    slow.actionUntil = 0;
+    slow.lastDecision = 0;
+    for (let t = 2; t <= 20; t += 2) stepBodies(other, [slow], t, 2);
+    expect(slow.action).toBe('forage');
+  });
+
+  it('starts at minute zero of the world', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const bodies = spawnBand(SEED, spawn, 0, world);
+    expect(() => stepCohort(world, bodies, 20, 20)).not.toThrow();
+    for (const body of bodies) {
+      expect(Number.isFinite(body.x)).toBe(true);
+      expect(Number.isFinite(body.energyKcal)).toBe(true);
+      expect(Number.isFinite(body.coreC)).toBe(true);
+    }
+  });
+});
