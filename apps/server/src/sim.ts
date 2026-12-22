@@ -326,11 +326,12 @@ export interface WorldRuntime {
   /**
    * Optional measurement hook — **never** set by the server, never saved and
    * never in the digest: when a measurement script installs it, `stepRuntime`
-   * reports the wall time each phase took, in milliseconds. It is how the
-   * cohort measurement tells the band's own cost from the whole tick (D102,
-   * session 189: the whole tick is dominated by the world's own weather and
-   * ground passes, so the clock's saving is only visible on the band). The
-   * simulation never reads it, and no behaviour depends on whether it is set.
+   * reports the wall time each phase took, in milliseconds: the band, the
+   * bodies around the current place, each cohort group. It is how the cohort
+   * measurement isolates the band's own cost from the rest of the tick (D102,
+   * session 189 — measured on the fixture: the band is 99.7 % of the tick, so
+   * the clock has to pay on the band). The simulation never reads it, and no
+   * behaviour depends on whether it is set.
    */
   onPhase?: (phase: 'band' | 'near' | 'cohort', ms: number) => void;
   /**

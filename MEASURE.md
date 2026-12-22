@@ -12166,3 +12166,157 @@ only in `body.ts`, plus docs and a test title — so no restart is needed for it
   identical to the code that lived there before (same `from = at = tick`, same
   results on every existing test).
 
+
+## Session 189 — the cohort clock lives every minute as the body layer does, and what it still costs (2026-12-22, D103, S7 issue #13)
+
+**Unit of work.** The open questions D102 left: sub-step the physiology inside
+a slice longer than `BODY.MAX_STEP_MINUTES` (40 minutes integrated in one
+explicit-Euler jump was thermally unfaithful), close the ordering/decision gap
+that cost seed 7 three dehydration deaths at 10 and 20 minutes, and time the
+band's own cost apart from the whole tick before deciding whether the clock can
+be turned on.
+
+**What changed.** `packages/world/src/body.ts`: `stepSlice` is split into
+`slowBody` (forgetting, growth, a lifespan), `liveBody` (the physiology),
+`settleBody` (trials, forgetting of techniques) and `actBody` (one action
+window) in the same order as before, so the full-frequency path is behaviourally
+unchanged (all pre-existing tests stayed green). A cohort slice runs the slow
+pass once per body, then the slice in windows of at most
+`BODY.MAX_STEP_MINUTES`: each window the physiology and then the action of every
+body at the body layer's own minute, the perception grid rebuilt per window, and
+the air read once per tile a body stands on in the slice with the sun refreshed
+every window (`airFor`). `moveToward` returns to `void` (its spent-minutes
+return was unused). `COHORT.ACTS_MAX` (64) now bounds the windows of a slice;
+`COHORT.SLICE_MINUTES` stays **0**. `apps/server/src/sim.ts`: `WorldRuntime`
+gains an optional `onPhase` measurement hook (never set by the server, never
+saved, never in the digest) reporting wall time for the band, the near bodies
+and each cohort group. `scripts/measure-cohorts.ts`: reports the band's ms per
+simulated day beside the whole tick, and samples core temperature (mean, min,
+max) per arm. `packages/world/test/cohort.test.ts`: four new tests — a
+40-minute slice keeps core temperature within 0.15 °C of the body layer's own
+two-minute steps; a body at a bank drinks before the minutes after the drink
+are judged (health > 0.995 and within 0.002 of the control); a free body decides
+again inside the slice; a 40-minute walk covers the same ground as the body
+layer (within 0.05 tiles).
+
+**Measured — baseline (session 188's code + the new harness), run
+`51121292371` on `7eec7f7`, success in 31 m 38 s, gateway off, step 4 min, 160
+simulated days per seed + 20 simulated days per slice arm with the band placed
+on grounds 240–780 tiles apart:**
+
+| seed | slice | whole tick ms/day | band ms/day | near ms/day | cohort ms/day | alive | mean energy | core mean (min–max °C) | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | off | 4 475.48 | 4 460.76 | 4 326.23 | 0 | 18 | 0.713 | 37.66 (35.99–38.5) | - |
+| 1234 | 10 | 4 525.69 | 4 512.17 | 2 870.25 | 1 435.09 | 18 | 0.745 | 37.66 (35.85–38.53) | - |
+| 1234 | 20 | 3 794.67 | 3 781.85 | 2 531.67 | 1 003.69 | 18 | 0.751 | 37.67 (35.79–38.53) | - |
+| 1234 | 40 | 4 399.67 | 4 386.65 | 2 826 | 1 292.05 | 18 | 0.701 | 37.65 (33.67–42.06) | - |
+| 7 | off | 13 465.17 | 13 448.6 | 13 275.4 | 0 | 18 | 0.641 | 37.22 (34.58–38.25) | - |
+| 7 | 10 | 12 972.68 | 12 959.39 | 2 088.6 | 10 430.68 | 15 | 0.515 | 37.2 (35.41–38.28) | dehydration 3 |
+| 7 | 20 | 13 271.54 | 13 259.34 | 1 935.33 | 10 813.6 | 15 | 0.447 | 37.2 (34.45–38.77) | dehydration 3 |
+| 7 | 40 | 8 613.46 | 8 601.87 | 1 306.1 | 7 118.08 | 9 | 0.086 | 37.24 (31.36–41.93) | hypothermia 6, hyperthermia 3 |
+
+`reloadSame: true` on every arm, all digests recorded (seed 1234 off
+`a1cf5103b6b2171e`, 10 `fe350ae885814c75`, 20 `46dd3935849d05cf`, 40
+`19bd54cf626c18d1`; seed 7 off `8ea2663c9bfe8781`, 10 `914469504852d48b`, 20
+`92979d689f5deb78`, 40 `ec95c0576072a528`). Two readings of this baseline: the
+**band is 99.7 % of the tick** on the fixture (so the clock has to pay on the
+band), and the 14–16 cohort bodies cost about as much per body as at full
+frequency (seed 7: cohort 10 430 ms/day against off 13 449 for the whole band),
+so session 188's coarse step saved almost nothing on the body that dominates
+this world — the repeated water search of a dry ground.
+
+**Measured — after (session 189's code), run `51128862947` on `58ec57d`,
+success in 25 m 47 s, same inputs:**
+
+| seed | slice | whole tick ms/day | band ms/day | near ms/day | cohort ms/day | alive | mean energy | core mean (min–max °C) | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | off | 3 858.59 | 3 846.55 | 3 729.42 | 0 | 18 | 0.713 | 37.66 (35.99–38.5) | - |
+| 1234 | 10 | 4 470.08 | 4 458.63 | 2 809.79 | 1 535.86 | 18 | 0.76 | 37.66 (36.22–38.53) | - |
+| 1234 | 20 | 2 882.89 | 2 872.27 | 1 937.16 | 832.65 | 18 | 0.766 | 37.66 (36.14–38.53) | - |
+| 1234 | 40 | 2 561.29 | 2 550.93 | 1 750.38 | 642.32 | 18 | 0.735 | 37.66 (35.91–38.53) | - |
+| 7 | off | 12 075.91 | 12 062.92 | 11 924.37 | 0 | 18 | 0.641 | 37.22 (34.58–38.25) | - |
+| 7 | 10 | 12 255.22 | 12 244.24 | 1 805.15 | 10 213.95 | 17 | 0.359 | 37.22 (34.92–38.27) | dehydration 1 |
+| 7 | 20 | 8 715.41 | 8 706.68 | 1 374.38 | 7 060.15 | 16 | 0.606 | 37.21 (33.85–38.24) | dehydration 2 |
+| 7 | 40 | 6 366.64 | 6 358.33 | 1 197.75 | 4 989.53 | 18 | 0.445 | 37.25 (34.04–38.27) | - |
+
+`reloadSame: true` on every arm, all digests recorded (seed 1234 off
+`a1cf5103b6b2171e` — unchanged, the clock off is untouched; 10
+`4a98e888237cb3e0`, 20 `cc30ebf36b8c760d`, 40 `cc75498b3f1ce2b3`; seed 7 off
+`8ea2663c9bfe8781` — unchanged; 10 `42019e487124c3b6`, 20 `29880647b284650e`,
+40 `184704a2790028cc`). The real 160-day trajectories on both seeds again
+opened **0 cohorts** (4 147 200 body-minutes each): the world's real life never
+placed a ground past `WATCH_TILES`.
+
+**What the numbers say.**
+
+1. **Thermal honesty restored.** 40 minutes ended 18 of 18 alive on seed 7 with
+   a core range of 34.0–38.3 °C against 9 alive and 31.4–41.9 °C before; seed
+   1234's 40-minute range narrowed from 33.7–42.1 °C to 35.9–38.5 °C against
+   35.9–38.5 °C off. The core is integrated on the body layer's clock.
+2. **Cheaper where the clock is meant to pay.** Seed 1234: −25 % at 20 minutes
+   (3 859 → 2 883 ms/day) and −34 % at 40 (2 561); seed 7: −28 % at 20 (12 076
+   → 8 715) and −47 % at 40 (6 367). At 10 minutes it is not cheaper: +16 % on
+   seed 1234 and +1.5 % on seed 7. The cohort's own cost at 40 minutes was
+   642 ms/day on seed 1234 and 4 990 on seed 7 against 1 003–1 292 and
+   7 118–10 814 in the baseline's 20/40-minute arms (the two runs' `off` arms
+   differ only by runner speed: same digest, same band).
+3. **The seed-7 gap narrowed but is not closed.** 10 minutes: 17 alive (1
+   dehydration death, was 3); 20 minutes: 16 alive (2, was 3); 40 minutes: 18
+   alive (0, was 9). The sampled low-water bodies that die are held in a
+   `forage` errand with `engaged=false` and `atWork=false` at a goal tile they
+   stand beside, `lastDecision` hundreds of minutes old — the emergency
+   interrupt does not wake a `forage`/`drink` action and `TRAVEL_LIMIT_MINUTES`
+   (960 min at a tile of 4 m) is long. The **control arm shows the same stance
+   on seed 1234** (`ya-7` at water 0.12 with `lastDecision` 432 minutes old), so
+   it is a defect of the full-frequency body layer as well, exposed on seed 7 by
+   the coarse band's different trajectory; it is the next unit, together with
+   coarsening the decision cadence so a cohort's repeated water search (the cost
+   that dominates seed 7) is paid once per slice rather than every two minutes.
+4. **Verdict: the clock stays off (0).** Not because it is unfaithful — it is
+   thermally honest at every slice and clearly cheaper at 20 and 40 minutes —
+   but because it is not yet equal to the control at 10/20 minutes on seed 7
+   and does not pay at 10 minutes.
+
+**CI.** Commit `7eec7f7` (the measurement hook and the harness): CI run
+`51121218751` green. Commit `5cc288c` (the cohort slice, tests, params): CI run
+`51123167292` red on one new test only — the walk check expected a 40-minute
+walk to cover more than 18 tiles, but `WORLD.TILE_METRES` is 4 and a body walks
+~0.14 tiles a simulated minute (5.6 tiles in 40 minutes), so the 12-substep
+bound was never met by walking; every other test of the 1 825 passed in all
+four shards. Commit `58ec57d` (the walk check against the body layer's own
+walk; stale `stepCohort`/`stepSlice` docs): CI run `51125685627` green in all
+eight jobs — **167 files / 1 825 tests** (473 / 429 / 471 / 452), typecheck,
+build, images `linux/amd64`.
+
+**Audits.**
+- **Cap audit.** `git diff 484a509..HEAD` over `packages/world`, `apps/server`
+  and `apps/web`: `COHORT.ACTS_MAX` (64, a documented loop guard on the windows
+  of one cohort slice — never a cap on the simulated state); the window length
+  `Math.min(BODY.MAX_STEP_MINUTES, tick - from)` (a duration, not a count of
+  bodies or records); comments about `BODY.MAX_STEP_MINUTES` and "never a cap on
+  the world" in the moved code; the measurement script's `coreMin` / `phaseMs`
+  accumulators and the digest's `slice(0, 16)` prefix. No state, body or record
+  is truncated.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` added in `packages/world`, `apps/server` or `apps/web`
+  (the only substrings are `quest` in *open question* and `mission` inside
+  `transmission` in comments); no UI change,
+  no player action, no goal; the measured worlds ran 160 + 4 × 20 simulated days
+  with nobody acting and produced deaths, water trips and movements from the
+  simulation alone.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree and `--history` clean; no
+  e-mail, private IP, hostname, credential, hash, token, private domain or
+  backup remote in the tree, the diff or the commits.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; the body layer's elevation level and movement at full
+  frequency were not altered.
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed.
+- **Purity tests.** Green in CI; `packages/world` adds no cultural noun, no
+  written concept and no state field (`COHORT.ACTS_MAX` remains a loop guard).
+- **Determinism.** `reloadSame: true` on every arm of both seeds; the off arm's
+  digest is identical before and after (`a1cf5103b6b2171e` / `8ea2663c9bfe8781`),
+  so the full-frequency world is byte-identical. In run `51123167292` the 1 821
+  pre-existing tests and three of the four new ones passed; the walk check was
+  corrected in `58ec57d` (run `51125685627` green, 1 825 tests).

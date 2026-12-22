@@ -13749,3 +13749,76 @@ determinism via `stable: true` on both seeds and no state field added. Evidence:
 
 **Trade-off and verdict.** The clock is now *faithful on seed 1234 at every slice* and *close on seed 7 at 10 and 20 minutes* (3 extra dehydration deaths at the same marginal site the control's own short-window world had lost people at, means a little lower), but it is **not reliably cheaper** on this fixture: the fixture's 4–6 distant grounds are small cohorts, each pays the per-slice shared passes, and the whole-tick timer is dominated by everything else the tick does; the one clearly cheaper arm (35 %) is the 40-minute arm that is thermally unfaithful because the physiology integrates explicit-Euler over a 40-minute step (a physiology problem, not an action-ordering one). Keeping the default at 0 is the honest choice: shipping a clock that is only sometimes cheaper and not yet equal on seed 7 would be paying for a record without the payoff D101 promised. Turning it on is a one-parameter change once the next unit closes: isolate the band's own cost (time the band, not the whole tick, so the cohort's saving is measurable against the passes it avoids), sub-step the physiology inside a slice longer than `BODY.MAX_STEP_MINUTES` so 40 minutes is thermodynamically honest, and close the 3-death gap on seed 7 (likely the ordering of `metabolize` before the action loop inside a slice, and the decision delay for a free body up to one slice long). No state field, schema, snapshot or migration changed; the only new parameter is the `COHORT.ACTS_MAX` loop guard. Evidence: `MEASURE.md` §"Session 188".
 
+
+## Decision D103 — a cohort slice lives every minute the way the body layer does, and the clock stays off on what is still unequal at 10/20 minutes on seed 7 (2026-12-22, session 189, S7 issue #13)
+
+**What was decided.** The three open questions of D102 were taken apart. A
+cohort's slice no longer coarsens the *life* of a minute:
+
+- `stepSlice` is split into `slowBody` (forgetting, growth, a lifespan),
+  `liveBody` (the physiology), `settleBody` (trials and forgetting of techniques)
+  and `actBody` (one action window), called in the same order at full frequency,
+  so the full-frequency world is byte-identical (all 1 821 pre-existing tests
+  stayed green, and the off arms' digests are unchanged across both measurement
+  runs).
+- A cohort slice runs the slow record once per body, then the slice in windows
+  of at most `BODY.MAX_STEP_MINUTES`: each window the physiology and then the
+  action of every body at the body layer's own minute, the perception grid
+  rebuilt per window, a free body deciding every `BODY.DECISION_MINUTES`, and
+  `moveToward` given only the window's minutes (its spent-minutes return —
+  session 188's — was unused and is gone).
+- The air is read where the body stands (`airFor`): once per tile it stands on
+  in the slice — the coarsened part — and the sun terms are refreshed every
+  window, because they cost arithmetic and no read of the world.
+- `COHORT.ACTS_MAX` (64) now bounds the windows of a slice; `COHORT.SLICE_MINUTES`
+  stays **0**.
+
+**The measurement isolated the band's own cost.** `WorldRuntime.onPhase` — an
+optional measurement hook, never set by the server, never saved, never in the
+digest — reports the wall time of the band, the near bodies and each cohort
+group; `scripts/measure-cohorts.ts` prints the band's ms per simulated day beside
+the whole tick and samples core temperature (mean, min, max) per arm. Two
+findings changed the picture D102 had: **the band is 99.7 % of the tick** on the
+fixture (seed 1234 3 846.55 of 3 858.59 ms/day off; seed 7 12 062.92 of
+12 075.91), and on seed 7 the 14–16 cohort bodies cost about as much per body
+as at full frequency (cohort 10 431 ms/day against 13 449 for the whole band
+off) — because the cost that dominates that world is the repeated water search
+of a dry ground, and session 188's coarse step still let a free body decide
+every two minutes.
+
+**What the measurement says** (`measure-cohorts.yml`, gateway off, step 4 min,
+160 simulated days per seed + 20-day arms on grounds 240–780 tiles apart;
+baseline of the new harness on session 188's code run `51121292371` on
+`7eec7f7`, after run `51128862947` on `58ec57d`):
+
+- **thermal honesty restored** — 40 minutes on seed 7 ends **18 of 18 alive**
+  with a core range of 34.0–38.3 °C where session 188 lost 9 (6 hypothermia, 3
+  hyperthermia) with 31.4–41.9 °C; seed 1234's 40-minute range is 35.9–38.5 °C
+  against 35.9–38.5 off;
+- **seed 1234** — every arm 18 alive, 0 deaths; whole tick ms/day off 3 858.59,
+  10 4 470.08 (+16 %), **20 2 882.89 (−25 %)**, **40 2 561.29 (−34 %)**;
+- **seed 7** — off 18 alive, 0 deaths, 12 075.91 ms/day; 10 **17 alive (1
+  dehydration death)** at 12 255.22 (+1.5 %); 20 **16 alive (2 dehydration)**
+  at **8 715.41 (−28 %)**; 40 **18 alive, 0 deaths** at **6 366.64 (−47 %)**;
+- `reloadSame: true` on every arm; the real 160-day trajectories again opened
+  **0 cohorts** on both seeds.
+
+**Trade-off and verdict.** The clock is now *faithful* — thermally honest at
+every slice, ordering right (physiology and action interleaved), decisions on
+the body's own clock — and it is *clearly cheaper* at 20 and 40 minutes on both
+seeds. It is still not equal to the control at 10/20 minutes on seed 7 (1–2
+dehydration deaths against 0 off) and does not pay at 10 minutes, so the default
+stays **0**. The low-water samples name what dies: a body held in a `forage`
+errand with `engaged=false`, standing beside a goal tile it cannot work,
+`lastDecision` hundreds of minutes old and water at 0 — the emergency interrupt
+does not wake a `forage`/`drink` action and `TRAVEL_LIMIT_MINUTES` is 960
+minutes at a 4 m tile. The control arm shows the same stance on seed 1234 (a
+body at water 0.12 with `lastDecision` 432 minutes old), so it is a defect of
+the full-frequency body layer as well, exposed on seed 7 by the coarse band's
+different trajectory. Next unit: wake a failing body out of an unreachable
+`forage` errand, and coarsen the decision cadence for a cohort's free bodies (one
+decision per slice, as D101/D102 intended) so the repeated water search is paid
+once per slice and the clock pays at every slice from 10 minutes up. No state
+field, schema change, snapshot or migration; the only parameters touched are
+`COHORT.ACTS_MAX`'s documentation and `COHORT.SLICE_MINUTES`'s measured note.
+Evidence: `MEASURE.md` §"Session 189".
