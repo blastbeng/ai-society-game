@@ -40,6 +40,11 @@ following, never rotating.
 - **Water on the elevation field.** Rivers descend from ridge to mouth, lakes sit
   in basins at a constant level, deltas and wetlands follow from runoff. Water
   never climbs a slope.
+- **A history that names its own ages.** An era opens the first minute a new
+  generation is born into the world, and its label is composed only of the
+  counts the world itself recorded in that span — lives begun and ended, ideas
+  first seen, lost and rediscovered, places founded, groups come apart. Never a
+  written calendar; exportable with provenance, comparable seed against seed.
 - **People who are agents.** Every inhabitant has needs, wounds, fatigue,
   relationships with a history, an episodic memory, skills that decay, and a
   personal policy network whose weights change with their own measured outcomes

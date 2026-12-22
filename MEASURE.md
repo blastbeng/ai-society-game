@@ -11742,3 +11742,107 @@ exists and is behind the same session gate as the chronicle). No schema change,
 no migration, no reset. This documentation commit after it changes no runtime
 file — the server image bundles `apps/server/dist/server.cjs` only — so no
 rebuild or restart is needed for it.
+
+
+## Session 185 — the world labels its own eras from its own history (2026-12-21, D99, S7 issue #13)
+
+**What was measured.** `scripts/measure-eras.ts` (workflow
+`measure-eras.yml`, run **`50926718582` on `35dc8f6`**, 49 min wall) steps two
+seeds through the real deterministic tick with the gateway off, the deliberator's
+deterministic reflexes running (`new Deliberator({ client: null, minRealMs: 0 })`),
+400 simulated days per seed (576 000 simulated minutes, step 4 min). Every
+era-kind event the tick or the deliberator emits (`birth`, `death`, `technique`,
+`camp`, `people`) is written into a throwaway store's chronicle the way the
+server's `record` writes it, and the same reader `/api/world/eras` serves
+(`eraHistoryOfStore` over `pageEventsOfKinds`, `ERA_SCAN_PAGE` 500) folds the
+record into `ais-era-history/1`. An earlier run without the deliberator
+(`50924525670` on `8402eb2`, 2 eras each, 17 / 10 era-kind events, no
+`technique` or `people` records) was discarded for the final measurement because
+it missed the ideas and partings the world's reflexes produce.
+
+**Seed 1234** — **1 112** era-kind events, **2** eras, deepest generation **1**:
+
+| era | generation | span | births | deaths | ideas | lost | back | places | peoples |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0 | 0 → 422 160 min (293.2 d) | 0 | 0 | 38 | 13 | 3 | 62 | 5 |
+| 2 | 1 | 422 160 → open (153 836.6 min so far) | 5 | 0 | 4 | 3 | 2 | 3 | 5 |
+
+Totals: births 5, deaths 0, ideas 42, ideasLost 16, ideasRediscovered 5,
+placesFounded 65, peoplesFounded 10. Provenance: first/last tick 140.6 /
+575 212, span 575 071.4 min, reading tick 575 996.6. Digest
+`02b3cc7be26b338a`, `stable: true`, 1 189.9 s.
+
+**Seed 7** — **842** era-kind events, **2** eras, deepest generation **1**:
+
+| era | generation | span | births | deaths | ideas | lost | back | places | peoples |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0 | 0 → 432 796 min (300.6 d) | 0 | 0 | 43 | 17 | 3 | 13 | 7 |
+| 2 | 1 | 432 796 → open (143 200.6 min so far) | 2 | 0 | 1 | 0 | 0 | 2 | 2 |
+
+Totals: births 2, deaths 0, ideas 44, ideasLost 17, ideasRediscovered 3,
+placesFounded 15, peoplesFounded 9. Provenance: first/last tick 220.6 /
+569 436, span 569 215.4 min, reading tick 575 996.6. Digest
+`e46121b33ed396b2`, `stable: true`, 1 639.8 s.
+
+**Comparison** (`phase: comparison`): `schemaMatch: true`,
+`comparable: true` — the same `ais-era-history/1` key shape and units on both
+seeds, the same summary folded twice digests identically, and the two seeds
+differ in their own numbers (era 1 opened at 422 160 min on seed 1234 and at
+432 796 min on seed 7; 42 / 44 ideas, 16 / 17 losses, 5 / 3 returns, 65 / 15
+foundings, 10 / 9 partings). Nothing is asserted from a label: every count is a
+row the world wrote.
+
+**Honest limits.** 400 simulated days reaches generation 1 only (a child of the
+founding band), so eras at generation 2 and deeper are proven by the fold's
+unit tests (`apps/server/test/era-history.test.ts`) until the 1 000-year run of
+issue #13 is schedulable. The fold keeps one compact mark per birth / death /
+technique row to rebuild lineage depth and idea holders — memory is linear in
+the recorded history, not in one page of rows — and `eraHistoryOfStore` walks
+the chronicle's era kinds in `ERA_SCAN_PAGE` pages per request (a diagnostic /
+observability endpoint, not a per-tick path). `placesFounded` counts recorded
+ground-takings after the world's birth; the founding ground at t=0 has no event.
+The label is structured counts and the interface dictionary supplies the words
+(EN/IT), so there is no authored age name to drift from the history. The Codex
+death fix (`settleCodex` handling `death` events) changes `codexHistory` and the
+classification of a later return only on trajectories where a holder dies with
+an idea; no physics, schema, migration or reset.
+
+**CI.** Run **`50922521377` on `8402eb2`** green in all eight jobs (secrecy,
+typecheck, four shards **163 files / 1 795 tests** — 470 / 443 / 414 / 468 —
+build, images `linux/amd64`, boot contract). The harness commit `35dc8f6` (only
+`scripts/measure-eras.ts`) ran CI **`50926695855`**, also green in all eight
+jobs; the measurement run above was dispatched on it.
+
+**Audits.**
+
+- **Cap audit.** No state cap: `ERA_SCAN_PAGE` 500 is a page read budget
+  (documented in `docs/configuration.md`), the eras list is never cut, the
+  chronicle is walked by cursor. The only `slice` in the diff is
+  `createHash(...).digest('hex').slice(0, 16)` in `scripts/measure-eras.ts`
+  (the 64-bit digest prefix used by every measurement script). No `MAX_`
+  added.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` in the diff or the new files. The World drawer's era
+  panel shows the world's own record and an export button; it asks the player
+  for nothing and grades nobody. The idle measurement run produced ideas,
+  losses, rediscoveries, foundings and people partings with nobody acting.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree clean and history scan
+  clean before push. The new test uses the documented placeholder accounts
+  `owner@example.com` / `member@example.com`; the measurement writes only to a
+  temporary directory. No address, account, IP, hostname, token, key, hash or
+  private domain in the diff.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; the World drawer gained a text / stat block in the
+  existing drawer (ERA panel beside the climate panel).
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed.
+- **Purity tests.** Green in CI; no world content added (the era history lives
+  in `apps/server/src/era-history.ts`, derived from the chronicle; no cultural
+  noun).
+- **Determinism.** `stable: true` on both seeds (two reads of the same store
+  fold the identical `ais-era-history/1` document and digest); the eras are
+  derived from rows the deterministic tick wrote, so a replay writes the same
+  rows and exports the same document. The state digest is untouched (no state
+  field added). The Codex death fix alters `codexHistory` only where a holder
+  dies with an idea; the tests in `transmission.test.ts` pin both branches.

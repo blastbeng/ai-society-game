@@ -13534,3 +13534,98 @@ camera, zoom, scale or art asset changed; the World drawer gained a text/stat
 block in the existing drawer). Purity green in CI; determinism via the stable
 summary digest and the zero-overlap cursor pages. Evidence: `MEASURE.md`
 §"Session 184".
+
+
+## Decision D99 — the world labels its own eras from its own history, and an idea dies with its last holder (2026-12-21, session 185, S7 issue #13)
+
+**The decision.** Issue #13 asked for era labels produced by the world's own
+history — generations, ideas lost and rediscovered, places founded — and never a
+written calendar. The answer is a document derived from the chronicle and
+nothing else: `apps/server/src/era-history.ts` folds the era-kind rows (`birth`,
+`death`, `technique`, `camp`, `people`) into `ais-era-history/1`, one record per
+era, and `GET /api/world/eras` serves it with provenance (`?download=1` names
+the file). An era is **the span between the first birth of a new generation**
+and the next: lineage depth is rebuilt from the birth record (a parent the
+record never recorded as born is one of the founding band, depth 0; a child is
+one generation past the deepest of its two parents), so the boundary is produced
+by the lives themselves — no threshold, no fixed number of years, no age name.
+The label is a structured count, not authored prose: `generation` (lineage depth
+the era opened at), `births`, `deaths`, `ideas` (distinct signatures first seen
+in the era), `ideasLost` (an idea whose last living holder in the record let go
+of it by forgetting or by dying), `ideasRediscovered` (the engine's own
+`rediscovered` record), `placesFounded` (`camp` `taken`), `peoplesFounded`
+(`people` `split`). The interface composes the human line from those numbers in
+EN/IT (`apps/web/src/ui/era.ts`), the World drawer shows the current era's label,
+counts and span plus the export. The chronicle is walked in `ERA_SCAN_PAGE`
+(500) pages with the store's own cursor; the eras are never capped. No new state
+field, record, engine word, schema change or migration: the eras are derived
+history, so the state hash is untouched and a replay writes the same rows and
+folds the same document.
+
+**The Codex defect found in the same audit.** An idea whose last living holder
+died stayed open in `codexHistory` for ever: the archive was closed only when
+the last holder forgot, and `heldNow` excluded the dead from *holding* while
+nothing marked the entry lost at death, so a later re-invention was emitted as a
+first `invented` and never a `rediscovered`. `settleCodex` (`apps/server/src/sim.ts`)
+now reads `death` events too: the dead body still stands in the band with its
+cause set until its decay removes it, so its own techniques are closed in the
+archive on the same minute (`noteLost`) unless another living holder still has
+the idea. The archive's loss and rediscovery accounting is now truthful, and the
+era label's `ideasLost` / `ideasRediscovered` agree with the Codex. Two tests in
+`apps/server/test/transmission.test.ts` pin both branches (last holder dies →
+lost → later return is a rediscovery; another living holder → still open). No
+new parameter, state field, schema change, migration or reset.
+
+**Measured.** `measure-eras.yml` run **`50926718582` on `35dc8f6`**, gateway
+off, the deliberator's deterministic reflexes running, 400 simulated days per
+seed (step 4 min), **49 minutes**: seed 1234 — **1 112** era-kind events,
+**2** eras (deepest generation 1): era 1 (generation 0, minutes 0 → 422 160,
+**293.2 days**) counted **38** ideas first seen, **13** lost, **3**
+rediscovered, **62** places founded, **5** peoples founded; era 2 (generation
+1, since 422 160, open 153 836.6 min) counted **5** births, **0** deaths, **4**
+ideas, **3** lost, **2** rediscovered, **3** places, **5** peoples; totals
+births 5, deaths 0, ideas 42, lost 16, rediscovered 5, places 65, peoples 10;
+provenance first/last tick 140.6 / 575 212, span 575 071.4 min, digest
+`02b3cc7be26b338a`, `stable: true`, 1 190 s. Seed 7 — **842** era-kind events,
+**2** eras (deepest 1): era 1 (generation 0, 0 → 432 796, **300.6 days**)
+counted **43** ideas, **17** lost, **3** rediscovered, **13** places, **7**
+peoples; era 2 (generation 1, open 143 200.6 min) **2** births, **1** idea,
+**2** places, **2** peoples; totals births 2, deaths 0, ideas 44, lost 17,
+rediscovered 3, places 15, peoples 9; provenance first/last tick 220.6 /
+569 436, span 569 215.4 min, digest `e46121b33ed396b2`, `stable: true`,
+1 640 s. `phase: comparison` answered **`schemaMatch: true`,
+`comparable: true`**, stable on both seeds. An earlier run of the same script
+without the deliberator (`50924525670` on `8402eb2`, 2 eras each, no technique
+or people records) was discarded for the final measurement because it missed
+the ideas and partings the world's reflexes produce.
+
+**Trade-off and honest limits.** 400 days is the window: both seeds reach
+generation 1 (a child of the founding band), so eras deeper than generation 1
+are proven by the fold's unit tests only until the 1 000-year run of issue #13
+is schedulable. The era fold keeps one compact mark per birth/death/technique
+event to rebuild lineage and idea holders — memory is linear in the world's own
+recorded history, not in a page of rows — and the export re-scans the chronicle's
+era kinds per request (a diagnostic/observability endpoint, not a per-tick path).
+`placesFounded` counts ground-takings recorded after the world's birth; the
+founding place at t=0 has no event and is not counted. The label has no author
+by design: the counts are the label, the words around them belong to the
+interface dictionary. The Codex death fix changes `codexHistory` and the
+classification of later returns on trajectories where a holder dies with an
+idea; it changes no physics and no schema.
+
+**Verified.** CI run **`50922521377` on `8402eb2`** green in all eight jobs
+(secrecy, typecheck, four shards 163 files / **1 795 tests** — 470 / 443 / 414
+/ 468 — build, images `linux/amd64`, boot contract) and CI run
+**`50926695855` on `35dc8f6`** green in all eight jobs (the harness commit
+only). Cap audit: `ERA_SCAN_PAGE` 500 is a page budget (documented in
+`configuration.md`), no cap on eras or state; `slice(0, 16)` in the measure
+script is the 64-bit digest prefix. Sandbox audit: no objective/quest/mission/
+score/unlock/ending in the diff; the era panel shows the world's own record and
+an export, never a goal; the idle measurement run produced 42 / 44 ideas, 16 /
+17 losses, 5 / 3 rediscoveries, 65 / 15 foundings and 10 / 9 people partings
+with nobody acting. Secrecy scan tree and history clean; new test uses the
+placeholder accounts only. 2D-isometric, scale and art gates not exercised (no
+renderer, tile, sprite, camera, zoom, scale or art asset changed; the World
+drawer gained a text/stat block in the existing drawer). Purity green in CI;
+determinism via `stable: true` on both seeds (two reads of the same store
+identical) and the era fold's unit tests, with no state digest change.
