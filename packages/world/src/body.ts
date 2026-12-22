@@ -5395,17 +5395,17 @@ function stepSlice(
     /**
      * One action of the body's own minute, over a window of simulated time.
      *
-     * `at` is the virtual minute the window ends at and `budget` its length;
-     * at full frequency these are the slice's own minute and length, so the
-     * function is the code that always lived here. In a cohort's coarse slice
-     * the window runs from the slice's start to its end and the function
-     * returns the minute it ended at (earlier than `at` when an act of work
-     * completed inside the slice), so the loop below can decide again with the
-     * time that is left. Everything the body does uses the virtual minute, so
-     * a decision, an act or a walk placed inside a 20-minute slice sits at the
-     * same minute of the world as it would at full frequency.
+     * `at` is the virtual minute the window ends at and `budget` its length; a
+     * decision, an engagement and the stuck check use `from`, the moment the
+     * state stands at when the window opens. At full frequency `from` is the
+     * slice's own `tick` (the code that always lived here); in a cohort's
+     * coarse slice the window runs from `from` to `at` and a decision taken at
+     * `from` applies to the minutes that follow, while completion and movement
+     * are read at `at`. `completeAction` records `actClosed` so the loop below
+     * knows an act closed inside the slice and can let the body decide again.
      */
-    const runAction = (at: number, budget: number): number => {
+    let actClosed = false;
+    const runAction = (at: number, budget: number, from: number): number => {
       // A decision that fires every two minutes would wipe a 25-minute forage —
       // or a drink already at the bank — before it finishes. The body re-decides
       // when it has nothing in progress, and is *woken* out of rest by an
@@ -5417,18 +5417,18 @@ function stepSlice(
         // A fire under the feet is the shortest emergency there is: the reflex
         // layer is asked again on the same step, whatever the body was doing.
         || world.heatHere(body.x, body.y) > 0;
-      const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && at >= body.actionUntil);
+      const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && from >= body.actionUntil);
       // Work in hand is finished before a body re-decides — except under fire: no
       // forage and no drink is worth standing in a flame front for.
       const interrupt = emergency && (world.heatHere(body.x, body.y) > 0
         || (body.action !== 'drink' && body.action !== 'forage'));
-      if (at - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, at, bodies, grid);
+      if (from - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, from, bodies, grid);
 
       const wasX = body.x;
       const wasY = body.y;
       // Working in place is not being stuck: only a body that is *travelling* and
       // getting nowhere needs breaking out.
-      if (!body.engaged && at - body.lastMoved >= BODY.STUCK_MINUTES) {
+      if (!body.engaged && from - body.lastMoved >= BODY.STUCK_MINUTES) {
         // A body that cannot move is broken, not patient. It gives up the plan,
         // forgets the way round, and steps aside by reflex; a stuck band would
         // otherwise stand still until it starved, which is a defect and not fate.
@@ -5441,8 +5441,8 @@ function stepSlice(
         body.engaged = false;
         body.goalX = body.x + Math.cos(away) * 3;
         body.goalY = body.y + Math.sin(away) * 3;
-        body.actionUntil = at + BODY.WANDER_MINUTES;
-        body.lastMoved = at;
+        body.actionUntil = from + BODY.WANDER_MINUTES;
+        body.lastMoved = from;
       }
 
       if (body.action === 'drink' || body.action === 'forage') {
@@ -5459,14 +5459,17 @@ function stepSlice(
           if (atWork) {
             body.engaged = true;
             const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
-            body.actionUntil = at + work;
+            body.actionUntil = from + work;
           } else {
             moveToward(world, body, at, budget, events, true);
             // A goal the body cannot reach is given up, not walked at forever.
-            if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
+            if (from - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, from, bodies, grid);
           }
         }
-        if (body.engaged && at >= body.actionUntil) events.push(...completeAction(world, body, at, bodies));
+        if (body.engaged && at >= body.actionUntil) {
+          events.push(...completeAction(world, body, at, bodies));
+          actClosed = true;
+        }
       } else if (body.action === 'sleep' || body.action === 'shelter') {
         const gx = body.goalX ?? body.x;
         const gy = body.goalY ?? body.y;
@@ -5722,47 +5725,39 @@ function stepSlice(
        */
       let from = tick - dtMinutes;
       let guard = 0;
-      let nextAt: number | null = null;
       while (from < tick - 1e-9 && guard++ < COHORT.ACTS_MAX && !body.cause && !body.carriedBy) {
         const workAction = body.action === 'drink' || body.action === 'forage';
+        const free = body.action === 'idle' || body.action === 'wander'
+          || (body.action === 'shelter' && from >= body.actionUntil);
         let at: number;
         if (workAction) {
-          if (body.engaged) {
-            at = Math.min(tick, Math.max(from, body.actionUntil));
-          } else {
-            at = Math.min(tick, from + BODY.DECISION_MINUTES);
-          }
-        } else if (nextAt !== null) {
-          // the body was left free by an act that closed inside this slice:
-          // let it decide on the body layer's own clock instead of losing the
-          // rest of the slice to the boundary
-          at = Math.min(tick, Math.max(from, nextAt));
-        } else if (body.action === 'idle' && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
-          // an act closed on the slice boundary and left the body free: a
-          // decision is due at the body layer's next tick, not at the slice
-          // that is about to be lived (which would lose a whole slice after
-          // every act that happened to end exactly on the boundary)
+          // walking: tick on the body layer's clock, so arrival and engagement
+          // happen at the same minutes as at full frequency; engaged: run
+          // straight to the minute the act closes.
+          at = body.engaged
+            ? Math.min(tick, Math.max(from, body.actionUntil))
+            : Math.min(tick, from + BODY.DECISION_MINUTES);
+        } else if (free && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
+          // a decision is due: a body-layer tick to choose and start it
           at = Math.min(tick, from + BODY.DECISION_MINUTES);
+        } else if (free) {
+          // free and not due for a decision: the rest of the slice is its spell
+          break;
         } else {
+          // sleep, a heap, a share, a walk to a person: one decision per slice
           at = tick;
         }
-        nextAt = null;
-        const end = runAction(at, at - from);
+        actClosed = false;
+        const end = runAction(at, at - from, from);
         if (end >= tick - 1e-9) break;
-        if (end <= from + 1e-9) {
-          // An act already due at the slice's own start closed without time
-          // passing: step on by the body layer's clock so the loop makes
-          // progress and the next act is not taken twice at one minute.
-          from = Math.min(tick, from + BODY.DECISION_MINUTES);
-        } else {
-          from = Math.max(from, end);
-        }
-        const freeNow = body.action === 'idle' || body.action === 'wander'
-          || (body.action === 'shelter' && from >= body.actionUntil);
-        if (freeNow) nextAt = Math.min(tick, from + BODY.DECISION_MINUTES);
+        let next = end > from + 1e-9 ? end : Math.min(tick, from + BODY.DECISION_MINUTES);
+        // an act of work that closed inside the slice leaves the body free; the
+        // body layer decides again on its next tick, not on the same minute
+        if (actClosed) next = Math.min(tick, next + BODY.DECISION_MINUTES);
+        from = next;
       }
     } else {
-      runAction(tick, dtMinutes);
+      runAction(tick, dtMinutes, tick);
     }
 
   }
