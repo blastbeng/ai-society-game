@@ -324,19 +324,27 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     // rest of the 20-minute slice is spent working.
     let work: { x: number; y: number } | null = null;
     let stand: { x: number; y: number } | null = null;
-    for (let r = 0; r <= 40 && !work; r += 1) {
-      for (let dy = -r; dy <= r && !work; dy += 1) {
-        for (let dx = -r; dx <= r && !work; dx += 1) {
+    for (let r = 0; r <= 6 && !stand; r += 1) {
+      for (let dy = -r; dy <= r && !stand; dy += 1) {
+        for (let dx = -r; dx <= r && !stand; dx += 1) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const x = Math.round(spawn.x) + dx;
           const y = Math.round(spawn.y) + dy;
           const here = world.local(x, y);
-          if (!here.walkable || here.water || !workable(here)) continue;
+          if (!here.walkable || here.water || here.food <= 0.35) continue;
+          // A neighbour eaten bare is ground a body can stand on but cannot
+          // work: the walk must happen before the act can start.
           for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
-            const next = world.local(x + ox, y + oy);
-            if (next.walkable && !next.water && !workable(next)) {
+            const sx = x + ox;
+            const sy = y + oy;
+            const next = world.local(sx, sy);
+            if (!next.walkable || next.water) continue;
+            for (let take = 0; take < 12 && workable(world.local(sx, sy)); take += 1) {
+              world.takeFrom(sx, sy, 0, null);
+            }
+            if (!workable(world.local(sx, sy))) {
               work = { x, y };
-              stand = { x: x + ox, y: y + oy };
+              stand = { x: sx, y: sy };
               break;
             }
           }
