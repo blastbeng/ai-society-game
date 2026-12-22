@@ -11846,3 +11846,137 @@ jobs; the measurement run above was dispatched on it.
   rows and exports the same document. The state digest is untouched (no state
   field added). The Codex death fix alters `codexHistory` only where a holder
   dies with an idea; the tests in `transmission.test.ts` pin both branches.
+
+## Session 186 — the groups of living people are read off the state and are three and distinguishable on both seeds (2026-12-22, D100, S7 issue #13)
+
+**What was measured.** `scripts/measure-peoples.ts` (workflow
+`measure-peoples.yml`, run **`50952413076` on `80cc869`**, 45 min wall, 03:01:49
+UTC) steps two seeds through the real deterministic tick with the gateway off and
+the deliberator's deterministic reflexes running (`new Deliberator({ client:
+null, minRealMs: 0 })`) — the same harness `measure-eras.ts` runs, so the two
+measurements read the same trajectories — 400 simulated days per seed (576 000
+simulated minutes, step 4 min). At the end the same reader `/api/world/peoples`
+serves (`buildPeoplesDocument`, `apps/server/src/peoples.ts`) folds the live
+state — the living holders of every open `People`, their lexicons, techniques,
+practices, open settlements and the structures their builders raised — into the
+fixed `ais-peoples/1` document (provenance `world`, `seed`, `source: 'state'`,
+`tick`; one profile per open people; one pair record per unordered pair;
+`distinguishable` = open peoples that differ from every other open people in
+both lexicon and doing).
+
+**What "differs" means.** The lexicon is the one winning word per signature the
+holders say (`wordHeldBy`'s own rule: most holders, then oldest, then
+lexicographic); the doing is the set of rule signatures the living holders hold,
+the practices they keep (`holdsPractice`) and the invented kinds of the
+structures their builders raised. `lexiconDiffers` = a shared signature named
+differently, or a signature named by one people and not the other;
+`doingDiffers` = an idea, a practice or a raised kind in one set and not the
+other; `differs = lexiconDiffers && doingDiffers`.
+
+**Seed 1234** — **3** open peoples, **3** distinguishable, gate **met**, 13 / 6
+/ 4 living holders, each on one open settlement (named `Brein`, `Paerbria
+Retuan`, `Thaen Mnu` by their own lexicons), digests `f0140f21da7fb6eb`,
+`stable: true`, 1 122 s, no extinction:
+
+| group | called | holders | words | distinct words | ideas | practices | places | raised |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `p0:band` | Trenvaen Pompos | 13 | 54 | 226 | 27 | 6 | 1 | 104 |
+| `p188771:ya-13` | Shuath | 6 | 67 | 172 | 22 | 3 | 1 | 40 |
+| `p520299:ya-3` | Pasbou | 4 | 58 | 98 | 25 | 2 | 1 | 18 |
+
+| pair | shared | alike | differently | only A | only B | ideas shared / A / B | practices shared / A / B | raised only A / B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| band ↔ ya-13 | 22 | 20 | **2** | 32 | 45 | 19 / 8 / 3 | 3 / 3 / 0 | 38 / 14 |
+| band ↔ ya-3 | 53 | 27 | **26** | 1 | 5 | 24 / 3 / 1 | 2 / 4 / 0 | 38 / 9 |
+| ya-13 ↔ ya-3 | 22 | 15 | **7** | 45 | 36 | 19 / 3 / 6 | 2 / 1 / 0 | 14 / 9 |
+
+**Seed 7** — **3** open peoples, **3** distinguishable, gate **met**, 12 / 5 / 3
+living holders, each on one open settlement (`Glaemzei`, `Gizik`, `Vorzouk
+Khikan`), digest `6f97a68569aaad9d`, `stable: true`, 1 552 s, no extinction:
+
+| group | called | holders | words | distinct words | ideas | practices | places | raised |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `p0:band` | Trenvaen Pompos | 12 | 29 | 77 | 24 | 4 | 1 | 44 |
+| `p541895:7-12` | Dimlu Meikkmnok | 5 | 40 | 92 | 21 | 1 | 1 | 55 |
+| `p551997:7-16` | Rulvoul Zuaran | 3 | 26 | 43 | 18 | 1 | 1 | 33 |
+
+| pair | shared | alike | differently | only A | only B | ideas shared / A / B | practices shared / A / B | raised only A / B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| band ↔ 7-12 | 22 | 21 | **1** | 7 | 18 | 16 / 8 / 5 | 1 / 3 / 0 | 12 / 12 |
+| band ↔ 7-16 | 22 | 18 | **4** | 7 | 4 | 16 / 8 / 2 | 1 / 3 / 0 | 12 / 7 |
+| 7-12 ↔ 7-16 | 23 | 19 | **4** | 17 | 3 | 17 / 4 / 1 | 1 / 0 / 0 | 12 / 7 |
+
+**Comparison** (`phase: comparison`): `schemaMatch: true`, `comparable: true`
+— the same `ais-peoples/1` key shape on both seeds, the same state folded twice
+digests identically (`stable: true` both), and each seed's groups are its own:
+three open peoples each, all three distinguishable on both. The names above are
+words the world's own lexicons invented (reflex naming, gateway off); they
+appear here as evidence, not as content.
+
+**Honest limits.** 400 simulated days, gateway off (the model path of naming and
+invention is unit-tested only); the document is read from the **current state**
+and not from the chronicle, so it reports what the living groups hold at the
+read minute and not a culture history over time; a structure is attributed
+through its builder's record, so a heap whose builder's body has decayed is
+counted under no people; a people's own name signature and its places' names are
+part of its vocabulary (a people that names itself differently is a lexical
+difference, which is true); `words` is one winning word per signature and
+`distinctWords` is the distinct words spoken across the holders' live lexicons; the reader walks the
+state per request (an observability endpoint, never a tick path), so on a very
+large band it costs a pass over the bodies — no cap is applied to the document.
+
+**CI.** Run **`50953857907` on `54111bf`** green in all eight jobs (secrecy,
+typecheck, four shards **165 files / 1 801 tests** — 473 / 454 / 418 / 456 —
+build, images `linux/amd64`, boot contract). The first run **`50952379966` on
+`80cc869`** was red on shard 3 only: the new test's "different trick" fixture
+changed a modifier factor 1.35 → 1.5, which is the same signature band (`up`),
+so the second idea was the first one; the fixture now changes the duration
+(240 → 480 min), fixed in `54111bf`.
+
+**Deploy.** `scripts/deploy.sh` deployed `54111bf99348` after CI green: both
+images pulled `amd64`, the revision matched before and after the restart,
+`/api/health` `{ok: true, version: '0.1.0', db: 'ok', worlds: 1, stalled:
+false}`; the world came back not reset (tick 201 490.2, chronicle 14 288,
+digest `c53fb48bd5c318b4`, backup snapshot 3 804 083 B, `lastError: null`) and,
+left alone with nobody acting, advanced tick **201 600.0 → 201 636.0 in 15 s**
+(+36.0 simulated minutes = +2.4 simulated minutes per real second, the 1× pace
+of the ten-minute day), chronicle **14 292 → 14 296**, digest moving
+(`65eda5bf0320ccda` → `365f7c8173b45649`), `stall.stalled: false`, weather
+`cloudy`; `GET /api/world/peoples` without a session answered **401**. No schema
+change, no migration, no reset.
+
+**Audits.**
+
+- **Cap audit.** No state cap: the reader iterates the open peoples, their
+  living holders and the records they hold without a slice, a `MAX_` or a cap;
+  the only `slice` in the session's diff is `createHash(...).digest('hex').slice(0, 16)`
+  in `scripts/measure-peoples.ts` (the 64-bit digest prefix every measurement
+  script uses) and `bodies.slice(12)` in the unit test (the test's own array).
+  No new parameter was added (`docs/configuration.md` gains one row describing
+  the endpoint, no threshold).
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` in the diff or the new files. The World drawer's groups
+  panel shows what the world holds and an export button; it asks the player for
+  nothing and grades nobody. The idle run of the deployed world produced four
+  chronicle events with nobody acting (chronicle 14 292 → 14 296) and the
+  measurement's own world ran 400 days with nobody acting.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree clean and `--history`
+  clean before push. New tests use the documented placeholder accounts
+  `owner@example.com` / `member@example.com`; the measurement writing goes to a
+  temporary directory and the words in the log are invented by the world's own
+  lexicons (no private address, account, IP, hostname, token, key, hash or
+  domain). The commit messages carry no private value.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; only the World drawer gained a text/stat block (the
+  groups list is text in the existing drawer).
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed.
+- **Purity tests.** Green in CI; no world content added — `apps/server/src/peoples.ts`
+  is a reader over existing records, it adds no cultural noun to the engine
+  (`packages/world` untouched) and no new state.
+- **Determinism.** `stable: true` on both seeds (two reads of the same state
+  fold the identical document and digest); the reader is a pure function (no
+  locale compare, no wall clock, no random, no mutation of the state) and adds
+  no field to the state, so the state digest is untouched and a replay rebuilds
+  the same document.

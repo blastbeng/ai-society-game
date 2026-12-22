@@ -13629,3 +13629,100 @@ renderer, tile, sprite, camera, zoom, scale or art asset changed; the World
 drawer gained a text/stat block in the existing drawer). Purity green in CI;
 determinism via `stable: true` on both seeds (two reads of the same store
 identical) and the era fold's unit tests, with no state digest change.
+
+## Decision D100 — a group of living people is read by what its holders say and do, and two groups are distinguishable only when both differ (2026-12-22, session 186, S7 issue #13)
+
+**The decision.** Issue #13's second acceptance criterion asks for at least three
+cultures distinguishable by lexicon and by what they do — never by a written
+label. The answer is a **reader, not a record**: `apps/server/src/peoples.ts`
+folds the state the world already keeps into the fixed `ais-peoples/1`
+document. Every open `People` whose living holders exist becomes one profile:
+the winning word per signature its holders say (the rule of `wordHeldBy`: most
+holders, then the oldest word, then the lexicographically smaller one), the
+distinct words spoken across their live lexicons, the rule signatures their
+living holders hold (`ruleSignature`), the practices they keep
+(`holdsPractice`), the open settlements the people holds (`peopleOfCamp`, named
+by `placeWord`) and the invented kinds of the structures its builders raised
+(`Structure.kindId`, attributed through the builder's body record). There is no
+`Culture` record, no engine enum, no threshold and nothing the reader invents:
+every field is read off `bodies`, `peoples`, `settlements` and `structures`,
+and no state field, schema, migration or reset is added, so the state digest is
+untouched.
+
+**What "differs" means, so the number cannot be gamed.** For every unordered
+pair of open peoples the reader counts, over their vocabularies,
+`namedAlike` / `namedDifferently` / `wordsOnlyA` / `wordsOnlyB` and derives
+`lexiconDiffers` (a shared signature said with a different word, or a signature
+named by one people and not the other); over their doing — ideas, practices and
+raised kinds — `ideasShared` / `ideasOnlyA` / `ideasOnlyB`,
+`practicesShared` / `practicesOnlyA` / `practicesOnlyB`, `makingOnlyA` /
+`makingOnlyB` and derives `doingDiffers`; and `differs = lexiconDiffers &&
+doingDiffers`. A people is **`distinguishable`** when it differs from *every*
+other open people in both coordinates; a people with nobody to differ from is
+not counted. The same lexicon alone or the same doing alone is not a
+distinction — requiring both is the whole point of the clause. The document
+also carries the pairwise table, so a reader can see which coordinate differs
+and by how much.
+
+**The interface and the export.** `GET /api/world/peoples` serves the document
+behind the world's session gate; `?download=1` names
+`ais-peoples-<seed>-<tick>.json`. The World drawer shows the open groups, how
+many are distinguishable, and for each group the word the world gave it (or its
+position in the list when nobody named it) with the counts it holds — people,
+words, ideas, practices, places, raised — in EN/IT, plus the export. Nothing in
+the panel names a people or asks the player for anything.
+
+**Measured.** `scripts/measure-peoples.ts` + `.github/workflows/measure-peoples.yml`
+run `50952413076` on `80cc869` (gateway off, the deliberator's deterministic
+reflexes running, 400 simulated days per seed, step 4 min, 45 min wall):
+**seed 1234** — 3 open peoples (13 / 6 / 4 living holders), **3
+distinguishable**, gate met; words 54 / 67 / 58, ideas 27 / 22 / 25,
+practices 6 / 3 / 2, one settlement each, raised 104 / 40 / 18; the pairs name
+**2 / 26 / 7** shared signatures differently and differ in ideas, practices and
+raised kinds; digest `f0140f21da7fb6eb`, `stable: true`, 1 122 s. **Seed 7** —
+3 open peoples (12 / 5 / 3), **3 distinguishable**, gate met; words 29 / 40 /
+26, ideas 24 / 21 / 18, practices 4 / 1 / 1, one settlement each, raised 44 /
+55 / 33; the pairs name **1 / 4 / 4** shared signatures differently and differ
+in ideas and raised kinds; digest `6f97a68569aaad9d`, `stable: true`, 1 552 s.
+`schemaMatch: true`, `comparable: true`; two reads of the same state fold the
+identical document on both seeds. No extinction on either seed.
+
+**Trade-off and honest limits.** 400 days and gateway off: the model path of
+naming and invention is unit-tested only. The document is read from the
+**current state**, not from the chronicle, so it reports what the living groups
+hold at the read minute and is not a culture history over time (the era and
+climate histories already cover time; a chronicle-based culture history would
+be a different reader). A structure is attributed through its builder's body
+record: a heap whose builder's body has decayed is counted under no people. A
+people's own name signature and its places' names are part of its vocabulary —
+a people that names itself differently is a lexical difference, which is true,
+and the `doingDiffers` coordinate is what keeps that from being enough alone.
+`words` is one winning word per signature; `distinctWords` is the distinct
+words spoken across the live lexicons, so several words for one signature are
+visible in the counts. The reader walks the state per request (an observability
+endpoint, never a tick path) and caps nothing. No new parameter: the session
+adds no threshold (`docs/configuration.md` gains one row describing the
+endpoint only).
+
+**Verified.** CI run **`50953857907` on `54111bf`** green in all eight jobs
+(secrecy, typecheck, four shards 165 files / **1 801 tests** — 473 / 454 / 418 /
+456 — build, images `linux/amd64`, boot contract); the first run
+`50952379966` on `80cc869` was red on shard 3 only because the test's "different
+trick" fixture changed a modifier factor 1.35 → 1.5, which is the same
+signature band (`up`) and therefore the same idea; the fixture now changes the
+effect duration (240 → 480 min). `scripts/deploy.sh` deployed `54111bf99348`
+after CI green: both images `amd64`, revision matched, `/api/health` ok; the
+world came back not reset (tick 201 490.2, chronicle 14 288, digest
+`c53fb48bd5c318b4`) and, left alone with nobody acting, advanced tick 201 600.0
+→ 201 636.0 in 15 s (+2.4 simulated minutes per real second), chronicle 14 292
+→ 14 296, digest moving, `stall.stalled: false`; `GET /api/world/peoples`
+unauthenticated answered 401. Cap audit: no state cap (`slice(0, 16)` digest
+prefix in the harness, `bodies.slice(12)` in the test's own fixture). Sandbox
+audit: no objective/quest/mission/score/unlock/ending in the diff; the panel
+shows records and an export; the idle deployed world produced four events with
+nobody acting. Secrecy scan tree and `--history` clean. 2D-isometric, scale and
+art gates not exercised (no renderer, tile, sprite, camera, zoom, scale or art
+asset changed; the World drawer gained a text/stat block). Purity green in CI;
+determinism via `stable: true` on both seeds and no state field added. Evidence:
+`MEASURE.md` §"Session 186".
+

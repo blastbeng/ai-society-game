@@ -45,6 +45,12 @@ following, never rotating.
   counts the world itself recorded in that span — lives begun and ended, ideas
   first seen, lost and rediscovered, places founded, groups come apart. Never a
   written calendar; exportable with provenance, comparable seed against seed.
+- **Groups that can be told apart.** Each open group of living people is read
+  by what its holders say and what they do — the words of its lexicon, the
+  ideas they hold, the practices they keep, the places they go back to, what
+  they raised — compared pair by pair, and called distinguishable only when
+  both the lexicon and the doing differ. Exported with provenance, comparable
+  seed against seed.
 - **People who are agents.** Every inhabitant has needs, wounds, fatigue,
   relationships with a history, an episodic memory, skills that decay, and a
   personal policy network whose weights change with their own measured outcomes
