@@ -4,10 +4,11 @@ import {
 } from '@ais/world';
 import type {
   BodyView, CampView, ChronicleEvent, ClimateHistoryView, CollectiveView, ConceptView, EraHistoryView, FrameInfo,
-  PublicWorld, SessionUser, StructureView,
+  PeoplesView, PublicWorld, SessionUser, StructureView,
   WorldState,
 } from '../types';
 import { eraLabel } from './era';
+import { peopleHoldingsLine, peopleName, peoplesHeadline } from './peoples';
 import { api } from '../api';
 import { BodySheetLive, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
@@ -220,6 +221,7 @@ function WorldDrawer({
 
       <EraPanel key={`era-${world?.seed ?? 0}`} lang={lang} />
       <ClimateHistoryPanel key={world?.seed ?? 0} lang={lang} />
+      <PeoplesPanel key={`peoples-${world?.seed ?? 0}`} lang={lang} />
 
       {/* The hand does not act from here. Everything that touches the world is
           asked of the thing it points at, on the map: this is where the player
@@ -395,6 +397,51 @@ function ClimateHistoryPanel({ lang }: { lang: Lang }) {
         onClick={() => window.open('/api/world/climate?download=1', '_blank', 'noopener')}
       >
         {t.climateExport}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The groups of living people and what each holds (S7, issue #13): the words
+ * it says, the ideas it holds, the places it goes back to, the grounds it keeps
+ * and what it raised, read off the state by `/api/world/peoples`. A name shown
+ * here is the word the world's own lexicons gave the group, or its position in
+ * the list when nobody named it yet; the panel grades nobody and asks nothing.
+ */
+function PeoplesPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [view, setView] = useState<PeoplesView | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.peoples()
+      .then((v) => { if (alive) setView(v); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []);
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.peoplesPanel}</div>
+      <p className="sheet-hint">{t.peoplesHint}</p>
+      {failed ? <p className="sheet-hint">{t.peoplesUnavailable}</p> : null}
+      {view ? (
+        <>
+          <p className="sheet-hint">{peoplesHeadline(view, lang)}</p>
+          {view.peoples.map((profile, index) => (
+            <div className="people-row" key={profile.id}>
+              <div className="people-name">{peopleName(profile, index, lang)}</div>
+              <div className="sheet-hint">{peopleHoldingsLine(profile, lang)}</div>
+            </div>
+          ))}
+          {view.openPeoples === 0 ? <p className="sheet-hint">{t.peoplesEmpty}</p> : null}
+        </>
+      ) : null}
+      <button
+        className="wide-btn"
+        onClick={() => window.open('/api/world/peoples?download=1', '_blank', 'noopener')}
+      >
+        {t.peoplesExport}
       </button>
     </div>
   );

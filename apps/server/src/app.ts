@@ -37,6 +37,7 @@ import {
   climateEventView, climateHistoryOfStore, isClimateKind,
 } from './climate-history';
 import { eraHistoryOfStore } from './era-history';
+import { buildPeoplesDocument } from './peoples';
 
 const COOKIE = 'ais_session';
 const SESSION_DAYS = 7;
@@ -1830,6 +1831,38 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       reply.header('Content-Disposition', `attachment; filename="ais-eras-${rt.row.seed}-${Math.round(rt.row.tick)}.json"`);
     }
     return history;
+  });
+
+  /**
+   * The peoples and what they hold (S7, issue #13, the "distinguishable by
+   * lexicon and by what they do" clause).
+   *
+   * A reader over the state the world already keeps, never a new record: each
+   * open people (the living bodies that stand in it) with the words they say,
+   * the ideas they hold, the practices they keep, the grounds they claim and
+   * the things they raised, and a pair-by-pair comparison of what differs. The
+   * shape is fixed (`ais-peoples/1`) so two seeds compare field by field, and
+   * `?download=1` names the file the same way the other exports do. Nothing
+   * here is authored: no label, no threshold, no count that is not read off the
+   * state, and the state hash is untouched.
+   */
+  app.get('/api/world/peoples', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const q = req.query as { download?: string };
+    const doc = buildPeoplesDocument(
+      {
+        bodies: rt.sim.bodies,
+        peoples: rt.sim.peoples,
+        settlements: rt.sim.settlements,
+        structures: rt.sim.structures,
+      },
+      { world: rt.row.id, seed: rt.row.seed, tick: rt.row.tick },
+    );
+    if (q.download === '1' || q.download === 'true') {
+      reply.header('Content-Disposition', `attachment; filename="ais-peoples-${rt.row.seed}-${Math.round(rt.row.tick)}.json"`);
+    }
+    return doc;
   });
 
   /**

@@ -804,6 +804,85 @@ export interface EraHistoryView {
   deepestGeneration: number;
 }
 
+/** One word a people says for one signature (S7, issue #13). */
+export interface PeopleWordView {
+  signature: string;
+  word: string;
+  kind: string;
+  holders: number;
+}
+
+export interface PeoplePracticeView {
+  need: string;
+  action: string;
+  holders: number;
+}
+
+export interface PeoplePlaceView {
+  id: string;
+  x: number;
+  y: number;
+  since: number;
+  word: string;
+}
+
+export interface PeopleMakingView {
+  kindId: string;
+  count: number;
+}
+
+/** What one open group of living people holds, as `/api/world/peoples` reads it. */
+export interface PeopleProfileView {
+  id: string;
+  since: number;
+  called: string;
+  holders: number;
+  words: PeopleWordView[];
+  distinctWords: number;
+  ideas: string[];
+  practices: PeoplePracticeView[];
+  places: PeoplePlaceView[];
+  making: PeopleMakingView[];
+}
+
+/** How two groups of people compare, field by field. */
+export interface PeoplePairView {
+  a: string;
+  b: string;
+  wordsA: number;
+  wordsB: number;
+  sharedSignatures: number;
+  namedAlike: number;
+  namedDifferently: number;
+  wordsOnlyA: number;
+  wordsOnlyB: number;
+  lexiconDiffers: boolean;
+  ideasShared: number;
+  ideasOnlyA: number;
+  ideasOnlyB: number;
+  practicesShared: number;
+  practicesOnlyA: number;
+  practicesOnlyB: number;
+  makingOnlyA: number;
+  makingOnlyB: number;
+  doingDiffers: boolean;
+  differs: boolean;
+}
+
+/**
+ * The groups of living people and what they hold as `/api/world/peoples`
+ * exports them: read off the state, never authored, with a pair-by-pair
+ * comparison so two runs compare field by field.
+ */
+export interface PeoplesView {
+  format: string;
+  provenance: { world: string; seed: number; source: string; tick: number };
+  openPeoples: number;
+  peoples: PeopleProfileView[];
+  pairs: PeoplePairView[];
+  distinguishable: number;
+}
+
 /** One reading's summary over the recorded climate samples (S7, issue #13). */
 export interface ClimateReadingView {
   min: number | null;

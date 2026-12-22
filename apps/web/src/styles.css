@@ -356,6 +356,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .section-title:first-child { margin-top: 0; }
 .panel-block { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 2px; }
 
+/* One group of living people in the World drawer: the word the world gave it
+   and the counts of what it holds. Text, not a control. */
+.people-row { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(118, 160, 190, 0.12); }
+.people-row:first-of-type { border-top: 0; }
+.people-name { font-family: var(--font-display); font-size: 13px; color: #dcebf0; }
+.people-row .sheet-hint { margin-top: 3px; }
+
 .climate-card {
   border-radius: 14px;
   border: 1px solid var(--border);

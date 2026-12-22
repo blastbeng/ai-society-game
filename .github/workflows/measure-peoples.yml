@@ -1,0 +1,62 @@
+name: Measure peoples and what they hold
+
+# The measurement of issue #13's "distinguishable by lexicon and by what they
+# do" clause (session 186, S7): two seeds run the same deterministic tick with
+# the gateway off, the deliberator's deterministic reflexes running, and the
+# live state is folded by the same reader `/api/world/peoples` serves into the
+# `ais-peoples/1` document — each open group of living people with the words it
+# says, the ideas it holds, the practices it keeps, the grounds it holds and
+# what it raised, and every pair's comparison. The script prints each seed's
+# groups, the pairwise differences, how many groups differ from every other in
+# both coordinates, and the comparison (schemaMatch, comparable). It is a
+# measurement, not a gate, so it is dispatched by hand, on CI, and the output is
+# kept as an artifact beside the job log.
+#
+#   gh workflow run measure-peoples.yml -f days=400 -f seeds=1234,7
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days each seed is stepped through'
+        required: true
+        default: '400'
+      seeds:
+        description: 'Seeds compared, comma-separated'
+        required: true
+        default: '1234,7'
+
+permissions:
+  contents: read
+
+jobs:
+  peoples:
+    name: measure peoples and what they hold
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: measure
+        run: |-
+          set -euo pipefail
+          npx tsx scripts/measure-peoples.ts --days "${{ inputs.days }}" --seeds "${{ inputs.seeds }}" \
+            | tee peoples.log
+      - name: the run wrote nothing into the tree
+        run: |-
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peoples
+          path: peoples.log
+          retention-days: 30

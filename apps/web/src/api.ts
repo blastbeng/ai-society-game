@@ -1,5 +1,5 @@
 import type {
-  BodySheetView, ChronicleEvent, ClimateFieldView, ClimateHistoryView, EraHistoryView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
+  BodySheetView, ChronicleEvent, ClimateFieldView, ClimateHistoryView, EraHistoryView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue, PeoplesView,
   LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, OrderView, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 import type { ChronPage } from './ui/chroniclepages';
@@ -74,6 +74,12 @@ export const api = {
    * is first born and its label is composed of the world's own counts.
    */
   eras: (): Promise<EraHistoryView> => request('/api/world/eras'),
+  /**
+   * The groups of living people and what each holds (S7, issue #13): their
+   * words, ideas, practices, places and what they raised, read off the state
+   * with a pair-by-pair comparison of what differs.
+   */
+  peoples: (): Promise<PeoplesView> => request('/api/world/peoples'),
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),
   /** A reset is a new world: no seed means the engine picks one. */
