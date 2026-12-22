@@ -23,7 +23,8 @@ jobs:
         run: |-
           set -euo pipefail
           rm -rf prof && mkdir -p prof
-          COHORT_PROBE=1 NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx tsx scripts/profile-cohorts.ts --far 2>&1 | tail -5
+          COHORT_PROBE=1 NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx tsx scripts/profile-cohorts.ts --far 2>&1 | tee profile.log | tail -3 || true
+          cat profile.log
           ls -la prof
           node -e '
             const fs=require("fs");const files=fs.readdirSync("prof").filter(f=>f.endsWith(".cpuprofile"));
