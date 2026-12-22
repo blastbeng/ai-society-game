@@ -2781,6 +2781,14 @@ export const COHORT = {
    * the world opened **0** cohorts on its own.
    */
   SLICE_MINUTES: 0,
+  /**
+   * The most actions the coarse loop of one body resolves inside one cohort
+   * slice. A loop guard, never a cap on the world: a body takes at most one
+   * action per `BODY.DECISION_MINUTES` (2) of simulated time, so a slice of 40
+   * minutes needs no more than 20 iterations; 64 covers any documented slice
+   * with room to spare and stops a malformed state from spinning the tick.
+   */
+  ACTS_MAX: 64,
 };
 
 /**

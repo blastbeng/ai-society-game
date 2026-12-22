@@ -257,4 +257,81 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
       expect(Number.isFinite(body.coreC)).toBe(true);
     }
   });
+
+  /** A hungry body on a workable tile, ready to gather from the first minute. */
+  function foragerAt(world: BodyWorld, spawn: { x: number; y: number }): { body: ReturnType<typeof spawnBand>[number]; work: { x: number; y: number } } {
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    // Hungry enough that the reflex chooses gathering again when it is free,
+    // as a body in a real band is between meals.
+    body.energyKcal = Math.min(body.energyKcal, 60);
+    body.fatKcal = Math.min(body.fatKcal, 500);
+    let work: { x: number; y: number } | null = null;
+    for (let r = 0; r <= 6 && !work; r += 1) {
+      for (let dy = -r; dy <= r && !work; dy += 1) {
+        for (let dx = -r; dx <= r && !work; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const local = world.local(x, y);
+          if (local.walkable && !local.water && local.food > 0.35) work = { x, y };
+        }
+      }
+    }
+    expect(work).not.toBeNull();
+    body.x = work!.x;
+    body.y = work!.y;
+    body.action = 'forage';
+    body.engaged = false;
+    body.goalX = work!.x;
+    body.goalY = work!.y;
+    body.actionUntil = 0;
+    body.lastDecision = 0;
+    body.lastMoved = 20;
+    return { body, work: work! };
+  }
+
+  it('keeps the rate of work over a coarse slice: a minute of the world is a minute of gathering', () => {
+    const spawn = findSpawn(SEED);
+    const short = new BodyWorld(SEED);
+    const shortBody = foragerAt(short, spawn).body;
+    const baseShort = shortBody.energyKcal + shortBody.fatKcal + shortBody.storeKcal;
+    stepCohort(short, [shortBody], 20, 20);
+    const gain20 = shortBody.energyKcal + shortBody.fatKcal + shortBody.storeKcal - baseShort;
+    const long = new BodyWorld(SEED);
+    const longBody = foragerAt(long, spawn).body;
+    const baseLong = longBody.energyKcal + longBody.fatKcal + longBody.storeKcal;
+    // One 60-minute slice: the first act closes at minute 20, the body decides
+    // again at 22 and gathers once more — the coarse step hands the rest of
+    // the slice back to the body layer instead of stopping after one handful.
+    stepCohort(long, [longBody], 60, 60);
+    const gain60 = longBody.energyKcal + longBody.fatKcal + longBody.storeKcal - baseLong;
+    expect(gain20).toBeGreaterThan(100);
+    expect(gain60).toBeGreaterThan(gain20 * 1.5);
+  });
+
+  it('does not lose the rest of a coarse slice while walking to the patch', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const { body, work } = foragerAt(world, spawn);
+    // Stand one tile away from the patch: the walk takes a few simulated
+    // minutes, and the rest of the 20-minute slice is spent working.
+    let stand: { x: number; y: number } | null = null;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const local = world.local(work.x + dx, work.y + dy);
+      if (local.walkable && !local.water) { stand = { x: work.x + dx, y: work.y + dy }; break; }
+    }
+    expect(stand).not.toBeNull();
+    body.x = stand!.x;
+    body.y = stand!.y;
+    body.goalX = work.x;
+    body.goalY = work.y;
+    const before = body.energyKcal + body.fatKcal + body.storeKcal;
+    stepCohort(world, [body], 20, 20);
+    // Arrived part-way through the slice and is engaged on the act, which
+    // runs past the slice's end rather than being discarded and re-quantised.
+    expect(body.engaged).toBe(true);
+    expect(body.actionUntil).toBeGreaterThan(20);
+    stepCohort(world, [body], 40, 20);
+    expect(body.energyKcal + body.fatKcal + body.storeKcal).toBeGreaterThan(before + 100);
+  });
 });
