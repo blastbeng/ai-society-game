@@ -21,7 +21,7 @@
 // changes no state outside its own process.
 
 import { createHash } from 'node:crypto';
-import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, isDistantCamp, openCohorts, rehome } from '@ais/world';
+import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, heldGround, isDistantCamp, openCohorts, rehome } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime, type SimEvent, type WorldRow,
@@ -86,7 +86,19 @@ function inCohortNow(rt: WorldRuntime): { people: number; living: number } {
 function placeFarGround(rt: WorldRuntime): { campId: string | null; people: number; farX: number; farY: number } {
   const watch = currentCamp(rt.sim.camps, rt.sim.bodies);
   if (!watch) return { campId: null, people: 0, farX: 0, farY: 0 };
-  const far = foundedCamp(watch.x + 240, watch.y, rt.row.tick);
+  // A ground a band would keep: dry, walkable, fed, water in reach — looked
+  // for beyond `COHORT.WATCH_TILES` so the far people are truly distant.
+  let site: { x: number; y: number } | null = null;
+  for (let dx = 240; dx <= 400 && !site; dx += 20) {
+    for (let dy = -80; dy <= 80 && !site; dy += 20) {
+      const x = Math.round(watch.x) + dx;
+      const y = Math.round(watch.y) + dy;
+      const ground = heldGround(rt.bodyWorld, x, y);
+      if (ground.walkable >= 0.6 && ground.water && ground.fed >= 0.15) site = { x, y };
+    }
+  }
+  if (!site) return { campId: null, people: 0, farX: 0, farY: 0 };
+  const far = foundedCamp(site.x, site.y, rt.row.tick);
   rt.sim.camps.push(far);
   const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === watch.id);
   const movers = holders.filter((_body, index) => index % 2 === 0);
@@ -236,6 +248,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
         if (!arm.sim.bodies.some((b) => !b.cause)) break;
       }
       const band = bandOf(arm, armBirths, armDeaths);
+      console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
       arms.push({
         sliceMinutes: slice,
         extraDays: EXTRA,
@@ -257,6 +270,10 @@ async function runSeed(seed: number): Promise<SeedResult> {
     COHORT.SLICE_MINUTES = was;
   }
   const seconds = round((Date.now() - started) / 1000, 1);
+  console.log(`[${seed}] real trajectory done in ${seconds} s: ${seen.size} cohorts opened, ${openAtEnd} open at the end, ${cohortBodyMinutes} of ${bodyMinutes} body-minutes at the cohort clock`);
+  for (const a of arms) {
+    console.log(`[${seed}] arm slice=${a.sliceMinutes} done: ${a.msPerDay} ms/day, alive ${a.alive}, births ${a.births}, deaths ${a.deaths}, reload same ${a.reloadSame}`);
+  }
   return {
     seed,
     days: DAYS,
