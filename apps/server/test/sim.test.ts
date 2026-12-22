@@ -400,8 +400,11 @@ describe('the physical chronicle', () => {
     // a parting founds another only when the world measures the cause.
     // `accords` is the list of accords between two peoples (session 168): at
     // t=0 there is one people and no wrongs laid down, so it is empty.
+    // `cohorts` is the list of distant grounds lived at the cohort clock (S7,
+    // issue #13): at t=0 the world holds one ground, so nobody is distant and
+    // the list is empty.
     expect(keys).toEqual([
-      'accords', 'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'conflicts', 'fireSeq', 'fires', 'foraged',
+      'accords', 'bandSkipped', 'bodies', 'camps', 'claims', 'codexHistory', 'cohorts', 'conflicts', 'fireSeq', 'fires', 'foraged',
       'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
       // `peopleConflicts` is the record of wrongs between two peoples: at t=0

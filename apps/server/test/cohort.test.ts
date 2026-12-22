@@ -105,7 +105,7 @@ describe('a distant ground is a cohort on the world tick', () => {
     const events = stepTo(rt, 0, 60);
     const birth = events.find((e) => e.kind === 'birth' && e.data.motherId === mother.id);
     expect(birth).toBeDefined();
-    const child = rt.sim.bodies.find((b) => b.id === birth!.bodyId);
+    const child = rt.sim.bodies.find((b) => b.id === birth!.data.bodyId);
     expect(child).toBeDefined();
     expect(child!.campId).toBe(far.id);
     expect(rt.sim.bodies.length).toBe(before + 1);

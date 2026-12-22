@@ -32,14 +32,14 @@ function twoGrounds(): { camps: Camp[]; bodies: ReturnType<typeof spawnBand>; ma
   const bodies = spawnBand(SEED, spawn, 0, world);
   const main = foundedCamp(spawn.x, spawn.y, 0);
   rehome(bodies, main);
-  // A second ground, 60 tiles east: past `COHORT.WATCH_TILES` (24) and past the
-  // current ground's own reach (`CAMP.GROUND_RADIUS_TILES` 20).
-  const far = foundedCamp(Math.round(spawn.x) + 60, Math.round(spawn.y), 240);
+  // A second ground, 200 tiles east: past `COHORT.WATCH_TILES` (120), a ground
+  // whose people have drifted out of the current ground's neighbourhood.
+  const far = foundedCamp(Math.round(spawn.x) + 200, Math.round(spawn.y), 240);
   for (const body of bodies.slice(12)) {
     body.campId = far.id;
     body.homeX = far.x;
     body.homeY = far.y;
-    body.x += 60;
+    body.x += 200;
   }
   return { camps: [main, far], bodies, main, far };
 }
@@ -73,6 +73,16 @@ describe('the partition of the band into the near and the cohorts', () => {
     const all = [...split.near, ...split.groups.flatMap((g) => g.bodies)].map((b) => b.id).sort();
     expect(all).toEqual(bodies.map((b) => b.id).sort());
     expect(split.near.some((b) => b.campId === far.id)).toBe(false);
+  });
+
+  it('keeps a carried child with the arms that carry it, whatever its own ground says', () => {
+    const { camps, bodies, far } = twoGrounds();
+    const carrier = bodies.find((b) => b.campId === far.id)!;
+    const child = { ...bodies[0], id: 'child-of-the-cohort', campId: bodies[0].campId, carriedBy: carrier.id };
+    const split = cohortSplit(camps, [], [...bodies, child], 500);
+    const group = split.groups[0];
+    expect(group.bodies.some((b) => b.id === child.id)).toBe(true);
+    expect(split.near.some((b) => b.id === child.id)).toBe(false);
   });
 
   it('leaves a ground within `COHORT.WATCH_TILES` at full frequency', () => {
@@ -134,11 +144,13 @@ describe('a cohort is a record with a lifetime', () => {
     // ground, left with fewer holders and far enough, becomes the cohort.
     far.until = null;
     const moved = twoGrounds();
-    for (const body of moved.bodies.slice(0, 12)) {
+    // Eight more people join the far ground: fourteen there, four left on the
+    // main one, so the far ground is the current place.
+    for (const body of moved.bodies.slice(0, 8)) {
       body.campId = moved.far.id;
       body.homeX = moved.far.x;
       body.homeY = moved.far.y;
-      body.x += 60;
+      body.x += 200;
     }
     const watch = currentCamp([moved.main, moved.far], moved.bodies);
     expect(watch?.id).toBe(moved.far.id);
@@ -202,6 +214,9 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     body.goalY = work!.y;
     body.actionUntil = 0;
     body.lastDecision = 0;
+    // Not a body that has stood still too long: the stuck breaker is the body
+    // layer's own and would turn it to wandering before it ever works.
+    body.lastMoved = 20;
     const before = body.energyKcal + body.fatKcal + body.storeKcal;
     // One 20-minute slice: the act is engaged and finished inside the slice —
     // the work is the slice's own, and the body is idle again at its end.
@@ -221,6 +236,7 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     slow.goalY = work!.y;
     slow.actionUntil = 0;
     slow.lastDecision = 0;
+    slow.lastMoved = 20;
     for (let t = 2; t <= 20; t += 2) stepBodies(other, [slow], t, 2);
     expect(slow.action).toBe('forage');
   });

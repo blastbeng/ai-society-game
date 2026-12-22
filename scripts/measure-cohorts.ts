@@ -21,7 +21,7 @@
 // changes no state outside its own process.
 
 import { createHash } from 'node:crypto';
-import { COHORT, WORLD, currentCamp, energyFraction, isDistantCamp, openCohorts } from '@ais/world';
+import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, isDistantCamp, openCohorts, rehome } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime, type SimEvent, type WorldRow,
@@ -73,6 +73,31 @@ function inCohortNow(rt: WorldRuntime): { people: number; living: number } {
   return { people, living };
 }
 
+/**
+ * A distant ground on the state the run left: half of the current ground's
+ * living holders are placed on a ground 240 tiles away, the distance a people
+ * that had walked a chain of splits and stayed out of the current place's
+ * neighbourhood would hold. The current ground keeps the majority, so the far
+ * ground is the cohort and every arm starts from the same state. This is a
+ * measurement fixture (it stands exactly as such a people would stand), not
+ * something the simulation does: the real trajectory above reports the cohorts
+ * the world opened on its own.
+ */
+function placeFarGround(rt: WorldRuntime): { campId: string | null; people: number; farX: number; farY: number } {
+  const watch = currentCamp(rt.sim.camps, rt.sim.bodies);
+  if (!watch) return { campId: null, people: 0, farX: 0, farY: 0 };
+  const far = foundedCamp(watch.x + 240, watch.y, rt.row.tick);
+  rt.sim.camps.push(far);
+  const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === watch.id);
+  const movers = holders.filter((_body, index) => index % 2 === 0);
+  for (const body of movers) {
+    body.x = far.x + (body.x - watch.x);
+    body.y = far.y + (body.y - watch.y);
+  }
+  rehome(movers, far);
+  return { campId: far.id, people: movers.length, farX: far.x, farY: far.y };
+}
+
 /** The band's condition at a minute: alive, women, mean energy, births and deaths seen. */
 function bandOf(rt: WorldRuntime, births: number, deaths: number): Record<string, number> {
   const living = rt.sim.bodies.filter((b) => !b.cause);
@@ -98,6 +123,7 @@ interface ArmResult {
   deaths: number;
   cohortsOpenStart: number;
   shoulderOpenEnd: number;
+  farPeople: number;
   digest: string;
   reloadSame: boolean;
 }
@@ -187,7 +213,11 @@ async function runSeed(seed: number): Promise<SeedResult> {
       const armRow = JSON.parse(savedJson) as WorldRow;
       armRow.id = `measure-cohorts-${seed}-s${slice}`;
       const arm = createRuntime(armRow);
-      const openStart = openCohorts(arm.sim.cohorts).length;
+      const far = placeFarGround(arm);
+      const watchNow = currentCamp(arm.sim.camps, arm.sim.bodies);
+      const openStart = watchNow
+        ? arm.sim.camps.filter((c) => c.until === null && isDistantCamp(c, watchNow)).length
+        : 0;
       const from = arm.row.tick;
       const until = from + EXTRA * WORLD.MINUTES_PER_DAY;
       let armBirths = 0;
@@ -218,6 +248,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
         deaths: band.deaths,
         cohortsOpenStart: openStart,
         shoulderOpenEnd: openCohorts(arm.sim.cohorts).length,
+        farPeople: far.people,
         digest: stateDigest(arm.row, arm.sim, 0),
         reloadSame: reloadSame(arm),
       });
@@ -258,7 +289,7 @@ async function main(): Promise<void> {
   console.log('');
   console.log(`- world stepped as the server steps it, gateway off, step ${STEP_MINUTES} simulated minutes, ${DAYS} simulated days per seed;`);
   console.log(`- cohort clock \`COHORT.SLICE_MINUTES\` = ${COHORT.SLICE_MINUTES}, watch radius \`COHORT.WATCH_TILES\` = ${COHORT.WATCH_TILES};`);
-  console.log(`- then every seed's end state stepped ${EXTRA} more simulated days once per slice arm (0 = the clock off, the control arm).`);
+  console.log(`- then the seed's end state continued ${EXTRA} simulated days once per slice arm (0 = the clock off, the control arm), with half of its current ground's living holders placed on a ground 240 tiles away so the same cohort is measured on every arm.`);
   console.log('');
   for (const r of results) {
     console.log(`### Seed ${r.seed}`);
@@ -269,7 +300,9 @@ async function main(): Promise<void> {
     console.log(`  - band at the end: **${r.alive} alive** (${r.women} women), ${r.births} births, ${r.deaths} deaths, mean energy ${r.meanEnergy};`);
     console.log(`  - digest ${r.digest} (state folded with the tick).`);
     console.log('');
-    console.log('| slice (min) | step ms / day | alive | women | mean energy | births | deaths | cohorts at start | cohorts at end | reload same | digest |');
+    console.log(`- **the clock against itself**: from the end state, ${r.arms[0]?.farPeople ?? 0} of the current ground's living holders are placed on a ground 240 tiles away (the current ground keeps the majority) and every arm continues ${EXTRA} simulated days from that same state;`);
+    console.log('');
+    console.log('| slice (min) | step ms / day | alive | women | mean energy | births | deaths | distant grounds at start | cohorts open at end | reload same | digest |');
     console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const a of r.arms) {
       console.log(`| ${a.sliceMinutes || 'off'} | ${a.msPerDay} | ${a.alive} | ${a.women} | ${a.meanEnergy} | ${a.births} | ${a.deaths} | ${a.cohortsOpenStart} | ${a.shoulderOpenEnd} | ${a.reloadSame} | ${a.digest} |`);

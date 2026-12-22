@@ -149,8 +149,27 @@ export function cohortSplit(
     groups.push({ cohort, bodies: list });
     groupOf.set(cohort.campId, list);
   }
+  /**
+   * The ground a body is lived on: a carried child is never separated from the
+   * arms that carry it. Its own `campId` may still name the ground the carrier
+   * left (the carry copies it on the next slice), so the partition follows the
+   * carrier: a group that held the child without its carrier would see an arm
+   * around nobody and put the child down.
+   */
+  const byId = new Map<string, Body>();
+  for (const body of bodies) byId.set(body.id, body);
+  const campOfBody = (body: Body): string | null => {
+    let at = body;
+    for (let steps = 0; at.carriedBy && steps < 8; steps += 1) {
+      const carrier = byId.get(at.carriedBy);
+      if (!carrier) break;
+      at = carrier;
+    }
+    return at.campId ?? null;
+  };
   for (const body of bodies) {
-    const list = body.campId ? groupOf.get(body.campId) : undefined;
+    const campId = campOfBody(body);
+    const list = campId ? groupOf.get(campId) : undefined;
     if (list) list.push(body);
     else near.push(body);
   }

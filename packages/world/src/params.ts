@@ -2749,11 +2749,13 @@ export const ACCORD = {
 export const COHORT = {
   /**
    * Tiles between a held place and the world's current place beyond which its
-   * holders are a cohort. 24 is just past `CAMP.GROUND_RADIUS_TILES` (20) —
-   * the grounds whose people live outside the current ground's own reach, the
-   * distance a split sends a band (`CAMP.SEARCH_RINGS_TILES` starts at 26).
+   * holders are a cohort. 120 is past the last ring a place is looked for on
+   * (`CAMP.SEARCH_RINGS_TILES` ends at 100): a ground a band would walk to for
+   * a new place — a fresh split 26 to 100 tiles away — is its own neighbourhood
+   * and is lived at full frequency; a people further than that has drifted out
+   * of it and is a distant population.
    */
-  WATCH_TILES: 24,
+  WATCH_TILES: 120,
   /**
    * The slice (simulated minutes) a cohort's bodies are stepped by, against
    * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place.
