@@ -4987,16 +4987,18 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
  * - physiology, decay, aging, forgetting and reproduction integrate over the
  *   slice by the same laws (`metabolize` and the rest are written per minute of
  *   simulated time);
- * - the body's own actions are lived at their own minutes inside the slice, not
- *   at its boundaries (session 188, the open question of D101): `runAction`
- *   advances one action over a window of virtual time, the walk reports the
- *   minutes it actually spent (`moveToward`), an act of work closes at
- *   `actionUntil` and the coarse loop decides again on the body layer's own
- *   clock with the time that is left (`COHORT.ACTS_MAX` bounds the loop). The
- *   earlier version quantised a whole act to the slice: at 20 and 40 minutes a
- *   band gathered one handful per slice and starved, and camps became strained
- *   and re-scanned their ground (`nextPlace`), which is why the 10-minute arm
- *   cost more than full frequency (measured, session 187).
+ * - the body's own actions are lived at the body layer's own ticks where a tick
+ *   can change the outcome and the ticks in between are skipped (session 188,
+ *   the open question of D101): a walking body is ticked every
+ *   `BODY.DECISION_MINUTES` (the walk, arrival and engagement happen at the
+ *   same minutes as full frequency), an engaged act is run straight to its
+ *   `actionUntil`, and every other action runs to the slice end.
+ *   `COHORT.ACTS_MAX` bounds the loop. The earlier version quantised a whole
+ *   act to the slice, and a body whose act ended at a slice boundary lost the
+ *   next slice before deciding again: at 20 and 40 minutes a band gathered at
+ *   half rate and starved, camps became strained and re-scanned their ground
+ *   (`nextPlace`), which is why the 10-minute arm cost more than full frequency
+ *   (measured, session 187).
  *
  * The body layer's own `stepBodies` still cuts every slice longer than two
  * minutes for the people who live at full frequency; that rule is unchanged.
@@ -5444,64 +5446,27 @@ function stepSlice(
       }
 
       if (body.action === 'drink' || body.action === 'forage') {
-        const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
-        if (!coarse) {
-          if (!body.engaged) {
-            // What counts is the ground under the feet, not a waypoint: a body that
-            // reaches the bank drinks there, even if the last tile of the walk is
-            // half a step further on. The predicate is the one the walk stops on
-            // (`atWorkHere`), so the two layers cannot disagree about "arrived".
-            const atWork = atWorkHere(world, body.action, body.x, body.y);
-            // Standing near is not standing on: a body drinks and gathers where its
-            // feet are, so the walk goes on until the ground under it is the ground
-            // that can be used. Being "within reach" of the aim is a place to stop
-            // walking *towards*, never a place to work from.
-            if (atWork) {
-              body.engaged = true;
-              body.actionUntil = at + work;
-            } else {
-              moveToward(world, body, at, budget, events, true);
-              // A goal the body cannot reach is given up, not walked at forever.
-              if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-            }
+        if (!body.engaged) {
+          // What counts is the ground under the feet, not a waypoint: a body that
+          // reaches the bank drinks there, even if the last tile of the walk is
+          // half a step further on. The predicate is the one the walk stops on
+          // (`atWorkHere`), so the two layers cannot disagree about "arrived".
+          const atWork = atWorkHere(world, body.action, body.x, body.y);
+          // Standing near is not standing on: a body drinks and gathers where its
+          // feet are, so the walk goes on until the ground under it is the ground
+          // that can be used. Being "within reach" of the aim is a place to stop
+          // walking *towards*, never a place to work from.
+          if (atWork) {
+            body.engaged = true;
+            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
+            body.actionUntil = at + work;
+          } else {
+            moveToward(world, body, at, budget, events, true);
+            // A goal the body cannot reach is given up, not walked at forever.
+            if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
           }
-          if (body.engaged && at >= body.actionUntil) events.push(...completeAction(world, body, at, bodies));
-        } else {
-          /**
-           * A cohort's slice is longer than one act of work (session 188, the
-           * open question of session 187's D101): the walk and the work are
-           * accounted in minutes inside the slice, never quantised to its
-           * boundary. A body that reaches its patch part-way through the slice
-           * works the rest of it; one whose act ends before the slice is over
-           * hands the time back to the coarse loop (`runAction` returns the
-           * minute it ended at) so the body decides again as it would at full
-           * frequency. Without this a 20-minute slice gathered one handful per
-           * slice and a 40-minute slice one per two, and the band starved.
-           */
-          if (!body.engaged) {
-            if (atWorkHere(world, body.action, body.x, body.y)) {
-              body.engaged = true;
-              body.actionUntil = at + work;
-            } else {
-              const spent = Math.min(budget, moveToward(world, body, at, budget, events, true));
-              if (spent <= 1e-9 || !atWorkHere(world, body.action, body.x, body.y)) {
-                if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-                return at + budget;
-              }
-              body.engaged = true;
-              body.actionUntil = at + spent + work;
-              if (body.actionUntil > at + budget + 1e-9) return at + budget;
-              const doneAt = body.actionUntil;
-              events.push(...completeAction(world, body, doneAt, bodies));
-              return doneAt;
-            }
-          }
-          if (!body.engaged) return at + budget;
-          if (body.actionUntil > at + budget + 1e-9) return at + budget;
-          const doneAt = Math.max(at, body.actionUntil);
-          events.push(...completeAction(world, body, doneAt, bodies));
-          return doneAt;
         }
+        if (body.engaged && at >= body.actionUntil) events.push(...completeAction(world, body, at, bodies));
       } else if (body.action === 'sleep' || body.action === 'shelter') {
         const gx = body.goalX ?? body.x;
         const gy = body.goalY ?? body.y;
@@ -5728,28 +5693,73 @@ function stepSlice(
           body.actionUntil = at;
         }
       }
-      return at + budget;
+      return at;
     };
     if (coarse) {
       /**
-       * The coarse slice, lived act by act (S7, issue #13). Every pass that is
-       * shared by the whole band (crowding, lessons, orders, physiology) still
-       * runs once per slice; only the body's own decisions and acts are placed
-       * at their minutes inside it. `COHORT.ACTS_MAX` bounds the loop — a
-       * guard, never a cap on the world: a body cannot take more than one
-       * action per `DECISION_MINUTES` of simulated time.
+       * The coarse slice, lived at the body layer's own ticks where a tick can
+       * change the outcome and skipped where it cannot (S7, issue #13; D101's
+       * open question, session 188).
+       *
+       * `runAction(at, budget)` is the body layer's unchanged step: `at` is the
+       * virtual minute the window ends at and `budget` its length, exactly as a
+       * full-frequency slice. The loop only chooses the window ends inside the
+       * cohort's slice:
+       *
+       * - a body walking to a patch or a bank is ticked every
+       *   `BODY.DECISION_MINUTES` (it is not free, so no decision is taken; the
+       *   walk, the arrival and the engagement happen at the same minutes as at
+       *   full frequency, at two minutes per window instead of at every slice);
+       * - a body engaged in work (a 20-minute forage, a 2-minute drink) is run
+       *   straight to its `actionUntil`, where the act closes — the ticks in
+       *   between would only repeat the same answer;
+       * - every other action (sleep, a heap, a share, an idle spell) runs to
+       *   the end of the slice: the pass is one decision per slice.
+       *
+       * `COHORT.ACTS_MAX` bounds the loop — a loop guard, never a cap on the
+       * world: a body cannot take more than one decision per
+       * `BODY.DECISION_MINUTES` of simulated time.
        */
-      let at = tick - dtMinutes;
+      let from = tick - dtMinutes;
       let guard = 0;
-      while (at < tick - 1e-9 && guard++ < COHORT.ACTS_MAX && !body.cause && !body.carriedBy) {
-        const end = runAction(at, tick - at);
+      let nextAt: number | null = null;
+      while (from < tick - 1e-9 && guard++ < COHORT.ACTS_MAX && !body.cause && !body.carriedBy) {
+        const workAction = body.action === 'drink' || body.action === 'forage';
+        let at: number;
+        if (workAction) {
+          if (body.engaged) {
+            at = Math.min(tick, Math.max(from, body.actionUntil));
+          } else {
+            at = Math.min(tick, from + BODY.DECISION_MINUTES);
+          }
+        } else if (nextAt !== null) {
+          // the body was left free by an act that closed inside this slice:
+          // let it decide on the body layer's own clock instead of losing the
+          // rest of the slice to the boundary
+          at = Math.min(tick, Math.max(from, nextAt));
+        } else if (body.action === 'idle' && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
+          // an act closed on the slice boundary and left the body free: a
+          // decision is due at the body layer's next tick, not at the slice
+          // that is about to be lived (which would lose a whole slice after
+          // every act that happened to end exactly on the boundary)
+          at = Math.min(tick, from + BODY.DECISION_MINUTES);
+        } else {
+          at = tick;
+        }
+        nextAt = null;
+        const end = runAction(at, at - from);
         if (end >= tick - 1e-9) break;
-        const done = Math.max(at, end);
-        // The next decision falls on the body layer's own tick, as at full
-        // frequency, never on the same minute an act closed.
-        const next = Math.ceil((done + 1e-9) / BODY.DECISION_MINUTES) * BODY.DECISION_MINUTES;
-        if (next >= tick - 1e-9) break;
-        at = next > at + 1e-9 ? next : at + BODY.DECISION_MINUTES;
+        if (end <= from + 1e-9) {
+          // An act already due at the slice's own start closed without time
+          // passing: step on by the body layer's clock so the loop makes
+          // progress and the next act is not taken twice at one minute.
+          from = Math.min(tick, from + BODY.DECISION_MINUTES);
+        } else {
+          from = Math.max(from, end);
+        }
+        const freeNow = body.action === 'idle' || body.action === 'wander'
+          || (body.action === 'shelter' && from >= body.actionUntil);
+        if (freeNow) nextAt = Math.min(tick, from + BODY.DECISION_MINUTES);
       }
     } else {
       runAction(tick, dtMinutes);

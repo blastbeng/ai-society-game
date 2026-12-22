@@ -223,9 +223,10 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     // layer's own and would turn it to wandering before it ever works.
     body.lastMoved = 20;
     const before = body.energyKcal + body.fatKcal + body.storeKcal;
-    // One 20-minute slice: the act is engaged and finished inside the slice —
-    // the work is the slice's own, and the body is idle again at its end.
-    stepCohort(world, [body], 20, 20);
+    // One slice long enough for the act: the body layer engages on its first
+    // tick (2 minutes) and a 20-minute forage closes at minute 22. The coarse
+    // step lives the same minutes, so the body is idle again at the slice's end.
+    stepCohort(world, [body], 22, 22);
     expect(body.action).toBe('idle');
     expect(body.engaged).toBe(false);
     expect(body.energyKcal + body.fatKcal + body.storeKcal).toBeGreaterThan(before + 100);
@@ -295,22 +296,23 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     const short = new BodyWorld(SEED);
     const shortBody = foragerAt(short, spawn).body;
     const baseShort = shortBody.energyKcal + shortBody.fatKcal + shortBody.storeKcal;
-    stepCohort(short, [shortBody], 20, 20);
-    const gain20 = shortBody.energyKcal + shortBody.fatKcal + shortBody.storeKcal - baseShort;
+    // One act: engaged on the body layer's first tick (minute 2), closes at 22.
+    stepCohort(short, [shortBody], 22, 22);
+    const gainOne = shortBody.energyKcal + shortBody.fatKcal + shortBody.storeKcal - baseShort;
     const long = new BodyWorld(SEED);
     const longBody = foragerAt(long, spawn).body;
     const baseLong = longBody.energyKcal + longBody.fatKcal + longBody.storeKcal;
-    // One 60-minute slice: the first act closes at minute 20, the body decides
-    // again at 22 and gathers once more — the coarse step hands the rest of
-    // the slice back to the body layer instead of stopping after one handful.
-    stepCohort(long, [longBody], 60, 60);
-    const gain60 = longBody.energyKcal + longBody.fatKcal + longBody.storeKcal - baseLong;
-    expect(gain20).toBeGreaterThan(100);
+    // Two acts: the first closes at 22, the body decides again on the next
+    // tick (24) and gathers once more by 44 — the coarse step hands the rest
+    // of the slice back to the body layer instead of stopping after one handful.
+    stepCohort(long, [longBody], 44, 44);
+    const gainTwo = longBody.energyKcal + longBody.fatKcal + longBody.storeKcal - baseLong;
+    expect(gainOne).toBeGreaterThan(100);
     // The second handful is smaller (the patch is thinner and the first meal
     // has already filled part of the store), so the rate is proved by the
     // second act existing at all, not by an exact doubling.
-    expect(gain60 - gain20).toBeGreaterThan(100);
-    expect(gain60).toBeGreaterThan(gain20 * 1.25);
+    expect(gainTwo - gainOne).toBeGreaterThan(100);
+    expect(gainTwo).toBeGreaterThan(gainOne * 1.25);
   });
 
   it('does not lose the rest of a coarse slice while walking to the patch', () => {
