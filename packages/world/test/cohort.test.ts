@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BODY, COHORT, BodyWorld, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp,
+  BODY, COHORT, BodyWorld, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp, glycogenCapacityForMass,
   normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, waterCapacity,
   waterFraction, workable, type Camp,
 } from '../src/index';
@@ -490,9 +490,10 @@ describe('a cohort slice lives each minute the way the body layer does (session 
     expect(body.lastDecision).toBeGreaterThan(720);
   });
 
-  it('walks the ground the body layer walks inside a long slice, not the substep bound', () => {
+  it('walks the ground the body layer walks inside a long slice, and arrives at its own minute', () => {
     const spawn = findSpawn(SEED);
-    const world = new BodyWorld(SEED);
+    const fine = new BodyWorld(SEED);
+    const coarse = new BodyWorld(SEED);
     // A clear straight line of walkable ground starting near the spawn.
     let start: { x: number; y: number; dx: number; dy: number } | null = null;
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
@@ -506,10 +507,10 @@ describe('a cohort slice lives each minute the way the body layer does (session 
             for (let k = 0; k < 31 && ok; k += 1) {
               const x = sx + dx * k;
               const y = sy + dy * k;
-              const tile = world.tile(x, y);
-              const local = world.local(x, y);
+              const tile = fine.tile(x, y);
+              const local = fine.local(x, y);
               if (tile.water || !local.walkable) ok = false;
-              else if (k > 0 && !canStep(world.tile(sx + dx * (k - 1), sy + dy * (k - 1)), tile)) ok = false;
+              else if (k > 0 && !canStep(fine.tile(sx + dx * (k - 1), sy + dy * (k - 1)), tile)) ok = false;
             }
             if (ok) start = { x: sx, y: sy, dx, dy };
           }
@@ -517,23 +518,35 @@ describe('a cohort slice lives each minute the way the body layer does (session 
       }
     }
     expect(start).not.toBeNull();
-    const body = spawnBand(SEED, spawn, 0, world)[0];
-    body.x = start!.x;
-    body.y = start!.y;
-    body.action = 'sleep';
-    body.engaged = false;
-    body.goalX = start!.x + start!.dx * 30;
-    body.goalY = start!.y + start!.dy * 30;
-    body.actionUntil = 0;
-    body.fatigue = 0.95;
-    body.lastDecision = 0;
-    body.lastMoved = 0;
-    stepCohort(world, [body], 40, 40);
-    const walked = Math.hypot(body.x - start!.x, body.y - start!.y);
-    // Twenty body-layer windows of two minutes cover ~1.1 tiles each; one
-    // batched 40-minute window hit `BODY.STEP_SUBSTEPS_MAX` (12 tiles) and left
-    // the rest of the walk unspent.
-    expect(walked).toBeGreaterThan(18);
-    expect(walked).toBeLessThan(28);
+    const fit = (world: BodyWorld): ReturnType<typeof spawnBand>[number] => {
+      const body = spawnBand(SEED, spawn, 0, world)[0];
+      body.x = start!.x;
+      body.y = start!.y;
+      body.action = 'sleep';
+      body.engaged = false;
+      body.goalX = start!.x + start!.dx * 30;
+      body.goalY = start!.y + start!.dy * 30;
+      body.actionUntil = 0;
+      body.fatigue = 0.95;
+      body.coreC = 37.2;
+      body.waterL = waterCapacity(body);
+      body.energyKcal = glycogenCapacityForMass(body.massKg);
+      body.lastDecision = 0;
+      body.lastMoved = 0;
+      return body;
+    };
+    const fineBody = fit(fine);
+    const coarseBody = fit(coarse);
+    for (let t = 2; t <= 40; t += 2) stepBodies(fine, [fineBody], t, 2);
+    stepCohort(coarse, [coarseBody], 40, 40);
+    const walkedFine = Math.hypot(fineBody.x - start!.x, fineBody.y - start!.y);
+    const walkedCoarse = Math.hypot(coarseBody.x - start!.x, coarseBody.y - start!.y);
+    // A body walks ~0.14 tiles a simulated minute (a tile is 4 m): five and a
+    // half tiles in forty. A batched window walked it in one call and a window
+    // that started in the same minute as its decision lost the first minutes
+    // before it moved; the body-layer windows walk the same ground, tile for
+    // tile, as twenty two-minute steps.
+    expect(walkedFine).toBeGreaterThan(4);
+    expect(Math.abs(walkedCoarse - walkedFine)).toBeLessThan(0.05);
   });
 });

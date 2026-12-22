@@ -5591,38 +5591,38 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
  * A cohort is the people of a ground far from the world's current place (S7,
  * issue #13; `cohort.ts`), and the world lives them at a coarser clock than the
  * people around its current place — `COHORT.SLICE_MINUTES` instead of two
- * minutes. Every body is still stepped with the very functions of the body
- * layer; what coarsens is how often it is stepped and how long one slice is:
+ * minutes. What coarsens is **when** the shared work of a step is done, never
+ * **how** a minute of a body's life is lived (session 189, D103):
  *
- * - physiology, decay, aging, forgetting and reproduction integrate over the
- *   slice by the same laws (`metabolize` and the rest are written per minute of
- *   simulated time);
- * - the body's own actions are lived at the body layer's own minutes where a
- *   minute can change the outcome and the minutes in between are skipped
- *   (session 188, the open question of D101): an engaged act runs straight to
- *   its `actionUntil`; a body standing at its patch or bank starts its act at
- *   its own minute; a walking body is one batched window whose arrival is
- *   detected through `moveToward`'s spent minutes and whose work starts on the
- *   body layer's next tick; a free body whose decision is due gets a
- *   `BODY.DECISION_MINUTES` window to choose and start; one that has just
- *   decided to stay idle keeps the spell to the slice end; every other action
- *   runs to the slice end. `COHORT.ACTS_MAX` bounds the loop. The version D101
- *   measured quantised a whole act to the slice, and a body whose act ended at
- *   a slice boundary lost the next slice before deciding again: the 20- and
- *   40-minute arms died of dehydration (the measurement's death causes,
- *   session 188), camps became strained and re-scanned their ground
- *   (`nextPlace`), which is why the 10-minute arm cost more than full
- *   frequency (measured, session 187).
+ * - the shared passes of the step — crowding, the grid, nursing, transmission,
+ *   carried orders, the spacing and hand-over passes — and each body's slow
+ *   record (forgetting, growth, trials, a lifespan) run once per slice;
+ * - inside the slice every body is stepped in windows of at most
+ *   `BODY.MAX_STEP_MINUTES`, its physiology (`liveBody`) and then its action
+ *   (`actBody`), so the temperature controller answers on the body layer's own
+ *   clock, a walk to a bank or a patch arrives and works at its own minute, a
+ *   free body decides every `BODY.DECISION_MINUTES`, and a walking body walks
+ *   the same ground, tile for tile, as at full frequency;
+ * - the air is read where the body stands (`airFor`): once per tile it stands
+ *   on in the slice, the sun refreshed every window.
  *
- * The body layer's own `stepBodies` still cuts every slice longer than two
- * minutes for the people who live at full frequency; that rule is unchanged.
+ * `COHORT.ACTS_MAX` bounds the windows of one slice. The versions sessions 187
+ * and 188 measured coarsened the life itself — work quantised to the slice,
+ * then a whole slice of physiology in one explicit-Euler jump and a decision
+ * delay up to one slice long — and the 20- and 40-minute arms died of
+ * dehydration and thermal overshoot. The body layer's own `stepBodies` still
+ * cuts every slice longer than two minutes for the people who live at full
+ * frequency; that rule is unchanged.
  */
 export function stepCohort(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
   if (dtMinutes <= BODY.MAX_STEP_MINUTES) return stepSlice(world, bodies, tick, dtMinutes);
   return stepSlice(world, bodies, tick, dtMinutes, true);
 }
 
-/** One slice of a band's life, at most `BODY.MAX_STEP_MINUTES` long — or a cohort's slice. */
+/**
+ * One slice of a band's life, at most `BODY.MAX_STEP_MINUTES` long — or, with
+ * `coarse`, a cohort's slice lived in body-layer windows (see `stepCohort`).
+ */
 function stepSlice(
   world: BodyWorld,
   bodies: Body[],
@@ -5800,8 +5800,8 @@ function stepSlice(
      *   slice before it moved;
      * - a free body decides every `BODY.DECISION_MINUTES`, never waiting out a
      *   whole slice;
-     * - a walk covers no more ground per minute than at full frequency (the
-     *   substep bound of `moveToward` is no longer met by a batched window).
+     * - a walking body walks the ground the body layer walks, tile for tile,
+     *   and an arrival falls at the window it really happens in.
      *
      * The air is read where the body stands (`airFor`): once per tile it
      * stands on in the slice, the sun refreshed every window. `COHORT.ACTS_MAX`
