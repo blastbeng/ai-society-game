@@ -21,7 +21,7 @@
 // changes no state outside its own process.
 
 import { createHash } from 'node:crypto';
-import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, heldGround, isDistantCamp, openCohorts, rehome, warmthFraction, waterFraction } from '@ais/world';
+import { COHORT, WORLD, atWorkHere, currentCamp, energyFraction, foundedCamp, heldGround, isDistantCamp, openCohorts, rehome, warmthFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime, type SimEvent, type WorldRow,
@@ -312,6 +312,11 @@ async function runSeed(seed: number): Promise<SeedResult> {
       let armDeaths = 0;
       let armMs = 0;
       const deathCauses: Record<string, number> = {};
+      const deathLog: string[] = [];
+      const lowWaterActions: Record<string, number> = {};
+      let lowWaterDays = 0;
+      let atBankDays = 0;
+      let nextSample = from + 240;
       for (let tick = from; tick < until; tick += STEP_MINUTES) {
         arm.row.tick = tick;
         const t0 = process.hrtime.bigint();
@@ -323,6 +328,22 @@ async function runSeed(seed: number): Promise<SeedResult> {
             armDeaths += 1;
             const cause = typeof event.data.cause === 'string' ? event.data.cause : 'unknown';
             deathCauses[cause] = (deathCauses[cause] ?? 0) + 1;
+            const dead = arm.sim.bodies.find((b) => b.id === event.bodyId);
+            if (deathLog.length < 4) {
+              deathLog.push(`${cause} age=${event.data.ageYears} water=${event.data.water} energy=${event.data.energy} action=${dead?.action ?? '?'} engaged=${dead?.engaged ?? '?'} at ${event.data.x},${event.data.y}`);
+            }
+          }
+        }
+        if (tick >= nextSample) {
+          nextSample += 240;
+          for (const body of arm.sim.bodies) {
+            if (body.cause) continue;
+            const w = waterFraction(body);
+            if (w < 0.25) {
+              lowWaterDays += 1;
+              lowWaterActions[body.action] = (lowWaterActions[body.action] ?? 0) + 1;
+            }
+            if (atWorkHere(arm.bodyWorld, 'drink', body.x, body.y)) atBankDays += 1;
           }
         }
         await flush();
@@ -332,6 +353,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       const condition = conditionOf(arm);
       const causes = Object.entries(deathCauses).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}:${n}`).join(',') || '-';
       console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, energy ${condition.meanEnergy}, water ${condition.meanWater}, warmth ${condition.meanWarmth}, deaths ${causes}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
+      console.log(`[${seed}]   slice=${slice} sampled low-water body-days ${lowWaterDays} actions ${JSON.stringify(lowWaterActions)}, at-bank body-days ${atBankDays}; first deaths: ${deathLog.join(' | ') || '-'}`);
       arms.push({
         sliceMinutes: slice,
         extraDays: EXTRA,
