@@ -11980,3 +11980,40 @@ change, no migration, no reset.
   locale compare, no wall clock, no random, no mutation of the state) and adds
   no field to the state, so the state digest is untouched and a replay rebuilds
   the same document.
+
+## Session 187 — a distant ground's people are a cohort, and the cohort clock is measured and left off (2026-12-22, D101, S7 issue #13)
+
+**What was built.** `packages/world/src/cohort.ts`: `Cohort { id, campId, since, until, lastStepTick }`, `cohortId`, `openCohorts`, `openCohortOfCamp`, `isDistantCamp`, `cohortSplit` (pure partition of the band into near bodies and one group per distant place, opening/closing the records, following the `carriedBy` chain), `normalizeCohort`. `SimState.cohorts` in `apps/server/src/sim.ts` (fresh state, loader default empty for an older snapshot, snapshot and digest). `stepCohort` in `packages/world/src/body.ts` (coarse slice, work quantised to the slice; equal to `stepBodies` at `BODY.MAX_STEP_MINUTES`). `stepBand` partitions each slice: near bodies at full frequency, each due cohort at its clock when `COHORT.SLICE_MINUTES > 0`, newborns of a cohort pushed into the band. `GET /api/world/state` carries the open cohorts and the closed count; the World drawer shows the cohort block in EN/IT (`apps/web/src/ui/Drawers.tsx`, `i18n.ts`, `types.ts`). Parameters: `COHORT.WATCH_TILES` **120**, `COHORT.SLICE_MINUTES` **0** (off).
+
+**The measurement** — `.github/workflows/measure-cohorts.yml` run **`51004444338`** on `8ed7278`, gateway off with the deliberator's deterministic reflexes, step 4 min; `scripts/measure-cohorts.ts --days 160 --seeds 1234,7 --extra 20 --slices 0,10,20,40`.
+
+1. **The real trajectory** (160 simulated days per seed): seed 1234 — **0 cohorts opened**, 0 open at the end, 0 of 4 147 200 body-minutes at the cohort clock, 463.5 s; seed 7 — **0 cohorts opened**, 0 open, 0 of 4 147 200 body-minutes, 1 248.6 s. With `COHORT.WATCH_TILES = 120` no ground ever lay past it from the current place: the worlds do not open a cohort on their own in 160 days.
+2. **The clock against itself** — from each seed's end state, the band's living people are placed on grounds 240 to 780 tiles apart (four grounds of 4 living holders each plus 2 left on the current ground, a measurement fixture of grounds a people could hold; the current place is the open place with the most living holders, ties by the smaller id, so 14 of 18 living holders are cohorts), and the world continues 20 simulated days once per slice arm from that same state:
+
+| seed | slice (min) | step ms / day | alive | deaths | cohorts open at end | reload same |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 0 (control) | 4 821.77 | 18 | 0 | 0 | true |
+| 1234 | 10 | 6 289.66 (1.30×) | 18 | 0 | 2 | true |
+| 1234 | 20 | 1 925.07 (2.5× cheaper) | 16 | 2 | 0 | true |
+| 1234 | 40 | 1 448.24 (3.3× cheaper) | 16 | 2 | 0 | true |
+| 7 | 0 (control) | 15 085.5 | 18 | 0 | 0 | true |
+| 7 | 10 | 21 745.1 (1.44×) | 18 | 0 | 5 | true |
+| 7 | 20 | 4 342.04 (3.5× cheaper) | 4 | 14 | 0 | true |
+| 7 | 40 | 966.61 (15.6× cheaper) | 4 | 14 | 0 | true |
+
+Reload same true on every arm; no births in the 20 days; deterministic digests.
+
+**Attribution (temporary probe, removed before close).** A BodyWorld-method timing harness on the fixture (seed 1234, 5 days, craft far ground, 1 hour warm-up, 1 simulated day; `COHORT.SLICE_MINUTES` 0 vs 20): total **778.4 → 1 873.6 ms/day**; `tile` **509 311 → 922 974 calls** (170.2 → 1 026.1 ms), `waterWithin` **48 → 352** (0.1 → 104.4 ms), `groundHere` **816 → 5 984** (4.2 → 31.0 ms), `local` 32 717 → 29 775, `trainIfDue` 719 → 791 (75.0 → 75.3 ms). The cost of the coarse clock is not per-body arithmetic: it is the shared world caches spanning two distant grounds (tile reads re-generated on eviction) and a strained distant camp re-reading its ground through `nextPlace` while its people move slowly. → the clock is **off by default** (`COHORT.SLICE_MINUTES = 0`); the record and partition are in force.
+
+**Verdict.** Kept: the `Cohort` record, the `cohortSplit` partition with the carrier chain, `stepCohort`, the `SimState.cohorts` member, the API view and the World drawer block. Fixed on the way: `COHORT.WATCH_TILES` from 24 to 120 (a fresh split was being treated as a distant cohort — the camp tests that pin a fresh split at full frequency failed), the carried-child partition (a child whose `campId` still named the ground left was put down by the carrier-less group), the server test birth id (`birth!.data.bodyId`). Defaulted off: the cohort clock (measured). Next unit: a cohort step that is faithful and cheaper (work/needs over a slice, no repeated `nextPlace`/cache thrash across grounds).
+
+**CI:** `50981836003` on `d218ebd` green in all eight jobs — 167 files / **1 819 tests** (471 / 423 / 452 / 473), build, images `linux/amd64`, boot contract; the first run `50980409526` on `659c5c8` was red on the new tests only and on two camp tests (watch 24). Final run on the default-off head: see the session's closure run.
+
+**Audits.**
+- **Cap audit.** No `MAX_`, `cap`, `.slice(` or `limit` added in the diff but the array copies of the partition and the fixtures' own slices (`bodies.slice(12)` in the world test, `living.slice(0, 2)` / `living.slice(2)` in the measure fixture); no state cap, no truncation: every body stays in the band.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`, `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`, `chapter` or `ending` in the diff; the World drawer block shows a record and asks no goal; the measured worlds ran 160 + 20 × 4 simulated days with nobody acting.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree and `--history` clean; the temporary profiling harness (`scripts/profile-cohorts.ts`, `.github/workflows/profile-cohorts.yml`) was removed before the session closed; no private value in the new files, tests, messages or docs.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow or projection changed; the World drawer gained a text/stat block only.
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art asset changed.
+- **Purity tests.** Green in CI; no cultural noun added to the engine (`packages/world`: `cohort.ts` is a record of a place and a clock, no name, no people-word, no written concept) and no authored content.
+- **Determinism.** The partition is pure (same state and minute → same partition); `cohorts` is in the state and the digest; save/reload byte-identical and same digest on the server test; reload same true on every measured arm; the clock is a documented parameter, mutable in tests and restored after each.

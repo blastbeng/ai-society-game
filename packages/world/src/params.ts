@@ -2743,8 +2743,10 @@ export const ACCORD = {
  * place — or a group whose place becomes the current one — is lived at full
  * frequency again from the next slice.
  *
- * `SLICE_MINUTES = 0` turns the cohort clock off (every body at full
- * frequency): it is the control arm of the measurement, not a mode of the game.
+ * `SLICE_MINUTES = 0` turns the cohort clock off: a distant ground is still
+ * recorded and served as a cohort (identity kept), and every body is lived at
+ * full frequency. That is the default while the coarse step is not yet faithful
+ * or cheaper — see `SLICE_MINUTES`.
  */
 export const COHORT = {
   /**
@@ -2758,15 +2760,27 @@ export const COHORT = {
   WATCH_TILES: 120,
   /**
    * The slice (simulated minutes) a cohort's bodies are stepped by, against
-   * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place.
+   * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place; `0`
+   * leaves every body at full frequency and is the default.
    *
-   * Chosen by measurement (`scripts/measure-cohorts.ts`, MEASURE.md §"Session
-   * 187"): a slice is a wearing-down of how often a distant body decides and
-   * moves, and the cohort's work is quantised to the slice it is done in (see
-   * `stepCohort`), so one forage still takes about `BODY.FORAGE_MINUTES`.
-   * 0 disables the cohort clock (the control arm).
+   * **Measured, and off by default (session 187).** `scripts/measure-cohorts.ts`
+   * continues a real 160-day world (the band spread over grounds 240 to 780
+   * tiles apart, a fixture) 20 simulated days once per slice: at **10** minutes
+   * the band lives (18 of 18 alive) but the tick costs **1.30×** (seed 1234,
+   * 6 290 vs 4 822 ms per simulated day) and **1.44×** (seed 7, 21 745 vs
+   * 15 086) more than full frequency, because a strained distant camp re-reads
+   * its ground through `nextPlace` while its people move slowly; at **20** and
+   * **40** minutes the tick is **2.5×** and **3.3×** cheaper on seed 1234 and
+   * **3.5×** and **15.6×** on seed 7, but the band loses **2** and **14** of
+   * its 18 living people in those 20 days — the work quantised to the slice
+   * gathers less and bodies starve (the two seeds differ; both survive at 10).
+   * Until the coarse step is both faithful and cheaper — the next unit — the
+   * clock stays off (0): the cohort record, the partition and the cohort view
+   * are in force, the tick is not touched. Also measured: in the real 160-day
+   * trajectories on seeds 1234 and 7 no place ever lay past `WATCH_TILES`, so
+   * the world opened **0** cohorts on its own.
    */
-  SLICE_MINUTES: 20,
+  SLICE_MINUTES: 0,
 };
 
 /**

@@ -85,8 +85,10 @@ export interface CohortSplit {
  * with one ground has no cohort at all, and a world with no living holder has
  * none either. A place with no living holder is not a cohort: it is an open
  * record waiting to be closed, and `regardCamp` does that on its own clock.
- * `COHORT.SLICE_MINUTES <= 0` turns the cohort clock off and every body is
- * lived at full frequency (the control arm of the measurement).
+ * `COHORT.SLICE_MINUTES <= 0` turns the cohort clock off: the distant places
+ * are still recorded as cohorts (opened and closed as their ground changes),
+ * but every body is lived at full frequency — the partition names `near` as the
+ * band's own array and steps no group coarsely.
  *
  * Pure in its inputs: same state and minute, same partition. It opens a cohort
  * with `since = tick` and `lastStepTick = tick` (its first coarse step falls due
@@ -99,7 +101,7 @@ export function cohortSplit(
   bodies: readonly Body[],
   tick: number,
 ): CohortSplit {
-  if (!(COHORT.SLICE_MINUTES > 0)) return { cohorts: cohorts as Cohort[], groups: [], near: bodies as Body[] };
+  const clock = COHORT.SLICE_MINUTES > 0;
   const watch = currentCamp(camps, bodies);
   const distant = new Map<string, Camp>();
   if (watch) {
@@ -173,6 +175,11 @@ export function cohortSplit(
     if (list) list.push(body);
     else near.push(body);
   }
+  // With the clock off (the default until the coarse step is faithful, see
+  // `COHORT.SLICE_MINUTES`) the distant places are still read and recorded as
+  // cohorts — the world knows its distant peoples and serves them — but every
+  // body is lived at full frequency on the band's own array.
+  if (!clock) return { cohorts: next, groups: [], near: bodies as Body[] };
   return { cohorts: next, groups, near };
 }
 

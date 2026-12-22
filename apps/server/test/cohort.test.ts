@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   COHORT, WORLD, ageYearsAt, foundedCamp, openCohorts, rehome, type Body,
 } from '@ais/world';
@@ -59,6 +59,12 @@ function twoGrounds(): { rt: WorldRuntime; far: ReturnType<typeof foundedCamp>; 
   return { rt, far, farIds: movers.map((b) => b.id) };
 }
 
+// The cohort clock is off by default (measured, see `COHORT.SLICE_MINUTES`):
+// these tests turn it on and restore the shipped default after each of them.
+let clockWas = COHORT.SLICE_MINUTES;
+beforeEach(() => { clockWas = COHORT.SLICE_MINUTES; COHORT.SLICE_MINUTES = 20; });
+afterEach(() => { COHORT.SLICE_MINUTES = clockWas; });
+
 describe('a distant ground is a cohort on the world tick', () => {
   it('opens a cohort record, steps its bodies at the cohort clock, and keeps every body', () => {
     const { rt, far, farIds } = twoGrounds();
@@ -84,16 +90,15 @@ describe('a distant ground is a cohort on the world tick', () => {
     }
   });
 
-  it('leaves every body at full frequency when the cohort clock is off (the control arm)', () => {
-    const was = COHORT.SLICE_MINUTES;
-    try {
-      COHORT.SLICE_MINUTES = 0;
-      const { rt } = twoGrounds();
-      stepTo(rt, 0, 60);
-      expect(rt.sim.cohorts).toHaveLength(0);
-    } finally {
-      COHORT.SLICE_MINUTES = was;
-    }
+  it('with the clock off records the cohort and never steps it coarsely', () => {
+    const { rt, far } = twoGrounds();
+    COHORT.SLICE_MINUTES = 0;
+    stepTo(rt, 0, 60);
+    const open = openCohorts(rt.sim.cohorts);
+    expect(open).toHaveLength(1);
+    expect(open[0].campId).toBe(far.id);
+    // Never stepped at a cohort clock: its clock stands where it opened.
+    expect(open[0].lastStepTick).toBe(open[0].since);
   });
 
   it('keeps a child born in a cohort in the band, in its mother\'s ground', () => {

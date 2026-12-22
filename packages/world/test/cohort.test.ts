@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BODY, COHORT, BodyWorld, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp, normalizeCohort,
   openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, type Camp,
@@ -43,6 +43,12 @@ function twoGrounds(): { camps: Camp[]; bodies: ReturnType<typeof spawnBand>; ma
   }
   return { camps: [main, far], bodies, main, far };
 }
+
+// The cohort clock is off by default (measured, see `COHORT.SLICE_MINUTES`):
+// the partition tests turn it on so the coarse clock is exercised.
+let clockWas = COHORT.SLICE_MINUTES;
+beforeEach(() => { clockWas = COHORT.SLICE_MINUTES; COHORT.SLICE_MINUTES = 20; });
+afterEach(() => { COHORT.SLICE_MINUTES = clockWas; });
 
 describe('the partition of the band into the near and the cohorts', () => {
   it('has no cohort while the world holds one ground', () => {
@@ -103,18 +109,17 @@ describe('the partition of the band into the near and the cohorts', () => {
     expect(a.near.map((x) => x.id)).toEqual(b.near.map((x) => x.id));
   });
 
-  it('turns the cohort clock off when `COHORT.SLICE_MINUTES` is 0 (the control arm)', () => {
-    const { camps, bodies } = twoGrounds();
-    const was = COHORT.SLICE_MINUTES;
-    try {
-      COHORT.SLICE_MINUTES = 0;
-      const split = cohortSplit(camps, [], bodies, 500);
-      expect(split.groups).toHaveLength(0);
-      expect(split.cohorts).toHaveLength(0);
-      expect(split.near).toBe(bodies);
-    } finally {
-      COHORT.SLICE_MINUTES = was;
-    }
+  it('with the clock off records the far ground as a cohort and lives every body at full frequency', () => {
+    const { camps, bodies, far } = twoGrounds();
+    COHORT.SLICE_MINUTES = 0;
+    const split = cohortSplit(camps, [], bodies, 500);
+    // The world still knows and records its distant people...
+    expect(split.cohorts).toHaveLength(1);
+    expect(split.cohorts[0].campId).toBe(far.id);
+    expect(split.cohorts[0].until).toBeNull();
+    // ...while the tick steps the band's own array at full frequency.
+    expect(split.groups).toHaveLength(0);
+    expect(split.near).toBe(bodies);
   });
 });
 
