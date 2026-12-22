@@ -74,40 +74,105 @@ function inCohortNow(rt: WorldRuntime): { people: number; living: number } {
 }
 
 /**
- * A distant ground on the state the run left: half of the current ground's
- * living holders are placed on a ground 240 tiles away, the distance a people
- * that had walked a chain of splits and stayed out of the current place's
- * neighbourhood would hold. The current ground keeps the majority, so the far
- * ground is the cohort and every arm starts from the same state. This is a
- * measurement fixture (it stands exactly as such a people would stand), not
- * something the simulation does: the real trajectory above reports the cohorts
- * the world opened on its own.
+ * Distant grounds on the state the run left: the world's life is spread over
+ * grounds `COHORT.WATCH_TILES` (120) apart — 240, 420, 600 and 780 tiles east of
+ * the current ground — with four living holders on each and two left on the
+ * current ground, the way a population that had walked a chain of splits and
+ * settled apart would stand. The current place (`currentCamp`, the open place
+ * with the most living holders, ties by the smaller id) is one of the far
+ * grounds, so the other 14 of 18 living people are cohorts and every arm of
+ * the measurement starts from the same world. It is a fixture of the
+ * measurement, not something the simulation does: the real trajectory above
+ * reports the cohorts the world opened on its own.
  */
-function placeFarGround(rt: WorldRuntime): { campId: string | null; people: number; farX: number; farY: number } {
+function placeFarGrounds(rt: WorldRuntime): { cohortsPeople: number; living: number; camps: number } {
   const watch = currentCamp(rt.sim.camps, rt.sim.bodies);
-  if (!watch) return { campId: null, people: 0, farX: 0, farY: 0 };
-  // A ground a band would keep: dry, walkable, fed, water in reach — looked
-  // for beyond `COHORT.WATCH_TILES` so the far people are truly distant.
-  let site: { x: number; y: number } | null = null;
-  for (let dx = 240; dx <= 400 && !site; dx += 20) {
-    for (let dy = -80; dy <= 80 && !site; dy += 20) {
-      const x = Math.round(watch.x) + dx;
-      const y = Math.round(watch.y) + dy;
-      const ground = heldGround(rt.bodyWorld, x, y);
-      if (ground.walkable >= 0.6 && ground.water && ground.fed >= 0.15) site = { x, y };
+  const living = rt.sim.bodies.filter((b) => !b.cause);
+  if (!watch || living.length < 6) return { cohortsPeople: 0, living: living.length, camps: 0 };
+  const siteNear = (x: number, y: number): { x: number; y: number } | null => {
+    for (let r = 0; r <= 80; r += 20) {
+      for (let dy = -r; dy <= r; dy += 20) {
+        for (let dx = -r; dx <= r; dx += 20) {
+          if (r > 0 && Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = Math.round(x) + dx;
+          const cy = Math.round(y) + dy;
+          const ground = heldGround(rt.bodyWorld, cx, cy);
+          if (ground.walkable >= 0.6 && ground.water && ground.fed >= 0.15) return { x: cx, y: cy };
+        }
+      }
     }
+    return null;
+  };
+  const sites: Array<{ x: number; y: number }> = [];
+  for (const east of [240, 420, 600, 780]) {
+    const site = siteNear(watch.x + east, watch.y);
+    if (site) sites.push(site);
   }
-  if (!site) return { campId: null, people: 0, farX: 0, farY: 0 };
-  const far = foundedCamp(site.x, site.y, rt.row.tick);
-  rt.sim.camps.push(far);
-  const holders = rt.sim.bodies.filter((b) => !b.cause && b.campId === watch.id);
-  const movers = holders.filter((_body, index) => index % 2 === 0);
-  for (const body of movers) {
-    body.x = far.x + (body.x - watch.x);
-    body.y = far.y + (body.y - watch.y);
+  if (!sites.length) return { cohortsPeople: 0, living: living.length, camps: 0 };
+  // Where a body stands on a ground: the nearest dry walkable tile to its centre.
+  const standOn = (site: { x: number; y: number }, index: number): { x: number; y: number } => {
+    for (let r = 0; r <= 3; r += 1) {
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          const tx = site.x + dx + ((index % 3) - 1);
+          const ty = site.y + dy + ((index % 2) ? 1 : -1);
+          const local = rt.bodyWorld.local(tx, ty);
+          if (local.walkable && !local.water) return { x: tx, y: ty };
+        }
+      }
+    }
+    return { x: site.x, y: site.y };
+  };
+  const stay = living.slice(0, 2);
+  const goers = living.slice(2);
+  const perSite = Math.max(1, Math.ceil(goers.length / sites.length));
+  let moved = 0;
+  for (let s = 0; s < sites.length; s += 1) {
+    const site = sites[s];
+    const camp = foundedCamp(site.x, site.y, rt.row.tick);
+    rt.sim.camps.push(camp);
+    const group = goers.slice(s * perSite, (s + 1) * perSite);
+    group.forEach((body, index) => {
+      const at = standOn(site, index);
+      body.x = at.x;
+      body.y = at.y;
+      // A people that had migrated is not half-way through an errand of the
+      // old ground: the errands and goals of the run that ended here are spent.
+      body.action = 'idle';
+      body.engaged = false;
+      body.goalX = null;
+      body.goalY = null;
+      body.actionUntil = rt.row.tick;
+      body.lastDecision = rt.row.tick;
+      body.lastMoved = rt.row.tick;
+      body.stepCarry = 0;
+      body.intent = null;
+      body.founding = null;
+      body.raising = null;
+      body.shareOf = null;
+      body.mourn = null;
+      body.handFor = null;
+      rehome([body], camp);
+      moved += 1;
+    });
   }
-  rehome(movers, far);
-  return { campId: far.id, people: movers.length, farX: far.x, farY: far.y };
+  for (const body of stay) {
+    body.action = 'idle';
+    body.engaged = false;
+    body.goalX = null;
+    body.goalY = null;
+    body.actionUntil = rt.row.tick;
+    body.lastDecision = rt.row.tick;
+    body.lastMoved = rt.row.tick;
+    body.stepCarry = 0;
+    body.intent = null;
+    body.founding = null;
+    body.raising = null;
+    body.shareOf = null;
+    body.mourn = null;
+    body.handFor = null;
+  }
+  return { cohortsPeople: moved, living: living.length, camps: sites.length };
 }
 
 /** The band's condition at a minute: alive, women, mean energy, births and deaths seen. */
@@ -225,7 +290,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       const armRow = JSON.parse(savedJson) as WorldRow;
       armRow.id = `measure-cohorts-${seed}-s${slice}`;
       const arm = createRuntime(armRow);
-      const far = placeFarGround(arm);
+      const far = placeFarGrounds(arm);
       const watchNow = currentCamp(arm.sim.camps, arm.sim.bodies);
       const openStart = watchNow
         ? arm.sim.camps.filter((c) => c.until === null && isDistantCamp(c, watchNow)).length
@@ -261,7 +326,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
         deaths: band.deaths,
         cohortsOpenStart: openStart,
         shoulderOpenEnd: openCohorts(arm.sim.cohorts).length,
-        farPeople: far.people,
+        farPeople: far.cohortsPeople,
         digest: stateDigest(arm.row, arm.sim, 0),
         reloadSame: reloadSame(arm),
       });
@@ -270,7 +335,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
     COHORT.SLICE_MINUTES = was;
   }
   const seconds = round((Date.now() - started) / 1000, 1);
-  console.log(`[${seed}] real trajectory done in ${seconds} s: ${seen.size} cohorts opened, ${openAtEnd} open at the end, ${cohortBodyMinutes} of ${bodyMinutes} body-minutes at the cohort clock`);
+  console.log(`[${seed}] real trajectory done in ${seconds} s: ${seen.size} cohorts opened, ${open.length} open at the end, ${cohortBodyMinutes} of ${bodyMinutes} body-minutes at the cohort clock`);
   for (const a of arms) {
     console.log(`[${seed}] arm slice=${a.sliceMinutes} done: ${a.msPerDay} ms/day, alive ${a.alive}, births ${a.births}, deaths ${a.deaths}, reload same ${a.reloadSame}`);
   }
@@ -306,7 +371,7 @@ async function main(): Promise<void> {
   console.log('');
   console.log(`- world stepped as the server steps it, gateway off, step ${STEP_MINUTES} simulated minutes, ${DAYS} simulated days per seed;`);
   console.log(`- cohort clock \`COHORT.SLICE_MINUTES\` = ${COHORT.SLICE_MINUTES}, watch radius \`COHORT.WATCH_TILES\` = ${COHORT.WATCH_TILES};`);
-  console.log(`- then the seed's end state continued ${EXTRA} simulated days once per slice arm (0 = the clock off, the control arm), with half of its current ground's living holders placed on a ground 240 tiles away so the same cohort is measured on every arm.`);
+  console.log(`- then the seed's end state continued ${EXTRA} simulated days once per slice arm (0 = the clock off, the control arm), with the living band spread over grounds 240 to 780 tiles apart so the same cohorts are measured on every arm.`);
   console.log('');
   for (const r of results) {
     console.log(`### Seed ${r.seed}`);
@@ -317,7 +382,7 @@ async function main(): Promise<void> {
     console.log(`  - band at the end: **${r.alive} alive** (${r.women} women), ${r.births} births, ${r.deaths} deaths, mean energy ${r.meanEnergy};`);
     console.log(`  - digest ${r.digest} (state folded with the tick).`);
     console.log('');
-    console.log(`- **the clock against itself**: from the end state, ${r.arms[0]?.farPeople ?? 0} of the current ground's living holders are placed on a ground 240 tiles away (the current ground keeps the majority) and every arm continues ${EXTRA} simulated days from that same state;`);
+    console.log(`- **the clock against itself**: from the end state, ${r.arms[0]?.farPeople ?? 0} of the band's living people are placed on grounds 240 to 780 tiles apart (so they are cohorts of the current place) and every arm continues ${EXTRA} simulated days from that same state;`);
     console.log('');
     console.log('| slice (min) | step ms / day | alive | women | mean energy | births | deaths | distant grounds at start | cohorts open at end | reload same | digest |');
     console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
