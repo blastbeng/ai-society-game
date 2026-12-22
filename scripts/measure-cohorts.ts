@@ -21,7 +21,7 @@
 // changes no state outside its own process.
 
 import { createHash } from 'node:crypto';
-import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, heldGround, isDistantCamp, openCohorts, rehome } from '@ais/world';
+import { COHORT, WORLD, currentCamp, energyFraction, foundedCamp, heldGround, isDistantCamp, openCohorts, rehome, warmthFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import {
   createRuntime, prepareSave, stateDigest, stepRuntime, type SimEvent, type WorldRow,
@@ -196,13 +196,24 @@ interface ArmResult {
   alive: number;
   women: number;
   meanEnergy: number;
+  meanWater: number;
+  meanWarmth: number;
   births: number;
   deaths: number;
+  deathCauses: string;
   cohortsOpenStart: number;
   shoulderOpenEnd: number;
   farPeople: number;
   digest: string;
   reloadSame: boolean;
+}
+
+/** What the living are feeling: energy, water and warmth, read off the body layer. */
+function conditionOf(rt: WorldRuntime): { meanEnergy: number; meanWater: number; meanWarmth: number } {
+  const living = rt.sim.bodies.filter((b) => !b.cause);
+  const mean = (f: (b: (typeof living)[number]) => number): number =>
+    round(living.length ? living.reduce((a, c) => a + f(c), 0) / living.length : 0, 3);
+  return { meanEnergy: mean(energyFraction), meanWater: mean(waterFraction), meanWarmth: mean(warmthFraction) };
 }
 
 /** A check of the state against itself: a save read back is the same world and the same digest. */
@@ -300,6 +311,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       let armBirths = 0;
       let armDeaths = 0;
       let armMs = 0;
+      const deathCauses: Record<string, number> = {};
       for (let tick = from; tick < until; tick += STEP_MINUTES) {
         arm.row.tick = tick;
         const t0 = process.hrtime.bigint();
@@ -307,13 +319,19 @@ async function runSeed(seed: number): Promise<SeedResult> {
         armMs += msSince(t0);
         for (const event of events) {
           if (event.kind === 'birth') armBirths += 1;
-          if (event.kind === 'death') armDeaths += 1;
+          if (event.kind === 'death') {
+            armDeaths += 1;
+            const cause = typeof event.data.cause === 'string' ? event.data.cause : 'unknown';
+            deathCauses[cause] = (deathCauses[cause] ?? 0) + 1;
+          }
         }
         await flush();
         if (!arm.sim.bodies.some((b) => !b.cause)) break;
       }
       const band = bandOf(arm, armBirths, armDeaths);
-      console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
+      const condition = conditionOf(arm);
+      const causes = Object.entries(deathCauses).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}:${n}`).join(',') || '-';
+      console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, energy ${condition.meanEnergy}, water ${condition.meanWater}, warmth ${condition.meanWarmth}, deaths ${causes}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
       arms.push({
         sliceMinutes: slice,
         extraDays: EXTRA,
@@ -321,9 +339,12 @@ async function runSeed(seed: number): Promise<SeedResult> {
         msPerDay: round(armMs / EXTRA, 2),
         alive: band.alive,
         women: band.women,
-        meanEnergy: band.meanEnergy,
+        meanEnergy: condition.meanEnergy,
+        meanWater: condition.meanWater,
+        meanWarmth: condition.meanWarmth,
         births: band.births,
         deaths: band.deaths,
+        deathCauses: causes,
         cohortsOpenStart: openStart,
         shoulderOpenEnd: openCohorts(arm.sim.cohorts).length,
         farPeople: far.cohortsPeople,
@@ -384,10 +405,10 @@ async function main(): Promise<void> {
     console.log('');
     console.log(`- **the clock against itself**: from the end state, ${r.arms[0]?.farPeople ?? 0} of the band's living people are placed on grounds 240 to 780 tiles apart (so they are cohorts of the current place) and every arm continues ${EXTRA} simulated days from that same state;`);
     console.log('');
-    console.log('| slice (min) | step ms / day | alive | women | mean energy | births | deaths | distant grounds at start | cohorts open at end | reload same | digest |');
-    console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    console.log('| slice (min) | step ms / day | alive | women | mean energy | mean water | mean warmth | births | deaths | death causes | distant grounds at start | cohorts open at end | reload same | digest |');
+    console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const a of r.arms) {
-      console.log(`| ${a.sliceMinutes || 'off'} | ${a.msPerDay} | ${a.alive} | ${a.women} | ${a.meanEnergy} | ${a.births} | ${a.deaths} | ${a.cohortsOpenStart} | ${a.shoulderOpenEnd} | ${a.reloadSame} | ${a.digest} |`);
+      console.log(`| ${a.sliceMinutes || 'off'} | ${a.msPerDay} | ${a.alive} | ${a.women} | ${a.meanEnergy} | ${a.meanWater} | ${a.meanWarmth} | ${a.births} | ${a.deaths} | ${a.deathCauses} | ${a.cohortsOpenStart} | ${a.shoulderOpenEnd} | ${a.reloadSame} | ${a.digest} |`);
     }
     console.log('');
   }
