@@ -317,6 +317,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       let lowWaterDays = 0;
       let atBankDays = 0;
       let nextSample = from + 240;
+      const lowLog: string[] = [];
       for (let tick = from; tick < until; tick += STEP_MINUTES) {
         arm.row.tick = tick;
         const t0 = process.hrtime.bigint();
@@ -342,6 +343,10 @@ async function runSeed(seed: number): Promise<SeedResult> {
             if (w < 0.25) {
               lowWaterDays += 1;
               lowWaterActions[body.action] = (lowWaterActions[body.action] ?? 0) + 1;
+              if (lowLog.length < 4) {
+                const path = arm.bodyWorld.waterPath(body.x, body.y);
+                lowLog.push(`${body.id} t=${Math.round(tick)} water=${round(w, 2)} action=${body.action} engaged=${body.engaged} at ${round(body.x, 1)},${round(body.y, 1)} goal=${body.goalX},${body.goalY} carry=${round(body.stepCarry, 2)} waterPath=${path ? path.length : 'none'} camp=${body.campId}`);
+              }
             }
             if (atWorkHere(arm.bodyWorld, 'drink', body.x, body.y)) atBankDays += 1;
           }
@@ -354,6 +359,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       const causes = Object.entries(deathCauses).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}:${n}`).join(',') || '-';
       console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, energy ${condition.meanEnergy}, water ${condition.meanWater}, warmth ${condition.meanWarmth}, deaths ${causes}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
       console.log(`[${seed}]   slice=${slice} sampled low-water body-days ${lowWaterDays} actions ${JSON.stringify(lowWaterActions)}, at-bank body-days ${atBankDays}; first deaths: ${deathLog.join(' | ') || '-'}`);
+      console.log(`[${seed}]   slice=${slice} low-water samples: ${lowLog.join(' || ') || '-'}`);
       arms.push({
         sliceMinutes: slice,
         extraDays: EXTRA,
