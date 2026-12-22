@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BODY, COHORT, BodyWorld, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp, normalizeCohort,
-  openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, workable, type Camp,
+  BODY, COHORT, BodyWorld, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp,
+  normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, waterCapacity,
+  waterFraction, workable, type Camp,
 } from '../src/index';
 
 /**
@@ -18,10 +19,14 @@ import {
  *    `COHORT.SLICE_MINUTES = 0` leaves everyone at full frequency (the control);
  * 3. a record round-trips through a snapshot field by field, and a malformed
  *    record is dropped instead of guessed at;
- * 4. `stepCohort` steps a slice longer than `BODY.MAX_STEP_MINUTES` and
- *    quantises an act of work to the slice it is done in, so a distant body
- *    does not gather once per two minutes; at `BODY.MAX_STEP_MINUTES` it is
- *    exactly `stepBodies`.
+ * 4. `stepCohort` steps a slice longer than `BODY.MAX_STEP_MINUTES` as the body
+ *    layer would live it — in windows of at most `BODY.MAX_STEP_MINUTES`, each
+ *    window the body's physiology and then its action (session 189, D103): an
+ *    act of work takes its own minutes, a 40-minute slice keeps the core
+ *    temperature where the body layer's own two-minute steps keep it, a body
+ *    drinks before the minutes after the drink are judged, a free body decides
+ *    every `BODY.DECISION_MINUTES`, and a walk covers the ground the body layer
+ *    walks; at `BODY.MAX_STEP_MINUTES` it is exactly `stepBodies`.
  */
 
 const SEED = 1234;
@@ -372,5 +377,163 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
     expect(body.actionUntil).toBeGreaterThan(20);
     stepCohort(world, [body], 40, 20);
     expect(body.energyKcal + body.fatKcal + body.storeKcal).toBeGreaterThan(before + 100);
+  });
+});
+
+describe('a cohort slice lives each minute the way the body layer does (session 189)', () => {
+  it('sub-steps the physiology: a 40-minute slice keeps the core temperature where the body layer keeps it', () => {
+    const spawn = findSpawn(SEED);
+    const fine = new BodyWorld(SEED);
+    const coarse = new BodyWorld(SEED);
+    // A dry, mild hour found on the seed's own weather field (the same air in
+    // both worlds): what is measured is the integration step of the physiology,
+    // not the weather. A rainy night cools a naked sleeper too far for a test
+    // of a fever.
+    let at = 0;
+    for (let hour = 0; hour < 24 * 21 && at === 0; hour += 6) {
+      const w = fine.sensed(hour * 60, Math.round(spawn.x), Math.round(spawn.y));
+      if (w.precipitation <= 0.05 && w.temperature >= 4 && w.temperature <= 30 && w.windSpeed <= 6) {
+        at = hour * 60;
+      }
+    }
+    expect(at).toBeGreaterThan(0);
+    const fit = (world: BodyWorld): ReturnType<typeof spawnBand>[number] => {
+      const body = spawnBand(SEED, spawn, 0, world)[0];
+      body.x = spawn.x;
+      body.y = spawn.y;
+      // A hot core: sweating answers it within minutes — the feedback an
+      // explicit-Euler 40-minute step held at its minute-2 rate to down by
+      // degrees and killed 6 of 18 with hypothermia on seed 7 (session 188).
+      body.coreC = 38;
+      body.waterL = waterCapacity(body);
+      body.action = 'sleep';
+      body.engaged = true;
+      body.goalX = null;
+      body.goalY = null;
+      body.fatigue = 0.85;
+      body.actionUntil = at;
+      body.lastDecision = at;
+      body.lastMoved = at;
+      return body;
+    };
+    const fineBody = fit(fine);
+    const coarseBody = fit(coarse);
+    for (let t = at + 2; t <= at + 40; t += 2) stepBodies(fine, [fineBody], t, 2);
+    stepCohort(coarse, [coarseBody], at + 40, 40);
+    expect(fineBody.cause).toBeNull();
+    expect(coarseBody.cause).toBeNull();
+    expect(Math.abs(coarseBody.coreC - fineBody.coreC)).toBeLessThan(0.15);
+  });
+
+  it('drinks before the minutes after the drink are judged: a body at a bank is not dried out over the whole slice', () => {
+    const spawn = findSpawn(SEED);
+    const fine = new BodyWorld(SEED);
+    const coarse = new BodyWorld(SEED);
+    // A dry, walkable tile at the water's edge near the spawn.
+    let bank: { x: number; y: number } | null = null;
+    for (let r = 0; r <= 24 && !bank; r += 1) {
+      for (let dy = -r; dy <= r && !bank; dy += 1) {
+        for (let dx = -r; dx <= r && !bank; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const l = fine.local(x, y);
+          if (l.walkable && !l.water && l.waterNear) bank = { x, y };
+        }
+      }
+    }
+    expect(bank).not.toBeNull();
+    const fit = (world: BodyWorld): ReturnType<typeof spawnBand>[number] => {
+      const body = spawnBand(SEED, spawn, 0, world)[0];
+      body.x = bank!.x;
+      body.y = bank!.y;
+      body.waterL = waterCapacity(body) * 0.05;
+      body.health = 1;
+      body.action = 'drink';
+      body.engaged = false;
+      body.goalX = bank!.x;
+      body.goalY = bank!.y;
+      body.actionUntil = 0;
+      body.lastDecision = 0;
+      body.lastMoved = 20;
+      return body;
+    };
+    const fineBody = fit(fine);
+    const coarseBody = fit(coarse);
+    for (let t = 2; t <= 40; t += 2) stepBodies(fine, [fineBody], t, 2);
+    stepCohort(coarse, [coarseBody], 40, 40);
+    expect(fineBody.cause).toBeNull();
+    expect(coarseBody.cause).toBeNull();
+    // At full frequency the body drinks by minute 4 and the water is judged
+    // again only after it is restored; a whole slice of metabolism before the
+    // drink drained 0.01 of health at water 0.05 and never recovered it here.
+    expect(waterFraction(coarseBody)).toBeGreaterThan(0.2);
+    expect(coarseBody.health).toBeGreaterThan(0.995);
+    expect(Math.abs(coarseBody.health - fineBody.health)).toBeLessThan(0.002);
+  });
+
+  it('lets a free body decide on the body layer\'s own clock, not at the slice\'s end', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    // A body that decided to stay idle at the minute the slice opens: at full
+    // frequency it weighs its needs again `BODY.DECISION_MINUTES` later; the
+    // session-188 loop broke out of the slice and left it idle for all 20.
+    body.action = 'idle';
+    body.engaged = false;
+    body.goalX = null;
+    body.goalY = null;
+    body.actionUntil = 720;
+    body.lastDecision = 720;
+    body.lastMoved = 720;
+    stepCohort(world, [body], 740, 20);
+    expect(body.lastDecision).toBeGreaterThan(720);
+  });
+
+  it('walks the ground the body layer walks inside a long slice, not the substep bound', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    // A clear straight line of walkable ground starting near the spawn.
+    let start: { x: number; y: number; dx: number; dy: number } | null = null;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+      for (let r = 0; r <= 24 && !start; r += 1) {
+        for (let dy0 = -r; dy0 <= r && !start; dy0 += 1) {
+          for (let dx0 = -r; dx0 <= r && !start; dx0 += 1) {
+            if (Math.max(Math.abs(dx0), Math.abs(dy0)) !== r) continue;
+            const sx = Math.round(spawn.x) + dx0;
+            const sy = Math.round(spawn.y) + dy0;
+            let ok = true;
+            for (let k = 0; k < 31 && ok; k += 1) {
+              const x = sx + dx * k;
+              const y = sy + dy * k;
+              const tile = world.tile(x, y);
+              const local = world.local(x, y);
+              if (tile.water || !local.walkable) ok = false;
+              else if (k > 0 && !canStep(world.tile(sx + dx * (k - 1), sy + dy * (k - 1)), tile)) ok = false;
+            }
+            if (ok) start = { x: sx, y: sy, dx, dy };
+          }
+        }
+      }
+    }
+    expect(start).not.toBeNull();
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    body.x = start!.x;
+    body.y = start!.y;
+    body.action = 'sleep';
+    body.engaged = false;
+    body.goalX = start!.x + start!.dx * 30;
+    body.goalY = start!.y + start!.dy * 30;
+    body.actionUntil = 0;
+    body.fatigue = 0.95;
+    body.lastDecision = 0;
+    body.lastMoved = 0;
+    stepCohort(world, [body], 40, 40);
+    const walked = Math.hypot(body.x - start!.x, body.y - start!.y);
+    // Twenty body-layer windows of two minutes cover ~1.1 tiles each; one
+    // batched 40-minute window hit `BODY.STEP_SUBSTEPS_MAX` (12 tiles) and left
+    // the rest of the walk unspent.
+    expect(walked).toBeGreaterThan(18);
+    expect(walked).toBeLessThan(28);
   });
 });

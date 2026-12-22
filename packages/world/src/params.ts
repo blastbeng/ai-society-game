@@ -2795,11 +2795,12 @@ export const COHORT = {
    */
   SLICE_MINUTES: 0,
   /**
-   * The most actions the coarse loop of one body resolves inside one cohort
-   * slice. A loop guard, never a cap on the world: a body takes at most one
-   * action per `BODY.DECISION_MINUTES` (2) of simulated time, so a slice of 40
-   * minutes needs no more than 20 iterations; 64 covers any documented slice
-   * with room to spare and stops a malformed state from spinning the tick.
+   * The most body-layer windows one cohort slice resolves. A loop guard, never
+   * a cap on the world: a cohort slice is lived in windows of at most
+   * `BODY.MAX_STEP_MINUTES` (2) — each window the bodies' physiology and then
+   * their action — so a slice of 40 minutes is 20 windows and 64 covers any
+   * documented slice with room to spare; it stops a malformed state (a slice
+   * far beyond any documented clock) from spinning the tick.
    */
   ACTS_MAX: 64,
 };

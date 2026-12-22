@@ -4946,6 +4946,616 @@ export function applyPractices(world: BodyWorld, bodies: Body[], tick: number): 
 }
 
 /**
+ * The slow record of one body over a step: what is forgotten, how the body
+ * grows and ages, and whether its own clock has run out. Returns false when the
+ * body died on this step (death booked and chronicled).
+ *
+ * At full frequency this runs once per body-layer slice like the physiology; in
+ * a cohort's coarse slice it runs once per slice for the whole group, which is
+ * the granularity the cohort clock buys (S7, issue #13): forgetting, growth and
+ * a lifespan are read on the clock of days, never of two minutes.
+ */
+function slowBody(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  events: BodyEvent[],
+  living: Set<string>,
+): boolean {
+  // What is no longer taken part in is forgotten, by the same clock that
+  // forgets a bond and a rule. A practice nobody has gone to with the band for
+  // a month is not a custom any more; it is a place this body used to know.
+  const pruned = forgetPractices(body.practices ?? [], tick);
+  if (pruned.forgotten.length) {
+    body.practices = pruned.practices;
+    for (const gone of pruned.forgotten) {
+      events.push({
+        kind: 'norm',
+        bodyId: body.id,
+        severity: 0.12,
+        data: {
+          state: 'forgotten',
+          need: gone.need,
+          action: gone.action,
+          times: gone.times,
+          x: round(gone.x, 1),
+          y: round(gone.y, 1),
+          keptFor: round((gone.lastAt - gone.since) / 1440, 1),
+        },
+      });
+    }
+  }
+  // A lead nobody has taken for a month is not a lead any more: standing is
+  // the living people following this body now, never a title (S4, `lead.ts`).
+  body.standing = fadeStanding(body.standing ?? null, tick, living);
+  // A body grows with the clock. Stature and mass are state, not a value
+  // written once when the band was made: a child that never grew would keep
+  // a newborn's surface per kilo and freeze in air an adult ignores.
+  const age = ageYearsAt(body, tick);
+  body.heightM = heightForAge(body.sex, age, body.adultHeightM);
+  body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg, body.build);
+  // The back bends with the years: the same person at twenty and at seventy
+  // does not stand the same way, and the map draws what the state says.
+  body.posture = Math.max(0, Math.min(0.85, (age - 34) / 46));
+  // Age is a state, not a script: a body dies when its own clock runs out.
+  if (tick - body.bornAt > body.lifespan) {
+    body.cause = 'age';
+    body.diedAt = tick;
+    body.decay = 0;
+    // A pregnancy does not outlive its mother.
+    body.pregnant = null;
+    // What it had in its hands goes with it, as its own store does: a corpse
+    // is not a larder, and the world has no scavenging yet.
+    body.handKcal = 0;
+    body.handFor = null;
+    body.storeKcal = 0;
+    // The last act this body took still has an outcome, and it is the last one
+    // it can teach: death closes the window it opened (S5).
+    settleAct(world, body, tick, false);
+    events.push(deathEvent(body, tick, 'age'));
+    return false;
+  }
+  return true;
+}
+
+/**
+ * One step of a body's physiology, over `dtMinutes` of simulated time at the
+ * minute `tick`, in the air `env` the body stands in. Returns false when the
+ * body died on this step (death booked and chronicled).
+ *
+ * Everything here is a rate integrated over the minutes that passed, and the
+ * feedbacks in it — shivering and sweating answer the core temperature within
+ * minutes — are honest only at `BODY.MAX_STEP_MINUTES` (2). That is why a
+ * cohort's coarse slice sub-steps this at the body layer's own minutes instead
+ * of integrating a 40-minute step in one explicit-Euler jump (session 189,
+ * D103), and why the windows of the slice interleave it with the action
+ * (`actBody`): a body that walked to a bank inside the slice drinks before the
+ * minutes that follow are judged.
+ */
+function liveBody(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  dtMinutes: number,
+  env: BodyEnvironment,
+  events: BodyEvent[],
+  sharers: Map<string, string[]>,
+  bodies: Body[],
+): boolean {
+  // Bread in the hands before the day's metabolism is paid: a carried meal
+  // stands between the body and starvation when the debt no longer has a claim
+  // on it (S4, session 113).
+  eatFromHand(body, bodies);
+  // What the body has kept is matter in the open, and the air takes part of it
+  // (S6): the loss is charged first, on the same air the body is already
+  // feeling, so a bundle that rotted is not a meal — and what it cost is kept
+  // as the measurement it is.
+  if (body.storeKcal > 0 && dtMinutes > 0) {
+    const lost = spoilKcal(body.storeKcal, env.airC, dtMinutes);
+    if (lost > 0) {
+      body.storeKcal = Math.max(0, body.storeKcal - lost);
+      body.storeSpoiledKcal += lost;
+    }
+  }
+  // And then the body eats out of what is left before it has to walk: keeping
+  // is only worth anything if the kept meal can be eaten (S6).
+  eatFromStore(body);
+  // The physiology answers with the heat the huddle actually delivered: that
+  // number, split among the neighbours whose skin it came from, is the only
+  // thing that makes one body trust another at this stage of the world.
+  const injuryBefore = body.injury;
+  const { huddleW, leeKcal } = metabolize(body, env, dtMinutes);
+  // What the lee spared is booked on the heap that gave it: the measurement of
+  // a heap is the heap's, however many bodies stood in it (session 128).
+  if (leeKcal > 0 && env.leeId) world.addLeeKcal(env.leeId, leeKcal);
+  if (body.cause) {
+    body.diedAt = tick;
+    body.decay = 0;
+    // A pregnancy does not outlive its mother.
+    body.pregnant = null;
+    body.handKcal = 0;
+    body.handFor = null;
+    // What it had kept goes with it for the same reason: nothing scavenges a
+    // corpse yet (S6).
+    body.storeKcal = 0;
+    settleAct(world, body, tick, false);
+    events.push(deathEvent(body, tick, body.cause));
+    return false;
+  }
+  // Burnt by a flame front: one event per burn, not one per step, because a
+  // chronicle that repeats the same burn every two minutes is noise.
+  if (env.fireHeat > 0 && injuryBefore <= 0.02 && body.injury > 0.02) {
+    events.push({
+      kind: 'injury',
+      bodyId: body.id,
+      severity: round(body.injury, 3),
+      data: { cause: 'fire', x: round(body.x, 1), y: round(body.y, 1) },
+    });
+  }
+  // Predators (unit 2 of the real-world programme). What a predator does to a
+  // body is physical: it puts fear in it from a distance, and it bites what
+  // comes within reach. The bite is thrown once per body per `BITE_MINUTES`
+  // spent within reach — scaled by the animal's own danger and by how many
+  // stand there — so a body beside a wolf is not mauled on every tick. Reflex
+  // only: no predator chooses whom to stalk until a fauna policy exists, and
+  // that is declared here rather than hidden.
+  // One path for both readings: the methods wrap the same `herdsHere` the
+  // senses and the map use, so fear and a bite can never come from two
+  // different faunas.
+  const threat = world.threatHere(body.x, body.y);
+  if (threat > 0) body.fear = clamp(body.fear + threat * FAUNA.FEAR_PER_MIN * dtMinutes, 0, 1);
+  const hunter = world.predatorHere(body.x, body.y, FAUNA.BITE_TILES);
+  if (hunter) {
+    const traits = FAUNA_SPECIES[hunter.species];
+    const roll = hash4(world.seed ^ 0xb17e, hashId(body.id), Math.floor(tick * 60), 3);
+    const perMinute = (traits.danger * Math.min(1, hunter.count / 2)) / FAUNA.BITE_MINUTES;
+    if (roll < perMinute * dtMinutes) {
+      const harm = clamp(traits.danger * FAUNA.BITE_INJURY * (0.6 + roll * 12), 0, 1);
+      body.injury = clamp(body.injury + harm, 0, 1);
+      body.health = clamp(body.health - harm * 0.5, 0, 1);
+      body.fear = clamp(body.fear + 0.35, 0, 1);
+      events.push({
+        kind: 'injury',
+        bodyId: body.id,
+        severity: round(harm, 3),
+        data: { cause: 'animal', bite: true, x: round(body.x, 1), y: round(body.y, 1) },
+      });
+    }
+  }
+  const heatKcal = (huddleW * dtMinutes * 60) / 4184;
+  if (heatKcal > 0) {
+    const ids = sharers.get(body.id) ?? [];
+    if (ids.length) {
+      const each = heatKcal / ids.length;
+      for (const id of ids) sharedWarmth(body, id, each, tick);
+    }
+  }
+  // The mood of a body is its own state and it is stepped like its physiology:
+  // towards what its needs say, and down to nothing when nothing renews it.
+  updateAffect(body, waterFraction(body), energyFraction(body), dtMinutes);
+  // Recent work fades on its own time constant: a body that has stopped
+  // labouring is not muscular for ever, and a starving body loses the load it
+  // can no longer carry. This is why the shape on the map is a record of a
+  // life and not a label on a body.
+  advanceEffort(body, tick);
+  // Forgetting: a bond nobody renewed fades, and what is left of nothing is
+  // dropped. This is a mechanism of memory, not a limit on the world.
+  decayBonds(body, tick, dtMinutes);
+  return true;
+}
+
+/**
+ * The record of one body at the end of a step: a rule whose window is over is
+ * judged on what it produced above the body's own baseline, a heap whose trial
+ * window has run out is judged on the warmth it really returned, and knowledge
+ * nobody uses is forgotten with its word.
+ */
+function settleBody(world: BodyWorld, body: Body, tick: number, events: BodyEvent[]): void {
+  // A rule whose window is over has been tested: what it produced above the
+  // body's own baseline, minus what it cost, is what adopted or rejected it.
+  for (const settled of settleTechniques(body, tick)) {
+    if (!settled.changed) continue;
+    events.push({
+      kind: 'technique',
+      bodyId: body.id,
+      severity: settled.state === 'adopted' ? 0.35 : 0.22,
+      data: {
+        ruleId: settled.technique.rule.id,
+        conceptId: settled.technique.concept.id,
+        state: settled.state,
+        realisations: settled.technique.rule.adoption.realisations,
+        wins: settled.technique.rule.adoption.wins,
+        losses: settled.technique.rule.adoption.losses,
+        net: round(settled.net, 2),
+        x: round(body.x, 1),
+        y: round(body.y, 1),
+      },
+    });
+  }
+  // A heap whose trial window has run out is judged on the warmth it really
+  // returned against the fuel its hours cost (session 128): adoption is no
+  // longer "the ground accepted it", but "the lee was worth the hours".
+  const trialVerdict = settleRaisingTrial(world, body, tick, true);
+  if (trialVerdict) events.push(trialVerdict);
+  // Knowledge that is not used is lost. Forgetting is the mechanism that keeps
+  // a record proportional to the life that renews it, never a cap on the world.
+  for (const gone of forgetTechniques(body, tick)) {
+    const signature = ruleSignature(gone.rule);
+    // A word is forgotten with the idea it names: nothing in this world speaks
+    // for the sake of speaking, so a name with nothing to call is not kept.
+    const word = forgetWord(body, signature, tick);
+    events.push({
+      kind: 'technique',
+      bodyId: body.id,
+      severity: 0.3,
+      data: {
+        ruleId: gone.rule.id,
+        conceptId: gone.concept.id,
+        state: 'forgotten',
+        signature,
+        // The name the body actually used, which is the lexeme's word.
+        word: word?.word ?? gone.concept.label,
+        kind: word?.kind ?? gone.concept.kind,
+        x: round(body.x, 1),
+        y: round(body.y, 1),
+      },
+    });
+    if (word) {
+      events.push({
+        kind: 'word',
+        bodyId: body.id,
+        severity: 0.18,
+        data: {
+          state: 'forgotten',
+          word: word.word,
+          kind: word.kind,
+          signature,
+          x: round(body.x, 1),
+          y: round(body.y, 1),
+        },
+      });
+    }
+  }
+}
+
+/**
+ * One action window of a body's own minute: the decision when one is due, the
+ * walk, the work, the completion of the act, the errand to a place.
+ *
+ * `tick` is the minute the window ends at and `dtMinutes` its length; at full
+ * frequency both are the slice's own (`BODY.MAX_STEP_MINUTES` at most), and a
+ * cohort's coarse slice calls this once per body-layer window inside the slice
+ * (`stepSlice`), so a decision, an act or a walk sits at the same minute of
+ * the world as it would at full frequency.
+ */
+function actBody(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  dtMinutes: number,
+  events: BodyEvent[],
+  bodies: Body[],
+  grid: BodyGrid<Body>,
+): void {
+  // A decision that fires every two minutes would wipe a 25-minute forage —
+  // or a drink already at the bank — before it finishes. The body re-decides
+  // when it has nothing in progress, and is *woken* out of rest by an
+  // emergency, but work in hand is finished first.
+  const water = waterFraction(body);
+  const emergency = water < BODY.EMERGENCY_WATER_BELOW
+    || body.coreC < BODY.COLD_SEEK_BELOW_C - 0.6
+    || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6
+    // A fire under the feet is the shortest emergency there is: the reflex
+    // layer is asked again on the same step, whatever the body was doing.
+    || world.heatHere(body.x, body.y) > 0;
+  const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
+  // Work in hand is finished before a body re-decides — except under fire: no
+  // forage and no drink is worth standing in a flame front for.
+  const interrupt = emergency && (world.heatHere(body.x, body.y) > 0
+    || (body.action !== 'drink' && body.action !== 'forage'));
+  if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies, grid);
+
+  const wasX = body.x;
+  const wasY = body.y;
+  // Working in place is not being stuck: only a body that is *travelling* and
+  // getting nowhere needs breaking out.
+  if (!body.engaged && tick - body.lastMoved >= BODY.STUCK_MINUTES) {
+    // A body that cannot move is broken, not patient. It gives up the plan,
+    // forgets the way round, and steps aside by reflex; a stuck band would
+    // otherwise stand still until it starved, which is a defect and not fate.
+    world.setRoute(body.id, '', null);
+    const backX = body.x - (body.goalX ?? body.x);
+    const backY = body.y - (body.goalY ?? body.y);
+    // Square to the direction that failed, so the step is out of the trap.
+    const away = (Math.abs(backX) + Math.abs(backY) < 1e-6 ? body.bearing : Math.atan2(backY, backX)) + Math.PI / 2;
+    body.action = 'wander';
+    body.engaged = false;
+    body.goalX = body.x + Math.cos(away) * 3;
+    body.goalY = body.y + Math.sin(away) * 3;
+    body.actionUntil = tick + BODY.WANDER_MINUTES;
+    body.lastMoved = tick;
+  }
+
+  if (body.action === 'drink' || body.action === 'forage') {
+    if (!body.engaged) {
+      // What counts is the ground under the feet, not a waypoint: a body that
+      // reaches the bank drinks there, even if the last tile of the walk is
+      // half a step further on. The predicate is the one the walk stops on
+      // (`atWorkHere`), so the two layers cannot disagree about "arrived".
+      const atWork = atWorkHere(world, body.action, body.x, body.y);
+      // Standing near is not standing on: a body drinks and gathers where its
+      // feet are, so the walk goes on until the ground under it is the ground
+      // that can be used. Being "within reach" of the aim is a place to stop
+      // walking *towards*, never a place to work from.
+      if (atWork) {
+        body.engaged = true;
+        const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
+        body.actionUntil = tick + work;
+      } else {
+        moveToward(world, body, tick, dtMinutes, events, true);
+        // A goal the body cannot reach is given up, not walked at forever.
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      }
+    }
+    if (body.engaged && tick >= body.actionUntil) {
+      events.push(...completeAction(world, body, tick, bodies));
+    }
+  } else if (body.action === 'sleep' || body.action === 'shelter') {
+    const gx = body.goalX ?? body.x;
+    const gy = body.goalY ?? body.y;
+    if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
+      moveToward(world, body, tick, dtMinutes, events, true);
+      if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+    } else {
+      body.engaged = true;
+      // Sleep ends when the debt is paid, or at first light for a light sleeper.
+      const rested = body.fatigue <= BODY.WAKE_BELOW;
+      const morning = body.action === 'sleep' && daylightAt(body, tick) > BODY.NIGHT_DAYLIGHT && body.fatigue < 0.35;
+      // A body does not stay in the windbreak for ever: it stands there until
+      // it is warm, or until the spell is over and it weighs its needs again.
+      const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
+      if (rested || morning || spellOver) decide(world, body, tick, bodies, grid);
+    }
+  } else if (body.action === 'nurse') {
+    // A mother who answered a cry walks to the child she heard, and stays with
+    // it while it feeds. The milk itself is transferred by `nurse`, one step at
+    // a time, out of her own store: the action is the walk and the waiting.
+    const child = nearestChild(bodies, body, tick);
+    if (!child) {
+      decide(world, body, tick, bodies, grid);
+    } else if (Math.hypot(child.x - body.x, child.y - body.y) > BODY.NURSING_RANGE_TILES) {
+      body.goalX = child.x;
+      body.goalY = child.y;
+      moveToward(world, body, tick, dtMinutes, events, true);
+      if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+    } else {
+      body.engaged = true;
+      body.goalX = child.x;
+      body.goalY = child.y;
+      body.facing = facingToward(Math.atan2(child.y - body.y, child.x - body.x));
+      if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+    }
+  } else if (body.action === 'share') {
+    // The walk to the person the will named, and the handing over (S4,
+    // sessions 114–115). A person can move after the order was given, so the
+    // goal is read afresh from that person's own position each step; a person
+    // who is gone ends the errand instead of turning it into a gift to whoever
+    // stands at the old place. The order is spent the moment the body gets
+    // there: one mind asked for one meal, and a body that kept handing out food
+    // because a sentence had once named somebody would be a rule nobody wrote.
+    const named = body.shareOf ? bodies.find((other) => other.id === body.shareOf && !other.cause) : null;
+    if (body.shareOf && !named) {
+      // The person it was walking to is dead or gone: nothing to hand over.
+      body.shareOf = null;
+      body.intent = null;
+      decide(world, body, tick, bodies, grid);
+    } else {
+      if (named) {
+        body.goalX = named.x;
+        body.goalY = named.y;
+      }
+      const gx = body.goalX ?? body.x;
+      const gy = body.goalY ?? body.y;
+      if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
+        moveToward(world, body, tick, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      } else {
+        body.engaged = true;
+        // A meal that was picked for this person is handed over first (S4,
+        // session 117): the walk was made for the hands, and the store is not
+        // opened for work it has already been done. A name that no longer
+        // means a body going under receives nothing, which is the gift rule.
+        const fromHand = named && body.handFor === named.id
+          ? payFromHand(body, tick, named, Number.POSITIVE_INFINITY)
+          : null;
+        if (fromHand) events.push(fromHand);
+        // A named person is obeyed on that person and no other; a place-only
+        // order keeps the older rule (the emptiest mouth in reach there).
+        const gift = fromHand ? null : giveFromStore(body, tick, bodies, body.shareOf ?? undefined);
+        if (gift) events.push(gift);
+        // Nothing is kept for a name that has recovered, and empty hands carry
+        // no name: either way the hands are the body's own again.
+        if (body.handFor === body.shareOf && (body.handKcal < BODY.SHARE_MIN_KCAL || !named || energyFraction(named) >= BODY.SHARE_RECEIVER_BELOW)) {
+          body.handFor = null;
+        }
+        // Whether or not anybody there was failing, the errand is over: the
+        // body weighs its own needs again from where it stands.
+        body.shareOf = null;
+        body.intent = null;
+        decide(world, body, tick, bodies, grid);
+      }
+    }
+  } else if (body.action === 'repay') {
+    // The walk to the one it owes, and the wait while the hand-over pass pays
+    // (S4, session 116). The creditor can move, so the goal is read afresh each
+    // step from that body's own position. A creditor dead or gone, a body no
+    // longer carrying anything, or a body that has itself fallen under the
+    // floor all end the errand — nothing is chased and nothing is given from a
+    // store. When within reach the body stays put and the post-step hand pass
+    // (`exchange`) pays up to a share a step out of the hands; it leaves once
+    // the hands are empty.
+    const creditor = creditorOf(body, bodies);
+    const carrying = Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL;
+    // A creditor whose store has filled up since the decision cannot take the
+    // meal, and standing beside it re-deciding would be a wait with no payment
+    // in it: the errand ends and the body lives its own hour.
+    const room = creditor ? glycogenCapacity(creditor) - creditor.energyKcal : 0;
+    if (!creditor || !carrying || room < BODY.SHARE_MIN_KCAL || energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) {
+      decide(world, body, tick, bodies, grid);
+    } else {
+      body.goalX = creditor.x;
+      body.goalY = creditor.y;
+      if (Math.hypot(creditor.x - body.x, creditor.y - body.y) > BODY.REACH_TILES) {
+        moveToward(world, body, tick, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      } else {
+        body.engaged = true;
+        if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+      }
+    }
+  } else if (body.action === 'mourn') {
+    // Standing by one of its own dead: the walk, the wait and the release are
+    // one hold (`MOURN`). A mourner whose dead is gone — the air took the
+    // record — decides again where it stands.
+    const hold = body.mourn;
+    const dead = hold ? bodies.find((other) => other.id === hold.of && other.cause) : undefined;
+    if (!dead) {
+      body.mourn = null;
+      decide(world, body, tick, bodies, grid);
+    } else if (Math.hypot(dead.x - body.x, dead.y - body.y) > MOURN_STAND_WITHIN) {
+      const dx = body.x - dead.x;
+      const dy = body.y - dead.y;
+      const len = Math.hypot(dx, dy) || 1;
+      body.goalX = dead.x + (dx / len) * MOURN.STAND_TILES;
+      body.goalY = dead.y + (dy / len) * MOURN.STAND_TILES;
+      moveToward(world, body, tick, dtMinutes, events, true);
+      // A way it cannot walk is given up like any other: the ground is the ground.
+      if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+    } else {
+      body.engaged = true;
+      body.goalX = null;
+      body.goalY = null;
+      body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
+      if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+    }
+  } else if (body.action === 'build') {
+    // The walk to the heap and the hours of lifting earth (session 124). The
+    // work is accumulated in minutes of the body's own labour, never in steps:
+    // a heap of nine tonnes is most of a day, and a body that stopped for water
+    // comes back to the same heap with the same minutes already in it.
+    const errand = body.raising;
+    if (!errand) {
+      decide(world, body, tick, bodies, grid);
+    } else if (labourFails(body) && tick - body.lastDecision >= BODY.DECISION_MINUTES) {
+      // The hands come down and the need is answered: the errand is not the
+      // body's master (`labourFails`). Nothing is thrown away with it — the
+      // minutes worked stay on the errand, and when the body is whole again the
+      // heap is still there to be finished.
+      decide(world, body, tick, bodies, grid);
+    } else {
+      body.goalX = errand.x;
+      body.goalY = errand.y;
+      if (Math.hypot(errand.x - body.x, errand.y - body.y) > STRUCTURE.REACH_TILES) {
+        moveToward(world, body, tick, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) {
+          body.raising = null;
+          decide(world, body, tick, bodies, grid);
+        }
+      } else {
+        body.engaged = true;
+        body.facing = facingToward(Math.atan2(errand.y - body.y, errand.x - body.x));
+        const left = Math.max(0, errand.minutes - errand.worked);
+        const done = Math.min(dtMinutes, left);
+        if (done > 0) {
+          errand.worked += done;
+          // The load of lifting earth is the load of walking a distance with
+          // it: the same book (`noteEffort`) that builds a body's lean mass,
+          // so a body that raises heaps is a body that looks like it does.
+          noteEffort(body, tick, STRUCTURE.WORK_LOAD_TILES * done);
+        }
+        if (errand.worked >= errand.minutes) events.push(...completeBuild(world, body, tick));
+      }
+    }
+  } else if (body.action === 'wander' || body.action === 'settle') {
+    // A body on its way to a place takes the way round a wall: the errand is
+    // long and a river is not a reason to lose the band's ground.
+    moveToward(world, body, tick, dtMinutes, events, body.action === 'settle');
+    if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+  } else if (tick >= body.actionUntil) {
+    decide(world, body, tick, bodies, grid);
+  }
+  if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
+  /**
+   * A body sent to a place: when it stands on it, the place is taken and the
+   * world hands it to the band (the `camp` event). A body that cannot get
+   * there gives the errand up after `CAMP.FOUNDING_LIMIT_MINUTES` — the band
+   * keeps the place it has, and another ground is looked for later.
+   */
+  if (body.founding) {
+    if (Math.hypot(body.founding.x - body.x, body.founding.y - body.y) <= CAMP.ARRIVE_TILES) {
+      events.push({
+        kind: 'camp',
+        bodyId: body.id,
+        severity: 0.5,
+        data: {
+          x: body.founding.x,
+          y: body.founding.y,
+          ofId: body.id,
+          // Which errand this is: a ground looked for because the place was
+          // failing, or the slow worn-ground errand that keeps the same people.
+          because: body.intent?.action === 'settle' ? body.intent.because : null,
+        },
+      });
+      body.founding = null;
+      // The errand is over the minute the ground is reached: a body that kept
+      // its `settle` intent would re-arm `founding` on its next decision and
+      // arrive again every two minutes. Measured on seed 7 (session 161, run
+      // 50198910594): two walkers of one band, each still holding its own
+      // intent to a different ground, ping-ponged the whole place between the
+      // two for three days — 2 591 foundings from one split.
+      if (body.intent?.action === 'settle') body.intent = null;
+    } else if (tick - body.founding.since > CAMP.FOUNDING_LIMIT_MINUTES) {
+      body.founding = null;
+      // A walker that cannot reach the ground gives the errand up — intent
+      // and all — instead of keeping it alive until its own expiry.
+      if (body.intent?.action === 'settle') body.intent = null;
+      body.engaged = false;
+      body.goalX = null;
+      body.goalY = null;
+      body.action = 'idle';
+      body.actionUntil = tick;
+    }
+  }
+}
+
+/**
+ * The air a cohort body feels on one body-layer window of a coarse slice.
+ *
+ * `environmentFor` reads the place — the tile, the canopy and windbreak of the
+ * ground, the air of the hour, the fire on it — and that read is what the
+ * cohort clock coarsens: the air is read where the body stands, once per tile
+ * it stands on inside the slice. The sun costs a little arithmetic and no read
+ * of the world, so it is refreshed every window: a body that works through
+ * dawn feels the light arrive.
+ */
+function airFor(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  cache: Map<string, BodyEnvironment>,
+): BodyEnvironment {
+  const key = `${Math.round(body.x)},${Math.round(body.y)}`;
+  const known = cache.get(key);
+  const sun = sunEphemeris(localMinutesAt(tick, body.x), latitudeAt(body.y));
+  if (!known) {
+    const env = environmentFor(world, body, tick);
+    cache.set(key, env);
+    return env;
+  }
+  return { ...known, daylight: daylightFactor(sun.altitude), sunAltitude: sun.altitude };
+}
+
+/**
  * One step of a whole band: physiology, action progress and movement. Returns
  * the physical events a person standing there would notice — a death, an injury.
  *
@@ -5170,624 +5780,76 @@ function stepSlice(
   // headcount of the living, and a dead follower is dropped at the next pass
   // without waiting for the month to run out.
   const living = new Set(bodies.filter((b) => !b.cause).map((b) => b.id));
-  for (const body of bodies) {
-    if (body.cause) continue;
-    // What is no longer taken part in is forgotten, by the same clock that
-    // forgets a bond and a rule. A practice nobody has gone to with the band for
-    // a month is not a custom any more; it is a place this body used to know.
-    const pruned = forgetPractices(body.practices ?? [], tick);
-    if (pruned.forgotten.length) {
-      body.practices = pruned.practices;
-      for (const gone of pruned.forgotten) {
-        events.push({
-          kind: 'norm',
-          bodyId: body.id,
-          severity: 0.12,
-          data: {
-            state: 'forgotten',
-            need: gone.need,
-            action: gone.action,
-            times: gone.times,
-            x: round(gone.x, 1),
-            y: round(gone.y, 1),
-            keptFor: round((gone.lastAt - gone.since) / 1440, 1),
-          },
-        });
-      }
-    }
-    // A lead nobody has taken for a month is not a lead any more: standing is
-    // the living people following this body now, never a title (S4, `lead.ts`).
-    body.standing = fadeStanding(body.standing ?? null, tick, living);
-    // A body grows with the clock. Stature and mass are state, not a value
-    // written once when the band was made: a child that never grew would keep
-    // a newborn's surface per kilo and freeze in air an adult ignores.
-    const age = ageYearsAt(body, tick);
-    body.heightM = heightForAge(body.sex, age, body.adultHeightM);
-    body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg, body.build);
-    // The back bends with the years: the same person at twenty and at seventy
-    // does not stand the same way, and the map draws what the state says.
-    body.posture = Math.max(0, Math.min(0.85, (age - 34) / 46));
-    // Age is a state, not a script: a body dies when its own clock runs out.
-    if (tick - body.bornAt > body.lifespan) {
-      body.cause = 'age';
-      body.diedAt = tick;
-      body.decay = 0;
-      // A pregnancy does not outlive its mother.
-      body.pregnant = null;
-      // What it had in its hands goes with it, as its own store does: a corpse
-      // is not a larder, and the world has no scavenging yet.
-      body.handKcal = 0;
-      body.handFor = null;
-      body.storeKcal = 0;
-      // The last act this body took still has an outcome, and it is the last one
-      // it can teach: death closes the window it opened (S5).
-      settleAct(world, body, tick, false);
-      events.push(deathEvent(body, tick, 'age'));
-      continue;
-    }
-    const env = environmentFor(world, body, tick);
-    // Bread in the hands before the day's metabolism is paid: a carried meal
-    // stands between the body and starvation when the debt no longer has a claim
-    // on it (S4, session 113).
-    eatFromHand(body, bodies);
-    // What the body has kept is matter in the open, and the air takes part of it
-    // (S6): the loss is charged first, on the same air the body is already
-    // feeling, so a bundle that rotted is not a meal — and what it cost is kept
-    // as the measurement it is.
-    if (body.storeKcal > 0 && dtMinutes > 0) {
-      const lost = spoilKcal(body.storeKcal, env.airC, dtMinutes);
-      if (lost > 0) {
-        body.storeKcal = Math.max(0, body.storeKcal - lost);
-        body.storeSpoiledKcal += lost;
-      }
-    }
-    // And then the body eats out of what is left before it has to walk: keeping
-    // is only worth anything if the kept meal can be eaten (S6).
-    eatFromStore(body);
-    // The physiology answers with the heat the huddle actually delivered: that
-    // number, split among the neighbours whose skin it came from, is the only
-    // thing that makes one body trust another at this stage of the world.
-    const injuryBefore = body.injury;
-    const { huddleW, leeKcal } = metabolize(body, env, dtMinutes);
-    // What the lee spared is booked on the heap that gave it: the measurement of
-    // a heap is the heap's, however many bodies stood in it (session 128).
-    if (leeKcal > 0 && env.leeId) world.addLeeKcal(env.leeId, leeKcal);
-    if (body.cause) {
-      body.diedAt = tick;
-      body.decay = 0;
-      // A pregnancy does not outlive its mother.
-      body.pregnant = null;
-      body.handKcal = 0;
-      body.handFor = null;
-      // What it had kept goes with it for the same reason: nothing scavenges a
-      // corpse yet (S6).
-      body.storeKcal = 0;
-      settleAct(world, body, tick, false);
-      events.push(deathEvent(body, tick, body.cause));
-      continue;
-    }
-    // Burnt by a flame front: one event per burn, not one per step, because a
-    // chronicle that repeats the same burn every two minutes is noise.
-    if (env.fireHeat > 0 && injuryBefore <= 0.02 && body.injury > 0.02) {
-      events.push({
-        kind: 'injury',
-        bodyId: body.id,
-        severity: round(body.injury, 3),
-        data: { cause: 'fire', x: round(body.x, 1), y: round(body.y, 1) },
-      });
-    }
-    // Predators (unit 2 of the real-world programme). What a predator does to a
-    // body is physical: it puts fear in it from a distance, and it bites what
-    // comes within reach. The bite is thrown once per body per `BITE_MINUTES`
-    // spent within reach — scaled by the animal's own danger and by how many
-    // stand there — so a body beside a wolf is not mauled on every tick. Reflex
-    // only: no predator chooses whom to stalk until a fauna policy exists, and
-    // that is declared here rather than hidden.
-    // One path for both readings: the methods wrap the same `herdsHere` the
-    // senses and the map use, so fear and a bite can never come from two
-    // different faunas.
-    const threat = world.threatHere(body.x, body.y);
-    if (threat > 0) body.fear = clamp(body.fear + threat * FAUNA.FEAR_PER_MIN * dtMinutes, 0, 1);
-    const hunter = world.predatorHere(body.x, body.y, FAUNA.BITE_TILES);
-    if (hunter) {
-      const traits = FAUNA_SPECIES[hunter.species];
-      const roll = hash4(world.seed ^ 0xb17e, hashId(body.id), Math.floor(tick * 60), 3);
-      const perMinute = (traits.danger * Math.min(1, hunter.count / 2)) / FAUNA.BITE_MINUTES;
-      if (roll < perMinute * dtMinutes) {
-        const harm = clamp(traits.danger * FAUNA.BITE_INJURY * (0.6 + roll * 12), 0, 1);
-        body.injury = clamp(body.injury + harm, 0, 1);
-        body.health = clamp(body.health - harm * 0.5, 0, 1);
-        body.fear = clamp(body.fear + 0.35, 0, 1);
-        events.push({
-          kind: 'injury',
-          bodyId: body.id,
-          severity: round(harm, 3),
-          data: { cause: 'animal', bite: true, x: round(body.x, 1), y: round(body.y, 1) },
-        });
-      }
-    }
-    const heatKcal = (huddleW * dtMinutes * 60) / 4184;
-    if (heatKcal > 0) {
-      const ids = sharers.get(body.id) ?? [];
-      if (ids.length) {
-        const each = heatKcal / ids.length;
-        for (const id of ids) sharedWarmth(body, id, each, tick);
-      }
-    }
-    // The mood of a body is its own state and it is stepped like its physiology:
-    // towards what its needs say, and down to nothing when nothing renews it.
-    updateAffect(body, waterFraction(body), energyFraction(body), dtMinutes);
-    // Recent work fades on its own time constant: a body that has stopped
-    // labouring is not muscular for ever, and a starving body loses the load it
-    // can no longer carry. This is why the shape on the map is a record of a
-    // life and not a label on a body.
-    advanceEffort(body, tick);
-    // Forgetting: a bond nobody renewed fades, and what is left of nothing is
-    // dropped. This is a mechanism of memory, not a limit on the world.
-    decayBonds(body, tick, dtMinutes);
-
-    // A rule whose window is over has been tested: what it produced above the
-    // body's own baseline, minus what it cost, is what adopted or rejected it.
-    for (const settled of settleTechniques(body, tick)) {
-      if (!settled.changed) continue;
-      events.push({
-        kind: 'technique',
-        bodyId: body.id,
-        severity: settled.state === 'adopted' ? 0.35 : 0.22,
-        data: {
-          ruleId: settled.technique.rule.id,
-          conceptId: settled.technique.concept.id,
-          state: settled.state,
-          realisations: settled.technique.rule.adoption.realisations,
-          wins: settled.technique.rule.adoption.wins,
-          losses: settled.technique.rule.adoption.losses,
-          net: round(settled.net, 2),
-          x: round(body.x, 1),
-          y: round(body.y, 1),
-        },
-      });
-    }
-    // A heap whose trial window has run out is judged on the warmth it really
-    // returned against the fuel its hours cost (session 128): adoption is no
-    // longer "the ground accepted it", but "the lee was worth the hours".
-    const trialVerdict = settleRaisingTrial(world, body, tick, true);
-    if (trialVerdict) events.push(trialVerdict);
-    // Knowledge that is not used is lost. Forgetting is the mechanism that keeps
-    // a record proportional to the life that renews it, never a cap on the world.
-    for (const gone of forgetTechniques(body, tick)) {
-      const signature = ruleSignature(gone.rule);
-      // A word is forgotten with the idea it names: nothing in this world speaks
-      // for the sake of speaking, so a name with nothing to call is not kept.
-      const word = forgetWord(body, signature, tick);
-      events.push({
-        kind: 'technique',
-        bodyId: body.id,
-        severity: 0.3,
-        data: {
-          ruleId: gone.rule.id,
-          conceptId: gone.concept.id,
-          state: 'forgotten',
-          signature,
-          // The name the body actually used, which is the lexeme's word.
-          word: word?.word ?? gone.concept.label,
-          kind: word?.kind ?? gone.concept.kind,
-          x: round(body.x, 1),
-          y: round(body.y, 1),
-        },
-      });
-      if (word) {
-        events.push({
-          kind: 'word',
-          bodyId: body.id,
-          severity: 0.18,
-          data: {
-            state: 'forgotten',
-            word: word.word,
-            kind: word.kind,
-            signature,
-            x: round(body.x, 1),
-            y: round(body.y, 1),
-          },
-        });
-      }
-    }
-
-    // A body that cannot walk does not decide and does not wander: it is in the
-    // arms that carry it (see `carry`, which runs after the step).
-    if (body.carriedBy) continue;
-
+  if (coarse) {
     /**
-     * One action of the body's own minute, over a window of simulated time.
+     * A cohort's slice, lived at the body layer's own minutes (S7, issue #13;
+     * session 189, D103).
      *
-     * `at` is the virtual minute the window ends at and `budget` its length; a
-     * decision, an engagement and the stuck check use `from`, the moment the
-     * state stands at when the window opens. At full frequency `from` is the
-     * slice's own `tick` (the code that always lived here); in a cohort's
-     * coarse slice the window runs from `from` to `at` and a decision taken at
-     * `from` applies to the minutes that follow, while completion and movement
-     * are read at `at`. `completeAction` records `actClosed` so the loop below
-     * knows an act closed inside the slice and can let the body decide again.
+     * The cohort clock coarsens *when* a distant ground is asked — the shared
+     * passes of the step (crowding, the grid, nursing, transmission, carried
+     * orders, the spacing and hand-over passes) and each body's slow record
+     * (forgetting, growth, trials) run once per slice — never *how* one minute
+     * of a body's life is lived. Inside the slice every body is stepped in
+     * windows of at most `BODY.MAX_STEP_MINUTES`, each window its physiology
+     * and then its action (`slowBody`, `liveBody`, `actBody`), so:
+     *
+     * - the temperature controller answers on the body layer's own clock: the
+     *   40-minute explicit-Euler jump that killed 9 of 18 on seed 7 is gone;
+     * - a body that walks to a bank or a patch inside the slice arrives, works
+     *   and drinks at its own minute instead of being judged over the whole
+     *   slice before it moved;
+     * - a free body decides every `BODY.DECISION_MINUTES`, never waiting out a
+     *   whole slice;
+     * - a walk covers no more ground per minute than at full frequency (the
+     *   substep bound of `moveToward` is no longer met by a batched window).
+     *
+     * The air is read where the body stands (`airFor`): once per tile it
+     * stands on in the slice, the sun refreshed every window. `COHORT.ACTS_MAX`
+     * bounds the windows of one slice — a loop guard, never a cap on the world.
      */
-    let actClosed = false;
-    const runAction = (at: number, budget: number, from: number): number => {
-      // A decision that fires every two minutes would wipe a 25-minute forage —
-      // or a drink already at the bank — before it finishes. The body re-decides
-      // when it has nothing in progress, and is *woken* out of rest by an
-      // emergency, but work in hand is finished first.
-      const water = waterFraction(body);
-      const emergency = water < BODY.EMERGENCY_WATER_BELOW
-        || body.coreC < BODY.COLD_SEEK_BELOW_C - 0.6
-        || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6
-        // A fire under the feet is the shortest emergency there is: the reflex
-        // layer is asked again on the same step, whatever the body was doing.
-        || world.heatHere(body.x, body.y) > 0;
-      const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && from >= body.actionUntil);
-      // Work in hand is finished before a body re-decides — except under fire: no
-      // forage and no drink is worth standing in a flame front for.
-      const interrupt = emergency && (world.heatHere(body.x, body.y) > 0
-        || (body.action !== 'drink' && body.action !== 'forage'));
-      if (from - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, from, bodies, grid);
-
-      const wasX = body.x;
-      const wasY = body.y;
-      // Working in place is not being stuck: only a body that is *travelling* and
-      // getting nowhere needs breaking out.
-      if (!body.engaged && from - body.lastMoved >= BODY.STUCK_MINUTES) {
-        // A body that cannot move is broken, not patient. It gives up the plan,
-        // forgets the way round, and steps aside by reflex; a stuck band would
-        // otherwise stand still until it starved, which is a defect and not fate.
-        world.setRoute(body.id, '', null);
-        const backX = body.x - (body.goalX ?? body.x);
-        const backY = body.y - (body.goalY ?? body.y);
-        // Square to the direction that failed, so the step is out of the trap.
-        const away = (Math.abs(backX) + Math.abs(backY) < 1e-6 ? body.bearing : Math.atan2(backY, backX)) + Math.PI / 2;
-        body.action = 'wander';
-        body.engaged = false;
-        body.goalX = body.x + Math.cos(away) * 3;
-        body.goalY = body.y + Math.sin(away) * 3;
-        body.actionUntil = from + BODY.WANDER_MINUTES;
-        body.lastMoved = from;
-      }
-
-      if (body.action === 'drink' || body.action === 'forage') {
-        if (!body.engaged) {
-          // What counts is the ground under the feet, not a waypoint: a body that
-          // reaches the bank drinks there, even if the last tile of the walk is
-          // half a step further on. The predicate is the one the walk stops on
-          // (`atWorkHere`), so the two layers cannot disagree about "arrived".
-          const atWork = atWorkHere(world, body.action, body.x, body.y);
-          // Standing near is not standing on: a body drinks and gathers where its
-          // feet are, so the walk goes on until the ground under it is the ground
-          // that can be used. Being "within reach" of the aim is a place to stop
-          // walking *towards*, never a place to work from.
-          if (atWork) {
-            body.engaged = true;
-            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
-            body.actionUntil = from + work;
-          } else {
-            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
-            const spent = Math.min(budget, moveToward(world, body, at, budget, events, true));
-            if (coarse && spent < budget - 1e-9 && spent > 1e-9 && atWorkHere(world, body.action, body.x, body.y)) {
-              // A coarse window that batched the walk: the feet reached the
-              // patch or the bank part-way through it. The work starts on the
-              // body layer's next tick (`BODY.DECISION_MINUTES` after arrival)
-              // and, when it closes inside the window, the act is booked at its
-              // own minute and the loop below gets the rest of the slice back.
-              body.engaged = true;
-              body.actionUntil = from + spent + BODY.DECISION_MINUTES + work;
-              if (body.actionUntil <= at + 1e-9) {
-                const doneAt = body.actionUntil;
-                events.push(...completeAction(world, body, doneAt, bodies));
-                actClosed = true;
-                return doneAt;
-              }
-            } else if (from - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) {
-              // A goal the body cannot reach is given up, not walked at forever.
-              decide(world, body, from, bodies, grid);
-            }
-          }
-        }
-        if (body.engaged && at >= body.actionUntil) {
-          events.push(...completeAction(world, body, at, bodies));
-          actClosed = true;
-        }
-      } else if (body.action === 'sleep' || body.action === 'shelter') {
-        const gx = body.goalX ?? body.x;
-        const gy = body.goalY ?? body.y;
-        if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
-          moveToward(world, body, at, budget, events, true);
-          if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-        } else {
-          body.engaged = true;
-          // Sleep ends when the debt is paid, or at first light for a light sleeper.
-          const rested = body.fatigue <= BODY.WAKE_BELOW;
-          const morning = body.action === 'sleep' && daylightAt(body, at) > BODY.NIGHT_DAYLIGHT && body.fatigue < 0.35;
-          // A body does not stay in the windbreak for ever: it stands there until
-          // it is warm, or until the spell is over and it weighs its needs again.
-          const spellOver = body.action === 'shelter' && at >= body.actionUntil;
-          if (rested || morning || spellOver) decide(world, body, at, bodies, grid);
-        }
-      } else if (body.action === 'nurse') {
-        // A mother who answered a cry walks to the child she heard, and stays with
-        // it while it feeds. The milk itself is transferred by `nurse`, one step at
-        // a time, out of her own store: the action is the walk and the waiting.
-        const child = nearestChild(bodies, body, at);
-        if (!child) {
-          decide(world, body, at, bodies, grid);
-        } else if (Math.hypot(child.x - body.x, child.y - body.y) > BODY.NURSING_RANGE_TILES) {
-          body.goalX = child.x;
-          body.goalY = child.y;
-          moveToward(world, body, at, budget, events, true);
-          if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-        } else {
-          body.engaged = true;
-          body.goalX = child.x;
-          body.goalY = child.y;
-          body.facing = facingToward(Math.atan2(child.y - body.y, child.x - body.x));
-          if (at >= body.actionUntil) decide(world, body, at, bodies, grid);
-        }
-      } else if (body.action === 'share') {
-        // The walk to the person the will named, and the handing over (S4,
-        // sessions 114–115). A person can move after the order was given, so the
-        // goal is read afresh from that person's own position each step; a person
-        // who is gone ends the errand instead of turning it into a gift to whoever
-        // stands at the old place. The order is spent the moment the body gets
-        // there: one mind asked for one meal, and a body that kept handing out food
-        // because a sentence had once named somebody would be a rule nobody wrote.
-        const named = body.shareOf ? bodies.find((other) => other.id === body.shareOf && !other.cause) : null;
-        if (body.shareOf && !named) {
-          // The person it was walking to is dead or gone: nothing to hand over.
-          body.shareOf = null;
-          body.intent = null;
-          decide(world, body, at, bodies, grid);
-        } else {
-          if (named) {
-            body.goalX = named.x;
-            body.goalY = named.y;
-          }
-          const gx = body.goalX ?? body.x;
-          const gy = body.goalY ?? body.y;
-          if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
-            moveToward(world, body, at, budget, events, true);
-            if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-          } else {
-            body.engaged = true;
-            // A meal that was picked for this person is handed over first (S4,
-            // session 117): the walk was made for the hands, and the store is not
-            // opened for work it has already been done. A name that no longer
-            // means a body going under receives nothing, which is the gift rule.
-            const fromHand = named && body.handFor === named.id
-              ? payFromHand(body, at, named, Number.POSITIVE_INFINITY)
-              : null;
-            if (fromHand) events.push(fromHand);
-            // A named person is obeyed on that person and no other; a place-only
-            // order keeps the older rule (the emptiest mouth in reach there).
-            const gift = fromHand ? null : giveFromStore(body, at, bodies, body.shareOf ?? undefined);
-            if (gift) events.push(gift);
-            // Nothing is kept for a name that has recovered, and empty hands carry
-            // no name: either way the hands are the body's own again.
-            if (body.handFor === body.shareOf && (body.handKcal < BODY.SHARE_MIN_KCAL || !named || energyFraction(named) >= BODY.SHARE_RECEIVER_BELOW)) {
-              body.handFor = null;
-            }
-            // Whether or not anybody there was failing, the errand is over: the
-            // body weighs its own needs again from where it stands.
-            body.shareOf = null;
-            body.intent = null;
-            decide(world, body, at, bodies, grid);
-          }
-        }
-      } else if (body.action === 'repay') {
-        // The walk to the one it owes, and the wait while the hand-over pass pays
-        // (S4, session 116). The creditor can move, so the goal is read afresh each
-        // step from that body's own position. A creditor dead or gone, a body no
-        // longer carrying anything, or a body that has itself fallen under the
-        // floor all end the errand — nothing is chased and nothing is given from a
-        // store. When within reach the body stays put and the post-step hand pass
-        // (`exchange`) pays up to a share a step out of the hands; it leaves once
-        // the hands are empty.
-        const creditor = creditorOf(body, bodies);
-        const carrying = Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL;
-        // A creditor whose store has filled up since the decision cannot take the
-        // meal, and standing beside it re-deciding would be a wait with no payment
-        // in it: the errand ends and the body lives its own hour.
-        const room = creditor ? glycogenCapacity(creditor) - creditor.energyKcal : 0;
-        if (!creditor || !carrying || room < BODY.SHARE_MIN_KCAL || energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) {
-          decide(world, body, at, bodies, grid);
-        } else {
-          body.goalX = creditor.x;
-          body.goalY = creditor.y;
-          if (Math.hypot(creditor.x - body.x, creditor.y - body.y) > BODY.REACH_TILES) {
-            moveToward(world, body, at, budget, events, true);
-            if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-          } else {
-            body.engaged = true;
-            if (at >= body.actionUntil) decide(world, body, at, bodies, grid);
-          }
-        }
-      } else if (body.action === 'mourn') {
-        // Standing by one of its own dead: the walk, the wait and the release are
-        // one hold (`MOURN`). A mourner whose dead is gone — the air took the
-        // record — decides again where it stands.
-        const hold = body.mourn;
-        const dead = hold ? bodies.find((other) => other.id === hold.of && other.cause) : undefined;
-        if (!dead) {
-          body.mourn = null;
-          decide(world, body, at, bodies, grid);
-        } else if (Math.hypot(dead.x - body.x, dead.y - body.y) > MOURN_STAND_WITHIN) {
-          const dx = body.x - dead.x;
-          const dy = body.y - dead.y;
-          const len = Math.hypot(dx, dy) || 1;
-          body.goalX = dead.x + (dx / len) * MOURN.STAND_TILES;
-          body.goalY = dead.y + (dy / len) * MOURN.STAND_TILES;
-          moveToward(world, body, at, budget, events, true);
-          // A way it cannot walk is given up like any other: the ground is the ground.
-          if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, at, bodies, grid);
-        } else {
-          body.engaged = true;
-          body.goalX = null;
-          body.goalY = null;
-          body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
-          if (at >= body.actionUntil) decide(world, body, at, bodies, grid);
-        }
-      } else if (body.action === 'build') {
-        // The walk to the heap and the hours of lifting earth (session 124). The
-        // work is accumulated in minutes of the body's own labour, never in steps:
-        // a heap of nine tonnes is most of a day, and a body that stopped for water
-        // comes back to the same heap with the same minutes already in it.
-        const errand = body.raising;
-        if (!errand) {
-          decide(world, body, at, bodies, grid);
-        } else if (labourFails(body) && at - body.lastDecision >= BODY.DECISION_MINUTES) {
-          // The hands come down and the need is answered: the errand is not the
-          // body's master (`labourFails`). Nothing is thrown away with it — the
-          // minutes worked stay on the errand, and when the body is whole again the
-          // heap is still there to be finished.
-          decide(world, body, at, bodies, grid);
-        } else {
-          body.goalX = errand.x;
-          body.goalY = errand.y;
-          if (Math.hypot(errand.x - body.x, errand.y - body.y) > STRUCTURE.REACH_TILES) {
-            moveToward(world, body, at, budget, events, true);
-            if (at - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) {
-              body.raising = null;
-              decide(world, body, at, bodies, grid);
-            }
-          } else {
-            body.engaged = true;
-            body.facing = facingToward(Math.atan2(errand.y - body.y, errand.x - body.x));
-            const left = Math.max(0, errand.minutes - errand.worked);
-            const done = Math.min(budget, left);
-            if (done > 0) {
-              errand.worked += done;
-              // The load of lifting earth is the load of walking a distance with
-              // it: the same book (`noteEffort`) that builds a body's lean mass,
-              // so a body that raises heaps is a body that looks like it does.
-              noteEffort(body, at, STRUCTURE.WORK_LOAD_TILES * done);
-            }
-            if (errand.worked >= errand.minutes) events.push(...completeBuild(world, body, at));
-          }
-        }
-      } else if (body.action === 'wander' || body.action === 'settle') {
-        // A body on its way to a place takes the way round a wall: the errand is
-        // long and a river is not a reason to lose the band's ground.
-        moveToward(world, body, at, budget, events, body.action === 'settle');
-        if (at >= body.actionUntil) decide(world, body, at, bodies, grid);
-      } else if (at >= body.actionUntil) {
-        decide(world, body, at, bodies, grid);
-      }
-      if (body.x !== wasX || body.y !== wasY) body.lastMoved = at;
-      /**
-       * A body sent to a place: when it stands on it, the place is taken and the
-       * world hands it to the band (the `camp` event). A body that cannot get
-       * there gives the errand up after `CAMP.FOUNDING_LIMIT_MINUTES` — the band
-       * keeps the place it has, and another ground is looked for later.
-       */
-      if (body.founding) {
-        if (Math.hypot(body.founding.x - body.x, body.founding.y - body.y) <= CAMP.ARRIVE_TILES) {
-          events.push({
-            kind: 'camp',
-            bodyId: body.id,
-            severity: 0.5,
-            data: {
-              x: body.founding.x,
-              y: body.founding.y,
-              ofId: body.id,
-              // Which errand this is: a ground looked for because the place was
-              // failing, or the slow worn-ground errand that keeps the same people.
-              because: body.intent?.action === 'settle' ? body.intent.because : null,
-            },
-          });
-          body.founding = null;
-          // The errand is over the minute the ground is reached: a body that kept
-          // its `settle` intent would re-arm `founding` on its next decision and
-          // arrive again every two minutes. Measured on seed 7 (session 161, run
-          // 50198910594): two walkers of one band, each still holding its own
-          // intent to a different ground, ping-ponged the whole place between the
-          // two for three days — 2 591 foundings from one split.
-          if (body.intent?.action === 'settle') body.intent = null;
-        } else if (at - body.founding.since > CAMP.FOUNDING_LIMIT_MINUTES) {
-          body.founding = null;
-          // A walker that cannot reach the ground gives the errand up — intent
-          // and all — instead of keeping it alive until its own expiry.
-          if (body.intent?.action === 'settle') body.intent = null;
-          body.engaged = false;
-          body.goalX = null;
-          body.goalY = null;
-          body.action = 'idle';
-          body.actionUntil = at;
-        }
-      }
-      return at;
-    };
-    if (coarse) {
-      /**
-       * The coarse slice, lived at the body layer's own minutes where a minute
-       * can change the outcome and collapsed where it cannot (S7, issue #13;
-       * D101's open question, session 188).
-       *
-       * `runAction(at, budget, from)` is the body layer's own step over a window
-       * that opens at `from` and closes at `at`: a decision is taken at `from`,
-       * movement covers the window, and a completion or a position is read at
-       * `at`. The loop only chooses where each window opens and closes:
-       *
-       * - a body engaged on an act of work is run straight to its `actionUntil`;
-       * - a body standing at its patch or bank starts its act at its own minute;
-       * - a body walking is given one batched window (the walk branch detects the
-       *   arrival part-way through it, starts the work on the body layer's next
-       *   tick and books the act at its own minute);
-       * - a free body whose decision is due gets a body-layer tick to choose and
-       *   start, and one that has just decided to stay idle keeps the spell to
-       *   the slice's end;
-       * - every other action (sleep, a heap, a share, a walk to a person) runs to
-       *   the end of the slice: one decision per slice.
-       *
-       * `COHORT.ACTS_MAX` bounds the loop — a loop guard, never a cap on the
-       * world: a body cannot take more than one decision per
-       * `BODY.DECISION_MINUTES` of simulated time.
-       */
-      let from = tick - dtMinutes;
-      let guard = 0;
-      while (from < tick - 1e-9 && guard++ < COHORT.ACTS_MAX && !body.cause && !body.carriedBy) {
-        const workAction = body.action === 'drink' || body.action === 'forage';
-        const free = body.action === 'idle' || body.action === 'wander'
-          || (body.action === 'shelter' && from >= body.actionUntil);
-        let at: number;
-        if (workAction) {
-          // engaged: run straight to the minute the act closes; standing at
-          // work: the same, from the act's own start; walking: the whole rest
-          // of the slice in one window (the walk branch accounts the arrival
-          // and the work inside it).
-          if (body.engaged) {
-            at = Math.min(tick, Math.max(from, body.actionUntil));
-          } else if (atWorkHere(world, body.action, body.x, body.y)) {
-            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
-            at = Math.min(tick, from + work);
-          } else {
-            at = tick;
-          }
-        } else if (free && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
-          // a decision is due: a body-layer tick to choose and start it
-          at = Math.min(tick, from + BODY.DECISION_MINUTES);
-        } else if (free) {
-          // free and not due for a decision: the rest of the slice is its spell
-          break;
-        } else {
-          // sleep, a heap, a share, a walk to a person: one decision per slice
-          at = tick;
-        }
-        actClosed = false;
-        const end = runAction(at, at - from, from);
-        if (end >= tick - 1e-9) break;
-        let next = end > from + 1e-9 ? end : Math.min(tick, from + BODY.DECISION_MINUTES);
-        // an act of work that closed inside the slice leaves the body free; the
-        // body layer decides again on its next tick, not on the same minute
-        if (actClosed) next = Math.min(tick, next + BODY.DECISION_MINUTES);
-        from = next;
-      }
-    } else {
-      runAction(tick, dtMinutes, tick);
+    for (const body of bodies) {
+      if (body.cause) continue;
+      if (!slowBody(world, body, tick, events, living)) continue;
+      settleBody(world, body, tick, events);
     }
-
+    const air = new Map<string, BodyEnvironment>();
+    let from = Math.max(tick - dtMinutes, 0);
+    let guard = 0;
+    while (tick - from > 1e-9) {
+      // A malformed state (a slice far beyond any documented clock) must not
+      // spin the tick: the guard ends the loop and the slice ends where it got.
+      if (guard++ >= COHORT.ACTS_MAX) break;
+      const step = Math.min(BODY.MAX_STEP_MINUTES, tick - from);
+      const at = from + step;
+      world.now = at;
+      // Who stands where, once per window — the body layer builds the grid at
+      // the same minute it hands its bodies their senses at full frequency.
+      const windowGrid = new BodyGrid<Body>(BODY.PERCEPTION_CELL_TILES);
+      for (const body of bodies) windowGrid.add(body);
+      for (const body of bodies) {
+        if (body.cause) continue;
+        const env = airFor(world, body, at, air);
+        if (!liveBody(world, body, at, step, env, events, sharers, bodies)) continue;
+        // A body that cannot walk does not decide and does not wander: it is
+        // in the arms that carry it (see `carry`, which runs after the step).
+        if (body.carriedBy) continue;
+        actBody(world, body, at, step, events, bodies, windowGrid);
+      }
+      from = at;
+    }
+    world.now = tick;
+  } else {
+    for (const body of bodies) {
+      if (body.cause) continue;
+      if (!slowBody(world, body, tick, events, living)) continue;
+      const env = environmentFor(world, body, tick);
+      if (!liveBody(world, body, tick, dtMinutes, env, events, sharers, bodies)) continue;
+      settleBody(world, body, tick, events);
+      // A body that cannot walk does not decide and does not wander: it is in the
+      // arms that carry it (see `carry`, which runs after the step).
+      if (body.carriedBy) continue;
+      actBody(world, body, tick, dtMinutes, events, bodies, grid);
+    }
   }
   /**
    * A follower is a person who actually went where the lead pointed (S4,
