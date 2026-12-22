@@ -316,27 +316,44 @@ describe('the cohort clock is a coarser slice of the same body layer', () => {
   it('does not lose the rest of a coarse slice while walking to the patch', () => {
     const spawn = findSpawn(SEED);
     const world = new BodyWorld(SEED);
-    const { body, work } = foragerAt(world, spawn);
-    // Stand one or two tiles from the patch on ground that is not itself a
-    // patch: the walk takes a few simulated minutes, and the rest of the
-    // 20-minute slice is spent working.
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    body.energyKcal = Math.min(body.energyKcal, 60);
+    body.fatKcal = Math.min(body.fatKcal, 500);
+    // The edge of a patch: a workable tile with a walkable neighbour that is
+    // not itself workable. The walk takes a few simulated minutes, and the
+    // rest of the 20-minute slice is spent working.
+    let work: { x: number; y: number } | null = null;
     let stand: { x: number; y: number } | null = null;
-    for (let r = 1; r <= 2 && !stand; r += 1) {
-      for (let dy = -r; dy <= r && !stand; dy += 1) {
-        for (let dx = -r; dx <= r && !stand; dx += 1) {
+    for (let r = 0; r <= 40 && !work; r += 1) {
+      for (let dy = -r; dy <= r && !work; dy += 1) {
+        for (let dx = -r; dx <= r && !work; dx += 1) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-          const x = work.x + dx;
-          const y = work.y + dy;
-          const local = world.local(x, y);
-          if (local.walkable && !local.water && !workable(local)) stand = { x, y };
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const here = world.local(x, y);
+          if (!here.walkable || here.water || !workable(here)) continue;
+          for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
+            const next = world.local(x + ox, y + oy);
+            if (next.walkable && !next.water && !workable(next)) {
+              work = { x, y };
+              stand = { x: x + ox, y: y + oy };
+              break;
+            }
+          }
         }
       }
     }
+    expect(work).not.toBeNull();
     expect(stand).not.toBeNull();
     body.x = stand!.x;
     body.y = stand!.y;
-    body.goalX = work.x;
-    body.goalY = work.y;
+    body.action = 'forage';
+    body.engaged = false;
+    body.goalX = work!.x;
+    body.goalY = work!.y;
+    body.actionUntil = 0;
+    body.lastDecision = 0;
+    body.lastMoved = 20;
     const before = body.energyKcal + body.fatKcal + body.storeKcal;
     stepCohort(world, [body], 20, 20);
     // Arrived part-way through the slice and is engaged on the act, which
