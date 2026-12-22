@@ -31,13 +31,13 @@ function runtime(seed = 1234, tick = 0): WorldRuntime {
   });
 }
 
-function technique(agent: string, factor = 1.35, label = 'two hands'): Technique {
+function technique(agent: string, minutes = 240, label = 'two hands'): Technique {
   const verdict = interpretClaim(
     {
       kind: 'gathering',
       label,
       when: { fact: 'body.distress', op: 'gte', value: 0.5 },
-      then: [{ op: 'modifier', outcome: 'forage.kcal', factor, minutes: 240 }],
+      then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 1.35, minutes }],
       cost: [{ target: 'energyKcal', amount: 40 }],
     },
     { id: `${agent}:0`, agent, tick: 0, place: { x: 10, y: 10 }, via: 'outcome', known: [] },
@@ -86,7 +86,7 @@ describe('the peoples reader folds what the living holders of each group hold', 
     say(first, sigA, 'kora');
 
     const second = bodies[1]!;
-    const ideaB = technique(second.id, 1.5, 'a different trick');
+    const ideaB = technique(second.id, 480, 'a different trick');
     const sigB = ruleSignature(ideaB.rule);
     expect(sigB).not.toBe(sigA);
     second.techniques.push(ideaB);
@@ -196,7 +196,7 @@ describe('the peoples reader folds what the living holders of each group hold', 
     expect(same.distinguishable).toBe(0);
 
     // Different doing with the same lexicon is still not both coordinates.
-    const other = technique(goers[0]!.id, 1.5, 'a different trick');
+    const other = technique(goers[0]!.id, 480, 'a different trick');
     goers[1]!.techniques.push(other);
     const doingOnly = buildPeoplesDocument(
       { bodies, peoples: rt.sim.peoples, settlements: rt.sim.settlements, structures: [] },
@@ -281,7 +281,7 @@ describe('GET /api/world/peoples exports what the groups hold', () => {
     say(bodies[2]!, sig, 'kora');
     goers[0]!.techniques.push(technique(goers[0]!.id));
     say(goers[0]!, sig, 'temu');
-    goers[1]!.techniques.push(technique(goers[1]!.id, 1.5, 'a different trick'));
+    goers[1]!.techniques.push(technique(goers[1]!.id, 480, 'a different trick'));
 
     const afterRes = await server.app.inject({ method: 'GET', url: '/api/world/peoples', cookies: { ais_session: memberCookie } });
     expect(afterRes.statusCode).toBe(200);
