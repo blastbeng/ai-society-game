@@ -5461,9 +5461,26 @@ function stepSlice(
             const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
             body.actionUntil = from + work;
           } else {
-            moveToward(world, body, at, budget, events, true);
-            // A goal the body cannot reach is given up, not walked at forever.
-            if (from - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, from, bodies, grid);
+            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
+            const spent = Math.min(budget, moveToward(world, body, at, budget, events, true));
+            if (coarse && spent < budget - 1e-9 && spent > 1e-9 && atWorkHere(world, body.action, body.x, body.y)) {
+              // A coarse window that batched the walk: the feet reached the
+              // patch or the bank part-way through it. The work starts on the
+              // body layer's next tick (`BODY.DECISION_MINUTES` after arrival)
+              // and, when it closes inside the window, the act is booked at its
+              // own minute and the loop below gets the rest of the slice back.
+              body.engaged = true;
+              body.actionUntil = from + spent + BODY.DECISION_MINUTES + work;
+              if (body.actionUntil <= at + 1e-9) {
+                const doneAt = body.actionUntil;
+                events.push(...completeAction(world, body, doneAt, bodies));
+                actClosed = true;
+                return doneAt;
+              }
+            } else if (from - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) {
+              // A goal the body cannot reach is given up, not walked at forever.
+              decide(world, body, from, bodies, grid);
+            }
           }
         }
         if (body.engaged && at >= body.actionUntil) {
@@ -5731,12 +5748,18 @@ function stepSlice(
           || (body.action === 'shelter' && from >= body.actionUntil);
         let at: number;
         if (workAction) {
-          // walking: tick on the body layer's clock, so arrival and engagement
-          // happen at the same minutes as at full frequency; engaged: run
-          // straight to the minute the act closes.
-          at = body.engaged
-            ? Math.min(tick, Math.max(from, body.actionUntil))
-            : Math.min(tick, from + BODY.DECISION_MINUTES);
+          // engaged: run straight to the minute the act closes; standing at
+          // work: the same, from the act's own start; walking: the whole rest
+          // of the slice in one window (the walk branch accounts the arrival
+          // and the work inside it).
+          if (body.engaged) {
+            at = Math.min(tick, Math.max(from, body.actionUntil));
+          } else if (atWorkHere(world, body.action, body.x, body.y)) {
+            const work = body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES;
+            at = Math.min(tick, from + work);
+          } else {
+            at = tick;
+          }
         } else if (free && from - body.lastDecision >= BODY.DECISION_MINUTES - 1e-9) {
           // a decision is due: a body-layer tick to choose and start it
           at = Math.min(tick, from + BODY.DECISION_MINUTES);
