@@ -5254,20 +5254,24 @@ function actBody(
     || fireHere;
   const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
   /**
-   * Work in hand is finished before a body re-decides — and for a drink or a
-   * forage, work in hand is standing at the bank or at the patch (`engaged`,
-   * or on ground the act can be done from). An errand that is only a walk
-   * toward one is not work in hand: a body whose water was going was held in a
-   * `forage` errand beside a patch that had been eaten bare under it, its last
-   * decision hundreds of minutes old, until `TRAVEL_LIMIT_MINUTES` or death
-   * (S7, issue #13; D103, D104). A `drink` under way is the answer to thirst
-   * and is left to walk; a `forage` that is not being worked, and every other
-   * action, yields to the emergency — except under fire, where nothing is
-   * finished first.
+   * Work in hand is finished before a body re-decides — except under fire: no
+   * forage and no drink is worth standing in a flame front for.
+   *
+   * A body whose water is going is also woken out of a `forage` errand it is
+   * not working at: work in hand for a forage is standing at the patch
+   * (`engaged`, or on ground the act can be done from), and a walk toward a
+   * patch — or standing beside one that had been eaten bare under it — is not
+   * work in hand. Such a body was held in the errand with its last decision
+   * hundreds of minutes old until `TRAVEL_LIMIT_MINUTES` or death (S7, issue
+   * #13; D103, D104). A `drink` under way is the answer to thirst and is left
+   * to walk; cold and heat keep the errand rule they had.
    */
-  const atWork = emergency && (body.action === 'drink' || body.action === 'forage')
+  const thirsty = water < BODY.EMERGENCY_WATER_BELOW;
+  const atWork = thirsty && body.action === 'forage'
     && (body.engaged || atWorkHere(world, body.action, body.x, body.y));
-  const interrupt = emergency && (fireHere || (body.action !== 'drink' && !atWork));
+  const interrupt = emergency && (fireHere
+    || (body.action !== 'drink' && body.action !== 'forage')
+    || (thirsty && body.action === 'forage' && !atWork));
   /**
    * In a cohort's slice a body decides once per slice (S7, issue #13; D104).
    *
