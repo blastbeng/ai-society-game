@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BODY, COHORT, BodyWorld, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp, glycogenCapacityForMass,
-  normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies, stepCohort, waterCapacity,
-  waterFraction, workable, type Camp,
+  BODY, COHORT, BodyWorld, atWorkHere, canStep, cohortId, cohortSplit, currentCamp, findSpawn, foundedCamp,
+  glycogenCapacityForMass, normalizeCohort, openCohortOfCamp, openCohorts, rehome, spawnBand, stepBodies,
+  stepCohort, waterCapacity, waterFraction, workable, type Camp,
 } from '../src/index';
 
 /**
@@ -24,9 +24,13 @@ import {
  *    window the body's physiology and then its action (session 189, D103): an
  *    act of work takes its own minutes, a 40-minute slice keeps the core
  *    temperature where the body layer's own two-minute steps keep it, a body
- *    drinks before the minutes after the drink are judged, a free body decides
- *    every `BODY.DECISION_MINUTES`, and a walk covers the ground the body layer
- *    walks; at `BODY.MAX_STEP_MINUTES` it is exactly `stepBodies`.
+ *    drinks before the minutes after the drink are judged, a walk covers the
+ *    ground the body layer walks, and a free body decides once per slice
+ *    (session 190, D104); at `BODY.MAX_STEP_MINUTES` it is exactly `stepBodies`;
+ * 5. a failing body is woken out of an errand that is not work (session 190,
+ *    D104): a body whose water is going, held in a `forage` errand beside a
+ *    patch it cannot work, re-decides and heads for the bank — while work in
+ *    hand (a body at the patch, a drink under way) is finished first.
  */
 
 const SEED = 1234;
@@ -490,6 +494,36 @@ describe('a cohort slice lives each minute the way the body layer does (session 
     expect(body.lastDecision).toBeGreaterThan(720);
   });
 
+  it('counts a free cohort body\'s decision once per slice, not every window', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    // Nothing failing: by noon the body weighs its needs, settles on a quiet
+    // spell (idle or wander, `WANDER_MINUTES`), and the spell ends inside the
+    // 40-minute slice. The body layer's own clock would ask it again every two
+    // minutes; in a cohort's slice the look is paid once per slice (D104).
+    body.x = spawn.x;
+    body.y = spawn.y;
+    body.action = 'idle';
+    body.engaged = false;
+    body.goalX = null;
+    body.goalY = null;
+    body.actionUntil = 720;
+    body.waterL = waterCapacity(body);
+    body.energyKcal = glycogenCapacityForMass(body.massKg);
+    body.fatigue = 0.1;
+    body.health = 1;
+    body.injury = 0;
+    body.coreC = BODY.TARGET_CORE_C;
+    body.lastDecision = 720;
+    body.lastMoved = 720;
+    stepCohort(world, [body], 760, 40);
+    expect(body.lastDecision).toBe(720 + BODY.DECISION_MINUTES);
+    // The next slice weighs its needs again — one decision for that slice.
+    stepCohort(world, [body], 800, 40);
+    expect(body.lastDecision).toBe(760 + BODY.DECISION_MINUTES);
+  });
+
   it('walks the ground the body layer walks inside a long slice, and arrives at its own minute', () => {
     const spawn = findSpawn(SEED);
     const fine = new BodyWorld(SEED);
@@ -548,5 +582,110 @@ describe('a cohort slice lives each minute the way the body layer does (session 
     // tile, as twenty two-minute steps.
     expect(walkedFine).toBeGreaterThan(4);
     expect(Math.abs(walkedCoarse - walkedFine)).toBeLessThan(0.05);
+  });
+});
+
+describe('a failing body is woken out of an errand that is not work (session 190, D104)', () => {
+  /** A dry tile near the spawn a body can stand on, cannot work, and can reach water from. */
+  function dryStand(world: BodyWorld, spawn: { x: number; y: number }): { x: number; y: number } {
+    for (let r = 0; r <= 8; r += 1) {
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const here = world.local(x, y);
+          if (!here.walkable || here.water) continue;
+          if (atWorkHere(world, 'drink', x, y) || atWorkHere(world, 'forage', x, y)) continue;
+          if (!world.waterPath(x, y)) continue;
+          return { x, y };
+        }
+      }
+    }
+    throw new Error('no dry standing ground with a bank in reach near the spawn');
+  }
+
+  /** A tile near the spawn where something grows. */
+  function patch(world: BodyWorld, spawn: { x: number; y: number }): { x: number; y: number } {
+    for (let r = 0; r <= 6; r += 1) {
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const local = world.local(x, y);
+          if (local.walkable && !local.water && local.food > 0.35) return { x, y };
+        }
+      }
+    }
+    throw new Error('no patch near the spawn');
+  }
+
+  /** A grown body at `x,y`, its water going but its other needs served. */
+  function failingAt(world: BodyWorld, spawn: { x: number; y: number }, x: number, y: number): ReturnType<typeof spawnBand>[number] {
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    body.x = x;
+    body.y = y;
+    body.waterL = waterCapacity(body) * 0.1;
+    body.energyKcal = glycogenCapacityForMass(body.massKg);
+    body.fatigue = 0.1;
+    body.health = 1;
+    body.injury = 0;
+    body.coreC = BODY.TARGET_CORE_C;
+    body.engaged = false;
+    body.actionUntil = 0;
+    body.lastDecision = 800;
+    body.lastMoved = 1000;
+    return body;
+  }
+
+  it('wakes a foraging body whose water is going out of an errand it is not working at', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const stand = dryStand(world, spawn);
+    const body = failingAt(world, spawn, stand.x, stand.y);
+    // The patch it was walking to has been eaten bare under it: a `forage`
+    // goal it stands beside and cannot work. This is the stance bodies died in
+    // on the seed-7 arms, `lastDecision` hundreds of minutes old.
+    body.action = 'forage';
+    body.goalX = stand.x;
+    body.goalY = stand.y;
+    stepBodies(world, [body], 1000, BODY.MAX_STEP_MINUTES);
+    // Woken out of the errand: thirst is answered and the walk to a bank begins.
+    expect(body.action).toBe('drink');
+    expect(body.lastDecision).toBe(1000);
+  });
+
+  it('leaves a body at work on its patch to finish the act', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const work = patch(world, spawn);
+    const body = failingAt(world, spawn, work.x, work.y);
+    body.action = 'forage';
+    body.goalX = work.x;
+    body.goalY = work.y;
+    body.engaged = true;
+    body.actionUntil = 1005;
+    stepBodies(world, [body], 1000, BODY.MAX_STEP_MINUTES);
+    // Work in hand is finished first: the act runs on and no decision is taken.
+    expect(body.action).toBe('forage');
+    expect(body.engaged).toBe(true);
+    expect(body.lastDecision).toBe(800);
+  });
+
+  it('leaves a drink under way to walk to the water', () => {
+    const spawn = findSpawn(SEED);
+    const world = new BodyWorld(SEED);
+    const stand = dryStand(world, spawn);
+    const body = failingAt(world, spawn, stand.x, stand.y);
+    const path = world.waterPath(stand.x, stand.y)!;
+    const end = path[path.length - 1];
+    body.action = 'drink';
+    body.goalX = end.x;
+    body.goalY = end.y;
+    stepBodies(world, [body], 1000, BODY.MAX_STEP_MINUTES);
+    // A drink already under way is the answer to thirst and is let be.
+    expect(body.action).toBe('drink');
+    expect(body.lastDecision).toBe(800);
   });
 });

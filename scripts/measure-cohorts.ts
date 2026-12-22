@@ -445,7 +445,7 @@ async function main(): Promise<void> {
   const results: SeedResult[] = [];
   for (const seed of SEEDS) results.push(await runSeed(seed));
 
-  console.log('## Session 187 — the cohort clock (S7, issue #13)');
+  console.log('## The cohort clock (S7, issue #13)');
   console.log('');
   console.log(`- world stepped as the server steps it, gateway off, step ${STEP_MINUTES} simulated minutes, ${DAYS} simulated days per seed;`);
   console.log(`- cohort clock \`COHORT.SLICE_MINUTES\` = ${COHORT.SLICE_MINUTES}, watch radius \`COHORT.WATCH_TILES\` = ${COHORT.WATCH_TILES};`);

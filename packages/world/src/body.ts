@@ -5226,7 +5226,9 @@ function settleBody(world: BodyWorld, body: Body, tick: number, events: BodyEven
  * frequency both are the slice's own (`BODY.MAX_STEP_MINUTES` at most), and a
  * cohort's coarse slice calls this once per body-layer window inside the slice
  * (`stepSlice`), so a decision, an act or a walk sits at the same minute of
- * the world as it would at full frequency.
+ * the world as it would at full frequency. `sliceFrom` is the minute the
+ * cohort's slice opened (undefined at full frequency): with it a body decides
+ * once per slice (D104).
  */
 function actBody(
   world: BodyWorld,
@@ -5236,24 +5238,52 @@ function actBody(
   events: BodyEvent[],
   bodies: Body[],
   grid: BodyGrid<Body>,
+  sliceFrom?: number,
 ): void {
   // A decision that fires every two minutes would wipe a 25-minute forage —
   // or a drink already at the bank — before it finishes. The body re-decides
   // when it has nothing in progress, and is *woken* out of rest by an
   // emergency, but work in hand is finished first.
   const water = waterFraction(body);
+  const fireHere = world.heatHere(body.x, body.y) > 0;
   const emergency = water < BODY.EMERGENCY_WATER_BELOW
     || body.coreC < BODY.COLD_SEEK_BELOW_C - 0.6
     || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6
     // A fire under the feet is the shortest emergency there is: the reflex
     // layer is asked again on the same step, whatever the body was doing.
-    || world.heatHere(body.x, body.y) > 0;
+    || fireHere;
   const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
-  // Work in hand is finished before a body re-decides — except under fire: no
-  // forage and no drink is worth standing in a flame front for.
-  const interrupt = emergency && (world.heatHere(body.x, body.y) > 0
-    || (body.action !== 'drink' && body.action !== 'forage'));
-  if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies, grid);
+  /**
+   * Work in hand is finished before a body re-decides — and for a drink or a
+   * forage, work in hand is standing at the bank or at the patch (`engaged`,
+   * or on ground the act can be done from). An errand that is only a walk
+   * toward one is not work in hand: a body whose water was going was held in a
+   * `forage` errand beside a patch that had been eaten bare under it, its last
+   * decision hundreds of minutes old, until `TRAVEL_LIMIT_MINUTES` or death
+   * (S7, issue #13; D103, D104). A `drink` under way is the answer to thirst
+   * and is left to walk; a `forage` that is not being worked, and every other
+   * action, yields to the emergency — except under fire, where nothing is
+   * finished first.
+   */
+  const atWork = emergency && (body.action === 'drink' || body.action === 'forage')
+    && (body.engaged || atWorkHere(world, body.action, body.x, body.y));
+  const interrupt = emergency && (fireHere || (body.action !== 'drink' && !atWork));
+  /**
+   * In a cohort's slice a body decides once per slice (S7, issue #13; D104).
+   *
+   * `stepCohort` lives a slice in windows of at most `BODY.MAX_STEP_MINUTES`,
+   * so the body layer's own clock would ask a free body again every two
+   * minutes — the repeated look at a dry ground (its water search) that made a
+   * cohort cost what the full-frequency band cost. With `sliceFrom` set (the
+   * minute the slice opened), a body that has already decided since the slice
+   * opened keeps its spell until the next slice; a fire under the feet is the
+   * one emergency that still breaks the spell at once. At full frequency
+   * `sliceFrom` is undefined and nothing changes.
+   */
+  const heldSpell = (): boolean => sliceFrom !== undefined && body.lastDecision > sliceFrom;
+  const mayLook = (): boolean => !heldSpell() || fireHere;
+  if (tick - body.lastDecision >= BODY.DECISION_MINUTES
+    && ((free || interrupt) && mayLook())) decide(world, body, tick, bodies, grid);
 
   const wasX = body.x;
   const wasY = body.y;
@@ -5313,8 +5343,10 @@ function actBody(
       const morning = body.action === 'sleep' && daylightAt(body, tick) > BODY.NIGHT_DAYLIGHT && body.fatigue < 0.35;
       // A body does not stay in the windbreak for ever: it stands there until
       // it is warm, or until the spell is over and it weighs its needs again.
+      // A spell that ends inside a cohort slice is the body layer's own clock,
+      // not a new decision: the body keeps its spell to the slice's end (D104).
       const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
-      if (rested || morning || spellOver) decide(world, body, tick, bodies, grid);
+      if (rested || morning || (spellOver && !heldSpell())) decide(world, body, tick, bodies, grid);
     }
   } else if (body.action === 'nurse') {
     // A mother who answered a cry walks to the child she heard, and stays with
@@ -5480,8 +5512,10 @@ function actBody(
     // A body on its way to a place takes the way round a wall: the errand is
     // long and a river is not a reason to lose the band's ground.
     moveToward(world, body, tick, dtMinutes, events, body.action === 'settle');
-    if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
-  } else if (tick >= body.actionUntil) {
+    // A spell that ends inside a cohort slice waits for the next slice (D104);
+    // a `settle` errand is not a free spell and keeps the body layer's clock.
+    if (tick >= body.actionUntil && !(free && heldSpell())) decide(world, body, tick, bodies, grid);
+  } else if (tick >= body.actionUntil && !(free && heldSpell())) {
     decide(world, body, tick, bodies, grid);
   }
   if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
@@ -5601,8 +5635,12 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
  *   `BODY.MAX_STEP_MINUTES`, its physiology (`liveBody`) and then its action
  *   (`actBody`), so the temperature controller answers on the body layer's own
  *   clock, a walk to a bank or a patch arrives and works at its own minute, a
- *   free body decides every `BODY.DECISION_MINUTES`, and a walking body walks
- *   the same ground, tile for tile, as at full frequency;
+ *   working body completes its act and starts the next, and a walking body
+ *   walks the same ground, tile for tile, as at full frequency;
+ * - a free body — and a body the emergency would wake — decides once per
+ *   slice, not every window (D104): the look at the same ground (a dry
+ *   ground's water search) is paid once per slice, while a fire under the feet
+ *   still breaks the spell at once;
  * - the air is read where the body stands (`airFor`): once per tile it stands
  *   on in the slice, the sun refreshed every window.
  *
@@ -5798,8 +5836,10 @@ function stepSlice(
      * - a body that walks to a bank or a patch inside the slice arrives, works
      *   and drinks at its own minute instead of being judged over the whole
      *   slice before it moved;
-     * - a free body decides every `BODY.DECISION_MINUTES`, never waiting out a
-     *   whole slice;
+     * - a free body — and a body an emergency would wake — decides once per
+     *   slice (D104), not every two minutes: the repeated look at the same
+     *   ground is paid once per slice, while a fire under the feet still
+     *   breaks the spell at once;
      * - a walking body walks the ground the body layer walks, tile for tile,
      *   and an arrival falls at the window it really happens in.
      *
@@ -5813,7 +5853,11 @@ function stepSlice(
       settleBody(world, body, tick, events);
     }
     const air = new Map<string, BodyEnvironment>();
-    let from = Math.max(tick - dtMinutes, 0);
+    // The minute the slice opened: a body that has already decided since then
+    // keeps its spell to the slice's end (D104), so the free decision and the
+    // ember of an emergency are paid once per slice and not every window.
+    const opened = Math.max(tick - dtMinutes, 0);
+    let from = opened;
     let guard = 0;
     while (tick - from > 1e-9) {
       // A malformed state (a slice far beyond any documented clock) must not
@@ -5833,7 +5877,7 @@ function stepSlice(
         // A body that cannot walk does not decide and does not wander: it is
         // in the arms that carry it (see `carry`, which runs after the step).
         if (body.carriedBy) continue;
-        actBody(world, body, at, step, events, bodies, windowGrid);
+        actBody(world, body, at, step, events, bodies, windowGrid, opened);
       }
       from = at;
     }
