@@ -6,9 +6,11 @@ name: Measure the cohort clock
 # opened and how much of the world was lived at the cohort clock. Then every
 # seed's end state is stepped a few more days once per slice value — 0 disables
 # the cohort clock (the control arm) — measuring the step time per simulated
-# day, the band at the end, and that each arm survives a save/reload with the
-# same digest. It is a measurement, not a gate: dispatched by hand, on CI, and
-# the output is kept as an artifact beside the job log.
+# day — the whole tick and the band's own time beside it, through the runtime's
+# measurement hook — the band at the end (mean energy, water, warmth and core
+# temperature range), and that each arm survives a save/reload with the same
+# digest. It is a measurement, not a gate: dispatched by hand, on CI, and the
+# output is kept as an artifact beside the job log.
 #
 #   gh workflow run measure-cohorts.yml -f days=400 -f seeds=1234,7 -f extra=45 -f slices=0,10,20,40
 

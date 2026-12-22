@@ -324,6 +324,16 @@ export interface WorldRuntime {
    */
   journalSaved: number;
   /**
+   * Optional measurement hook — **never** set by the server, never saved and
+   * never in the digest: when a measurement script installs it, `stepRuntime`
+   * reports the wall time each phase took, in milliseconds. It is how the
+   * cohort measurement tells the band's own cost from the whole tick (D102,
+   * session 189: the whole tick is dominated by the world's own weather and
+   * ground passes, so the clock's saving is only visible on the band). The
+   * simulation never reads it, and no behaviour depends on whether it is set.
+   */
+  onPhase?: (phase: 'band' | 'near' | 'cohort', ms: number) => void;
+  /**
    * How many entries of `sim.journal` were rows of the table when the runtime
    * was opened — the window's own cursor.
    *
@@ -1273,7 +1283,12 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   releaseOrders(rt.sim.orders, rt.sim.bodies);
   rt.bodyWorld.setOrders(rt.sim.orders);
   rt.bodyWorld.now = rt.row.tick;
+  // The band's own time is reported only to a measurement hook (null for the
+  // server): the wall clock is read here for a measurement and never by the
+  // simulation, which depends on nothing but the seed, the tick and its state.
+  const bandStart = rt.onPhase ? performance.now() : 0;
   out.push(...stepBand(rt));
+  if (rt.onPhase) rt.onPhase('band', performance.now() - bandStart);
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
   // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world
   // speed samples more often in real time because it *is* moving faster.
@@ -1389,13 +1404,17 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
     const split = cohortSplit(rt.sim.camps, rt.sim.cohorts, rt.sim.bodies, rt.sim.lastBodyTick);
     rt.sim.cohorts = split.cohorts;
     const nearBefore = split.near.length;
+    const nearStart = rt.onPhase ? performance.now() : 0;
     const events: BodyEvent[] = stepBodies(rt.bodyWorld, split.near, rt.sim.lastBodyTick, dt);
+    if (rt.onPhase) rt.onPhase('near', performance.now() - nearStart);
     for (const group of split.groups) {
       const due = rt.sim.lastBodyTick - group.cohort.lastStepTick;
       if (due + 1e-9 < COHORT.SLICE_MINUTES) continue;
       group.cohort.lastStepTick = rt.sim.lastBodyTick;
       const bornBefore = group.bodies.length;
+      const cohortStart = rt.onPhase ? performance.now() : 0;
       events.push(...stepCohort(rt.bodyWorld, group.bodies, rt.sim.lastBodyTick, due));
+      if (rt.onPhase) rt.onPhase('cohort', performance.now() - cohortStart);
       // A cohort's birth is appended to the group's own list by the body layer
       // (a slice only sees the bodies it was handed): it enters the band here,
       // once, so no child is lost to the partition. Same for the near group.

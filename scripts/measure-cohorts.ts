@@ -13,9 +13,11 @@
 //   * the clock against itself, from the state that run left behind: the same
 //     state is stepped `--extra` more simulated days once per `--slices` value
 //     (0 disables the cohort clock — the control arm), measuring the step time
-//     per simulated day, the band at the end (alive, births, deaths, mean
-//     energy) and that every arm's state survives a save/reload with the same
-//     digest.
+//     per simulated day — the whole tick and, through the runtime's measurement
+//     hook (`WorldRuntime.onPhase`), the band's own time beside it (D102,
+//     session 189) — the band at the end (alive, births, deaths, mean energy,
+//     mean water and warmth, core temperature range) and that every arm's state
+//     survives a save/reload with the same digest.
 //
 // Nothing here is authored and nothing is written into the tree: the script
 // changes no state outside its own process.
@@ -193,11 +195,17 @@ interface ArmResult {
   extraDays: number;
   stepMs: number;
   msPerDay: number;
+  bandMsPerDay: number;
+  nearMsPerDay: number;
+  cohortMsPerDay: number;
   alive: number;
   women: number;
   meanEnergy: number;
   meanWater: number;
   meanWarmth: number;
+  meanCoreC: number;
+  coreMinC: number;
+  coreMaxC: number;
   births: number;
   deaths: number;
   deathCauses: string;
@@ -318,6 +326,14 @@ async function runSeed(seed: number): Promise<SeedResult> {
       let atBankDays = 0;
       let nextSample = from + 240;
       const lowLog: string[] = [];
+      // The band's own cost, told from the whole tick (D102): the body layer
+      // reports the wall time of its own phases through the measurement hook.
+      const phaseMs: Record<string, number> = { band: 0, near: 0, cohort: 0 };
+      arm.onPhase = (phase, ms) => { phaseMs[phase] = (phaseMs[phase] ?? 0) + ms; };
+      let coreSum = 0;
+      let coreN = 0;
+      let coreMin = Number.POSITIVE_INFINITY;
+      let coreMax = Number.NEGATIVE_INFINITY;
       for (let tick = from; tick < until; tick += STEP_MINUTES) {
         arm.row.tick = tick;
         const t0 = process.hrtime.bigint();
@@ -339,6 +355,10 @@ async function runSeed(seed: number): Promise<SeedResult> {
           nextSample += 240;
           for (const body of arm.sim.bodies) {
             if (body.cause) continue;
+            coreSum += body.coreC;
+            coreN += 1;
+            if (body.coreC < coreMin) coreMin = body.coreC;
+            if (body.coreC > coreMax) coreMax = body.coreC;
             const w = waterFraction(body);
             if (w < 0.25) {
               lowWaterDays += 1;
@@ -357,7 +377,10 @@ async function runSeed(seed: number): Promise<SeedResult> {
       const band = bandOf(arm, armBirths, armDeaths);
       const condition = conditionOf(arm);
       const causes = Object.entries(deathCauses).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}:${n}`).join(',') || '-';
-      console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day, alive ${band.alive}, energy ${condition.meanEnergy}, water ${condition.meanWater}, warmth ${condition.meanWarmth}, deaths ${causes}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
+      const meanCoreC = coreN ? round(coreSum / coreN, 2) : 0;
+      const coreMinC = Number.isFinite(coreMin) ? round(coreMin, 2) : 0;
+      const coreMaxC = Number.isFinite(coreMax) ? round(coreMax, 2) : 0;
+      console.log(`[${seed}] arm slice=${slice} extra days ${EXTRA}: ${round(armMs / EXTRA, 2)} ms/day (band ${round((phaseMs.band ?? 0) / EXTRA, 2)}, near ${round((phaseMs.near ?? 0) / EXTRA, 2)}, cohort ${round((phaseMs.cohort ?? 0) / EXTRA, 2)}), alive ${band.alive}, energy ${condition.meanEnergy}, water ${condition.meanWater}, warmth ${condition.meanWarmth}, core ${meanCoreC} (${coreMinC}–${coreMaxC}), deaths ${causes}, cohorts open at end ${openCohorts(arm.sim.cohorts).length}`);
       console.log(`[${seed}]   slice=${slice} sampled low-water body-days ${lowWaterDays} actions ${JSON.stringify(lowWaterActions)}, at-bank body-days ${atBankDays}; first deaths: ${deathLog.join(' | ') || '-'}`);
       console.log(`[${seed}]   slice=${slice} low-water samples: ${lowLog.join(' || ') || '-'}`);
       arms.push({
@@ -365,11 +388,17 @@ async function runSeed(seed: number): Promise<SeedResult> {
         extraDays: EXTRA,
         stepMs: round(armMs, 1),
         msPerDay: round(armMs / EXTRA, 2),
+        bandMsPerDay: round((phaseMs.band ?? 0) / EXTRA, 2),
+        nearMsPerDay: round((phaseMs.near ?? 0) / EXTRA, 2),
+        cohortMsPerDay: round((phaseMs.cohort ?? 0) / EXTRA, 2),
         alive: band.alive,
         women: band.women,
         meanEnergy: condition.meanEnergy,
         meanWater: condition.meanWater,
         meanWarmth: condition.meanWarmth,
+        meanCoreC,
+        coreMinC,
+        coreMaxC,
         births: band.births,
         deaths: band.deaths,
         deathCauses: causes,
@@ -433,10 +462,10 @@ async function main(): Promise<void> {
     console.log('');
     console.log(`- **the clock against itself**: from the end state, ${r.arms[0]?.farPeople ?? 0} of the band's living people are placed on grounds 240 to 780 tiles apart (so they are cohorts of the current place) and every arm continues ${EXTRA} simulated days from that same state;`);
     console.log('');
-    console.log('| slice (min) | step ms / day | alive | women | mean energy | mean water | mean warmth | births | deaths | death causes | distant grounds at start | cohorts open at end | reload same | digest |');
-    console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    console.log('| slice (min) | step ms / day | band ms / day | near ms / day | cohort ms / day | alive | women | mean energy | mean water | mean warmth | core mean (min–max °C) | births | deaths | death causes | distant grounds at start | cohorts open at end | reload same | digest |');
+    console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const a of r.arms) {
-      console.log(`| ${a.sliceMinutes || 'off'} | ${a.msPerDay} | ${a.alive} | ${a.women} | ${a.meanEnergy} | ${a.meanWater} | ${a.meanWarmth} | ${a.births} | ${a.deaths} | ${a.deathCauses} | ${a.cohortsOpenStart} | ${a.shoulderOpenEnd} | ${a.reloadSame} | ${a.digest} |`);
+      console.log(`| ${a.sliceMinutes || 'off'} | ${a.msPerDay} | ${a.bandMsPerDay} | ${a.nearMsPerDay} | ${a.cohortMsPerDay} | ${a.alive} | ${a.women} | ${a.meanEnergy} | ${a.meanWater} | ${a.meanWarmth} | ${a.meanCoreC} (${a.coreMinC}–${a.coreMaxC}) | ${a.births} | ${a.deaths} | ${a.deathCauses} | ${a.cohortsOpenStart} | ${a.shoulderOpenEnd} | ${a.reloadSame} | ${a.digest} |`);
     }
     console.log('');
   }
