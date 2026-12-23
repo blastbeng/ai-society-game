@@ -13822,3 +13822,53 @@ once per slice and the clock pays at every slice from 10 minutes up. No state
 field, schema change, snapshot or migration; the only parameters touched are
 `COHORT.ACTS_MAX`'s documentation and `COHORT.SLICE_MINUTES`'s measured note.
 Evidence: `MEASURE.md` §"Session 189".
+
+## Decision D104 — the images are one manifest list carrying `linux/amd64` and `linux/arm64`, and the deploy reads the architecture of the host it is deploying to (2026-12-23, session 191)
+
+**What was wrong.** CI built and published a single-architecture image
+(`PLATFORM: linux/amd64`) and `scripts/deploy.sh` asserted the pulled image was
+`amd64` because the game host was an x86 machine. On 2026-12-23 the world moved
+to an ARM64 host: the `:latest` tag pulls, builds, publishes and every gate is
+green — and the container fails at start time on the host that pulls it. The
+architecture was a deployment fact written in two tracked files, so the next
+host move would break the same way.
+
+**What was built.** `.github/workflows/ci.yml` sets
+`PLATFORMS: linux/amd64,linux/arm64` and `docker/setup-qemu-action@v3`
+(`platforms: arm64`); both images are built for both platforms on **every** run
+and published as one manifest list on `main`. A run that publishes nothing
+builds the same manifest list into the build cache only (a manifest list cannot
+be `load`ed into the local docker daemon) and loads the native half in its own
+step for the boot contract — so the boot contract still runs against the image
+the runner can actually start, and the arm64 half is proved separately by a new
+step: the arm64 server image pulled with `--platform linux/arm64`, its node
+started under QEMU and required to report `process.arch === "arm64"`, the server
+bundle and the web bundle asserted present. A new step reads both published tags
+back with `docker buildx imagetools inspect --format '{{json .Manifest}}'` and
+fails unless the index carries `amd64` and `arm64`; the attestation entries
+buildx adds (`unknown/unknown`) are filtered out, because an attestation is not a
+platform the image runs on (that is what made the first run of the check red:
+`carries amd64+arm64+unknown`).
+
+`scripts/deploy.sh` no longer knows which architecture anybody is:
+`STACK_DIR` defaults to `/opt/docker/compose/<stack>`, `HOST_DOCKER_CONFIG` is
+optional (empty means plain `docker`, which is what a unit without
+`Environment=DOCKER_CONFIG` pulls with), the architecture wanted is read from
+`uname -m` on the host (`x86_64`/`amd64`→`amd64`, `aarch64`/`arm64`→`arm64`; an
+unrecognised answer aborts rather than guessing) and compared with the pulled
+image's `.Architecture`, and the unit restart runs directly when the login is
+root and through `sudo -n systemctl restart` otherwise.
+
+**Trade-off.** QEMU makes every run a little longer and the image cache holds two
+architectures per scope. In exchange the published artefact states what it can
+run on, a host's architecture stops being a hardcoded assertion in the pipeline,
+and an arm64 half that builds but cannot start cannot be published silently.
+
+**Verdict.** CI run `51366936333` on `5011c3a` green in 8 m 28 s (167 files /
+1 829 tests, build, images amd64+arm64, both manifest-list and arm64-boot
+checks); `scripts/deploy.sh` then pulled both images `arm64` at `5011c3a28b50`
+on the aarch64 host, matched the revision label before and after the restart,
+and `/api/health` answered with the running container at that revision; the
+world came back not reset and advanced +34.8 simulated minutes in 15 s with
+nobody acting. No runtime file changed: same JavaScript as `767ab96` and before.
+Evidence: `MEASURE.md` §"Session 191".

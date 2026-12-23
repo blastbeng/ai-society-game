@@ -12320,3 +12320,74 @@ build, images `linux/amd64`.
   so the full-frequency world is byte-identical. In run `51123167292` the 1 821
   pre-existing tests and three of the four new ones passed; the walk check was
   corrected in `58ec57d` (run `51125685627` green, 1 825 tests).
+
+## Session 191 — the images are a manifest list for amd64 and arm64, and the deploy reads the host's architecture (2026-12-23, D104)
+
+**What was wrong.** The published image was `linux/amd64` only and `deploy.sh`
+hardcoded `Architecture==amd64`, while the game host had moved to an ARM64
+machine: the tag pulls and the container cannot start where it is pulled. Both
+were deployment facts written into tracked files.
+
+**What changed.** `.github/workflows/ci.yml`: `PLATFORMS: linux/amd64,linux/arm64`,
+`docker/setup-qemu-action@v3` (`platforms: arm64`), both images built for both
+platforms on every run, pushed as one manifest list on `main`; a manifest-list
+check step (`imagetools inspect --format '{{json .Manifest}}'`, attestation
+entries `unknown/unknown` excluded) on `sha-<commit>` and `:latest`; the native
+half loaded from the build cache for the boot contract when nothing is published;
+the arm64 server and web bundles booted under QEMU (`process.arch === "arm64"`);
+`timeout-minutes` 40 → 60. `scripts/deploy.sh`: `STACK_DIR` default
+`/opt/docker/compose/<stack>`; `HOST_DOCKER_CONFIG` optional (empty ⇒ plain
+`docker`); wanted architecture read from `uname -m` on the host
+(`x86_64`→amd64, `aarch64`→arm64) and compared with the pulled image's
+`.Architecture`; unit restart direct as root, `sudo -n systemctl restart`
+otherwise.
+
+**CI.** Run `51360620719` on `767ab96` red on the new manifest check only
+(`ghcr.io/.../ai-society-game-server:sha-767ab96... carries amd64+arm64+unknown`):
+buildx's attestation manifest is an index entry without a platform and the exact
+equality check rejected it. Run `51364283128` on `927ba12` red on the same step
+only: `ReferenceError: unknown is not defined` — `'unknown'` inside the inline
+`node -e '...'` closed the shell's single-quoted string. Run `51366936333` on
+`5011c3a` **green in 8 m 28 s**: secrecy, typecheck, four shards **167 files /
+1 829 tests** (473 / 452 / 471 / 433), build, images (amd64 + arm64) — the
+manifest step printed the two architectures for every tag and the arm64 boots
+passed. Published index read back from here: `mediaType
+application/vnd.oci.image.index.v1+json`, entries `linux amd64`, `linux arm64`,
+two `unknown unknown` attestations.
+
+**Deploy.** `./scripts/deploy.sh` on `5011c3a` (CI green): the manifest for
+`sha-5011c3a28b50` answered on both images; `docker pull :latest` on the host
+pulled **arm64** for both (Docker 29.9.3, buildx v0.39.0); `uname -m` answered
+`aarch64` → the script required `arm64` and both images carried it; revision
+label matched `HEAD` before the restart; compose carried into
+`/opt/docker/compose/ai-society-game`; the unit restarted through `sudo -n` and
+`/api/health` answered `{ok: true, version: '0.1.0', db: 'ok', worlds: 1,
+stalled: false}` with the running container at `5011c3a28b50`. The world came
+back from its shutdown save **not reset** — tick **515 246.75**, chronicle
+**24 438** events, digest `d2b1c4480eb7b4f8` — and, left alone 15 s with nobody
+acting: tick **515 266.5 → 515 301.3** (+34.8 simulated minutes = **+2.32
+simulated minutes per real second**, the 1× pace of the ten-minute day),
+chronicle **24 438 → 24 439**, `stall.stalled: false`, `unmovedSeconds` 0.2,
+weather `rain` 11.0 → 11.4 °C (precipitation 7.14 → 4.31 mm/h); backup enabled,
+`uploaded: 1`, `lastError: null`, snapshot **8 364 932 B** (memory 1 768 187 B,
+`lastSnapshotMs` 347, `snapshots: 3`).
+
+**Audits.**
+- **Cap audit.** No `cap`, `MAX_`, `slice(` or `limit` added in `packages/sim`,
+  `apps/server`, `apps/web` — the diff touches no runtime file.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` in the diff; no UI changed; the deployed world advanced
+  and grew its chronicle with nobody acting.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree and `--history` clean; the
+  host and its address stay in `.env.local` (git-ignored, mode 600) and in the
+  host's own configuration; the tracked files carry the placeholder
+  `blast@192.0.2.10` and `/opt/docker/compose/<stack>`, and no address or
+  hostname of the real host appears in the tree or in the history.
+- **2D-isometric, scale and art gates.** Not exercised: no renderer, tile,
+  sprite, camera, shadow, collider or art asset changed.
+- **Purity tests.** Green in CI; no engine source touched.
+- **Determinism.** No runtime file changed between `767ab96` and this head
+  (CI, deploy and documentation only): the state digest of the deployed world
+  after the restart (`d2b1c4480eb7b4f8`) is the continuation of its own save,
+  not a new trajectory.
