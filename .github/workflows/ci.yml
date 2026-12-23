@@ -247,7 +247,11 @@ jobs:
               const fs = require("node:fs");
               const ref = process.argv[1];
               const m = JSON.parse(fs.readFileSync("/tmp/manifest.json", "utf8"));
-              const archs = [...new Set((m.manifests || []).map((x) => x.platform && x.platform.architecture).filter(Boolean))].sort();
+              // A buildx manifest list also carries the attestation entry
+              // (`unknown/unknown`), which is not a platform this image runs on.
+              const archs = [...new Set((m.manifests || [])
+                .map((x) => x.platform && x.platform.architecture)
+                .filter((a) => a && a !== 'unknown'))].sort();
               if (archs.join(",") !== "amd64,arm64") {
                 console.error(ref + " carries " + (archs.join("+") || "no platform list"));
                 process.exit(1);
