@@ -159,9 +159,10 @@ site             the project site published to GitHub Pages
 
 TypeScript monorepo, no build step on any of our machines: a push starts GitHub
 Actions, which typechecks every package, runs the suite, builds the two
-`linux/amd64` images and publishes them. The deployment host pulls `:latest` and
-restarts a systemd unit. The workflow, the images and the deployment are
-described in [`docs/operations.md`](./docs/operations.md).
+multi-architecture images (`linux/amd64` and `linux/arm64`, one manifest list)
+and publishes them. The deployment host pulls `:latest` and restarts a systemd
+unit. The workflow, the images and the deployment are described in
+[`docs/operations.md`](./docs/operations.md).
 
 ## Contributing
 

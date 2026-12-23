@@ -2,10 +2,11 @@ name: CI
 
 # Everything this repository needs in order to be called green — and the only
 # place an image is ever built. Typecheck, the whole suite (sharded over four
-# runners), the two bundles, the two linux/amd64 images, and the images' boot
-# contract. No machine of ours compiles, tests or packages the project any more:
-# the source leaves this repository as a commit, and everything else leaves it as
-# a published image.
+# runners), the two bundles, the two multi-architecture images (linux/amd64 and
+# linux/arm64, published as one manifest list), and the images' boot contract.
+# No machine of ours compiles, tests or packages the project any more: the
+# source leaves this repository as a commit, and everything else leaves it as a
+# published image.
 #
 # A push to `main` publishes
 #
@@ -14,10 +15,13 @@ name: CI
 #
 # under two tags: the immutable `sha-<commit>` and `:latest`, which is moved onto
 # that commit only after typecheck, the suite, the bundles and both images are
-# green. The game host pulls `:latest` (`docker-compose.yml`, `pull_policy:
-# always`) and `scripts/deploy.sh` refuses to restart the stack unless the image
-# it pulled carries this commit in `org.opencontainers.image.revision` — so a
-# half-published or superseded run can never be mistaken for a deploy.
+# green. Both tags are manifest lists carrying amd64 and arm64, so whichever
+# architecture the game host is pulls its own half of the same commit. The game
+# host pulls `:latest` (`docker-compose.yml`, `pull_policy: always`) and
+# `scripts/deploy.sh` refuses to restart the stack unless the image it pulled
+# carries this commit in `org.opencontainers.image.revision` and the host's own
+# architecture — so a half-published or superseded run can never be mistaken for
+# a deploy.
 #
 # Every other event (a branch, a pull request, a fork) builds the same images
 # without a registry and without a login: it proves the pipeline, and the images
@@ -44,9 +48,12 @@ env:
   # deployed container runs. node:sqlite — which the server uses directly —
   # needs no flag from 22.13 on.
   NODE_VERSION: '22'
-  # The deploy host is x86: an image built for another architecture would build
-  # here and fail at start time there.
-  PLATFORM: linux/amd64
+  # Both architectures on every run: the deploy host is ARM64 and an x86 host
+  # may pull the same tag tomorrow — an image built for only one architecture
+  # would build here and fail at start time on the other. One manifest list
+  # carries both halves; the native half (the runner's amd64) is still the one
+  # the boot contract runs against, and the arm64 half is proved under QEMU.
+  PLATFORMS: linux/amd64,linux/arm64
   REGISTRY: ghcr.io
   IMAGE_SERVER: ghcr.io/${{ github.repository_owner }}/ai-society-game-server
   IMAGE_WEB: ghcr.io/${{ github.repository_owner }}/ai-society-game-web
@@ -143,17 +150,25 @@ jobs:
           retention-days: 7
 
   images:
-    name: images (linux/amd64)
+    name: images (amd64 + arm64)
     needs: [build]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-      # No QEMU: the deploy host is x86 and the runner is x86, so the image that
-      # is checked is native and the image that is deployed is the one checked.
+      # One Dockerfile, two architectures. The runner is x86 and the deploy host
+      # is ARM64, so arm64 is emulated by QEMU while amd64 is native: an image
+      # built for one architecture only would build here and fail at start time
+      # on the other. Both halves are built on every run and published as one
+      # manifest list; the native half is still the one the boot contract runs
+      # against, and the arm64 half is booted too — a manifest that carries an
+      # architecture nobody checked is not a published image.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - uses: actions/download-artifact@v4
         with:
@@ -171,14 +186,17 @@ jobs:
 
       # The tag is the commit: an image is never "the newest one", it is *this*
       # commit's image, and the deploy compares that name with its own HEAD.
-      - name: server image
+      # `push` publishes the manifest list; with no registry the same two
+      # platforms are built into the build cache only (a manifest list cannot be
+      # loaded into the local docker daemon), and the native half is loaded in
+      # its own step below for the boot contract.
+      - name: server image (linux/amd64 + linux/arm64)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/server/Dockerfile
-          platforms: ${{ env.PLATFORM }}
+          platforms: ${{ env.PLATFORMS }}
           push: ${{ env.PUBLISH == 'true' }}
-          load: ${{ env.PUBLISH != 'true' }}
           tags: ${{ env.IMAGE_SERVER }}:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -187,14 +205,13 @@ jobs:
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
 
-      - name: web image
+      - name: web image (linux/amd64 + linux/arm64)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/web/Dockerfile
-          platforms: ${{ env.PLATFORM }}
+          platforms: ${{ env.PLATFORMS }}
           push: ${{ env.PUBLISH == 'true' }}
-          load: ${{ env.PUBLISH != 'true' }}
           tags: ${{ env.IMAGE_WEB }}:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -214,6 +231,56 @@ jobs:
             docker buildx imagetools create -t "$image:latest" "$image:sha-$GITHUB_SHA"
             docker buildx imagetools inspect "$image:latest" | sed -n '1,6p'
           done
+
+      # A tag is only a deployable image when it is a manifest list carrying both
+      # halves: the deploy host is ARM64, and an amd64-only manifest builds to the
+      # end of CI and then fails at `docker pull` there.
+      - name: both tags are manifest lists carrying amd64 and arm64
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          for image in "$IMAGE_SERVER" "$IMAGE_WEB"; do
+            for tag in "sha-$GITHUB_SHA" latest; do
+              ref="$image:$tag"
+              docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' > /tmp/manifest.json
+              node -e '
+              const fs = require("node:fs");
+              const ref = process.argv[1];
+              const m = JSON.parse(fs.readFileSync("/tmp/manifest.json", "utf8"));
+              const archs = [...new Set((m.manifests || []).map((x) => x.platform && x.platform.architecture).filter(Boolean))].sort();
+              if (archs.join(",") !== "amd64,arm64") {
+                console.error(ref + " carries " + (archs.join("+") || "no platform list"));
+                process.exit(1);
+              }
+              console.log(ref + " carries " + archs.join(" + "));
+              ' "$ref"
+            done
+          done
+
+      # Nothing was published on a branch, a pull request or the schedule, so
+      # the native half of each manifest list is loaded out of the build cache
+      # this same job has just filled.
+      - name: the native half of the server image (nothing was published)
+        if: env.PUBLISH != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE_SERVER }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=server
+
+      - name: the native half of the web image (nothing was published)
+        if: env.PUBLISH != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE_WEB }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=web
 
       - name: fetch what was published
         if: env.PUBLISH == 'true'
@@ -314,3 +381,23 @@ jobs:
           '
           docker rm -f smoke
           echo "the server image serves the world it restores"
+
+      # The other half of the manifest list. The deploy host is ARM64, so the
+      # arm64 image is the one that actually runs there: emulated here by QEMU,
+      # it must still start, carry an arm64 node and hold both bundles. Without
+      # this, an arm64 half that builds but cannot run would be published and
+      # found first by the host pulling `:latest`.
+      - name: the arm64 half runs too (the deploy host is ARM64)
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          SERVER="$IMAGE_SERVER:sha-$GITHUB_SHA"
+          WEB="$IMAGE_WEB:sha-$GITHUB_SHA"
+          docker pull --platform linux/arm64 "$SERVER"
+          docker pull --platform linux/arm64 "$WEB"
+          docker run --rm --platform linux/arm64 --entrypoint node "$SERVER" -e '
+            if (process.arch !== "arm64") { console.error("not an arm64 node:", process.arch); process.exit(1); }
+            console.log("server image node", process.version, process.arch);
+          '
+          docker run --rm --platform linux/arm64 --entrypoint sh "$SERVER" -c 'test -s /app/server.cjs && echo "server bundle present (arm64)"'
+          docker run --rm --platform linux/arm64 --entrypoint sh "$WEB" -c 'test -s /usr/share/nginx/html/index.html && echo "web bundle present (arm64)"'

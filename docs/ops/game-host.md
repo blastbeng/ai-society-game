@@ -1,5 +1,18 @@
 # The game host — the files that live outside this repository
 
+> **Moved on 2026-12-23 (D104).** The world now runs on an ARM64 Linux host: the
+> stack directory is `/opt/docker/compose/ai-society-game`, the unit comes from
+> `/usr/lib/systemd/system/docker-compose@.service` (`docker compose up
+> --abort-on-container-exit`, as an unprivileged user; the deploy restarts it
+> with `sudo -n systemctl restart docker-compose@ai-society-game`), the live
+> world is the tmpfs `/opt/docker/ram/ai-society-game`. The images are one
+> manifest list carrying `linux/amd64` and `linux/arm64`. Sections 1–3 below
+> describe the **previous** game host — a LibreELEC host whose systemd template
+> lived under `/storage` — and are kept as the record of the two faults they
+> fixed (the registry guard and the healer's case for a unit that failed before
+> creating a container); reinstall them there, not on the new host, and re-check
+> what the new host's unit needs before assuming either is in place.
+
 Some of what keeps the world alive is not in the tree, by design (no secrets, no
 host-specific configuration in the repository). This file is the copy that makes
 those parts reviewable and reinstallable: what is on `192.0.2.10`, what each

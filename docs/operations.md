@@ -83,7 +83,7 @@ NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
 ```bash
 # Nothing is built locally: push, let CI verify and publish, then
 ./scripts/deploy.sh         # the game host pulls :latest from GHCR, the unit restarts
-# a deployment names its own host: DEPLOY_HOST=root@<GAME_HOST> ./scripts/deploy.sh
+# a deployment names its own host: DEPLOY_HOST=blast@<GAME_HOST> ./scripts/deploy.sh
 # (the script's default is the documentation placeholder 192.0.2.10)
 ```
 
@@ -98,13 +98,16 @@ images, a third machine that carried them over `ssh` — is gone, and with it th
 whole class of "the build host is offline" sessions:
 
 1. a push to `main` starts `.github/workflows/ci.yml`: `npm run typecheck`, the
-   whole suite on four shards, the two bundles, the two `linux/amd64` images, a
-   boot check of both images (the server bundle runs; nginx serves the SPA and
-   proxies `/api/health` to a stub `game-server`), and — since 2026-12-15 — **the
-   real server image started against an empty directory**, asked `/api/health`
-   and then `/api/status` twice, with the run failing unless the world's tick
-   advanced and the stall watch reported it moving: the image a host pulls is one
-   CI has actually booted (D71);
+   whole suite on four shards, the two bundles, the two **multi-architecture
+   images** (`linux/amd64` and `linux/arm64`, one manifest list — both built on
+   every run, arm64 emulated by QEMU, since 2026-12-23, D104), a boot check of
+   both images (the server bundle runs; nginx serves the SPA and proxies
+   `/api/health` to a stub `game-server`), the arm64 half started under QEMU
+   (arm64 node, both bundles), and — since 2026-12-15 — **the real server image
+   started against an empty directory**, asked `/api/health` and then
+   `/api/status` twice, with the run failing unless the world's tick advanced and
+   the stall watch reported it moving: the image a host pulls is one CI has
+   actually booted (D71);
 2. a green run publishes them to
    `ghcr.io/blastbeng/ai-society-game-{server,web}` under `sha-<commit>` and
    **then** moves `:latest` onto that commit — never before, so an image the game
@@ -158,28 +161,34 @@ host's own independent auto-update (compose declares `pull_policy: always` for t
 same reason: the game host has no toolchain and trusts the registry, not a stale
 local image).
 
-The game host is `root@192.0.2.10` (LibreELEC, Docker 28, stacks under
-`/storage/docker/stacks/`, systemd template `docker-compose@.service` mounted by
-`docker-stacks.target`). It runs the two containers and nothing else: no Node, no
-`npm`, no `docker build`.
+The game host is `DEPLOY_HOST` (placeholder `blast@192.0.2.10`): since
+2026-12-23 an ARM64 Linux host (D104) running Docker and the systemd template
+`docker-compose@.service`, which starts `docker compose up` on
+`/opt/docker/compose/<stack>` as an unprivileged user. The stack directory is
+`STACK_DIR` (default `/opt/docker/compose/ai-society-game`) and the live world a
+tmpfs at `DATA_PATH`. It runs the two containers and nothing else: no Node, no
+`npm`, no `docker build`. `scripts/deploy.sh` reads `uname -m` on the host and
+refuses an image that is not the host's own architecture — the published tag is a
+manifest list carrying amd64 and arm64 — and restarts the unit directly when the
+login is root, `sudo -n systemctl restart` otherwise.
 
 **A private package needs a credential to pull.** `ghcr.io/blastbeng/*` is
 private, because the repository is, so the game host logs in once with a token
-that has `read:packages` — **into the directory the unit pulls with**, because the
-unit runs with `Environment=DOCKER_CONFIG=/storage/.docker`:
+that has `read:packages` — **into the directory the unit pulls with**: its
+`DOCKER_CONFIG` when it sets one, the deploying user's `~/.docker` otherwise:
 
 ```bash
-ssh root@192.0.2.10 'DOCKER_CONFIG=/storage/.docker docker login ghcr.io -u blastbeng'   # token typed at the prompt
+ssh blast@192.0.2.10 'docker login ghcr.io -u blastbeng'   # token typed at the prompt
 # or, from a machine that already holds the token:
-GHCR_TOKEN=... ./scripts/deploy.sh                          # logs in there, then deploys
+GHCR_TOKEN=... ./scripts/deploy.sh                         # logs in there, then deploys
 ```
 
-`scripts/deploy.sh` names that directory (`HOST_DOCKER_CONFIG`, default
-`/storage/.docker`) for **every** docker call it makes on the host — the login, the
-manifest checks, the pulls, the image and container inspects — so a deploy cannot
-leave behind a credential the next boot will never see. Nothing about that
-credential lives in this repository; it lands in `/storage/.docker/config.json` on
-the host, beside the Docker Hub one.
+When the unit names a directory (`Environment=DOCKER_CONFIG=...`), name it in
+`HOST_DOCKER_CONFIG` too: `scripts/deploy.sh` then carries it on **every** docker
+call it makes on the host — the login, the manifest checks, the pulls, the image
+and container inspects — so a deploy cannot leave behind a credential the next
+boot will never see. Nothing about that credential lives in this repository; it
+lands in the config the unit reads, beside the Docker Hub one.
 
 **The credential is one 1.9 kB mutable file, and the boot no longer depends on it**
 (measured 2026-12-09, session 137: the world was **down for 44 minutes** after a
