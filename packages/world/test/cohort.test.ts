@@ -26,9 +26,9 @@ import {
  *    temperature where the body layer's own two-minute steps keep it, a body
  *    drinks before the minutes after the drink are judged, a walk covers the
  *    ground the body layer walks, and a free body decides once per slice
- *    (session 190, D104); at `BODY.MAX_STEP_MINUTES` it is exactly `stepBodies`;
+ *    (session 190, D105); at `BODY.MAX_STEP_MINUTES` it is exactly `stepBodies`;
  * 5. a failing body is woken out of an errand that is not work (session 190,
- *    D104): a body whose water is going, held in a `forage` errand beside a
+ *    D105): a body whose water is going, held in a `forage` errand beside a
  *    patch it cannot work, re-decides and heads for the bank — while work in
  *    hand (a body at the patch, a drink under way) is finished first.
  */
@@ -501,7 +501,7 @@ describe('a cohort slice lives each minute the way the body layer does (session 
     // Nothing failing: by noon the body weighs its needs, settles on a quiet
     // spell (idle or wander, `WANDER_MINUTES`), and the spell ends inside the
     // 40-minute slice. The body layer's own clock would ask it again every two
-    // minutes; in a cohort's slice the look is paid once per slice (D104).
+    // minutes; in a cohort's slice the look is paid once per slice (D105).
     body.x = spawn.x;
     body.y = spawn.y;
     body.action = 'idle';
@@ -586,7 +586,7 @@ describe('a cohort slice lives each minute the way the body layer does (session 
   });
 });
 
-describe('a failing body is woken out of an errand that is not work (session 190, D104)', () => {
+describe('a failing body is woken out of an errand that is not work (session 190, D105)', () => {
   /**
    * A dry tile near the spawn a body can stand on, cannot work (a patch eaten
    * bare under it), is not standing at a bank on, and can reach water from.

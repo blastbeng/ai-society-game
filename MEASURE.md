@@ -12391,3 +12391,121 @@ weather `rain` 11.0 → 11.4 °C (precipitation 7.14 → 4.31 mm/h); backup enab
   (CI, deploy and documentation only): the state digest of the deployed world
   after the restart (`d2b1c4480eb7b4f8`) is the continuation of its own save,
   not a new trajectory.
+
+## Session 192 — the wake rule and the once-per-slice decision, measured: the clock stays off because the slice does not pay for the per-window work (2026-12-26, D105, S7 issue #13)
+
+**What this closes.** Session 190 (commits `f7a4975`, `3de9b12`, `6d73cdd`)
+landed D103's next unit — a body whose water is going wakes out of a `forage`
+errand it is not working at, and a body in a cohort slice decides once per
+slice — and was interrupted before it measured anything or wrote a line of
+documentation (its dispatched measurement run `51194751569` was cancelled; its
+comments cite D104 for the decision while D104 is the images decision). This
+session measures that code on the head that contains it, records the verdict
+and the decision as D105, and corrects the stale D104 references in
+`packages/world/src/body.ts`, `packages/world/src/params.ts` and
+`packages/world/test/cohort.test.ts` (comments only — same JavaScript).
+
+**The measurement.** `measure-cohorts.yml` dispatched on `main` (`d4acd00`,
+which contains the session-190 commits), **run `51866973263`**, gateway off
+with the deliberator's deterministic reflexes, step 4 simulated minutes,
+160 simulated days per seed + 20 simulated days per slice arm, the fixture
+placing 16 of the band's living people on grounds 240–780 tiles apart; started
+2026-12-25 23:52:52 UTC, completed 00:27:48 UTC (**35 m 04 s**), success, log
+saved as `cohorts.log` (artifact `17882030559`).
+
+**The real trajectories (160 days each).** Seed 1234: 0 cohorts opened, 0 open
+at the end, **0 of 4 147 200 body-minutes** at the cohort clock, 669 s wall
+(167 218.8 ms in `stepRuntime`, 1 045.12 ms/day), 18 alive (10 women), 0
+births, 0 deaths, mean energy 0.773, digest `4c954dad3c953c3b`. Seed 7: 0
+cohorts opened, 0 of 4 147 200 body-minutes at the clock, 1 405.6 s wall
+(131 178.2 ms in `stepRuntime`, 819.86 ms/day), 18 alive (6 women), 0 births,
+0 deaths, mean energy 0.903, digest `31c522aa62c5cb2f`. No place lay past
+`COHORT.WATCH_TILES` (120) in 160 days on either seed.
+
+**The clock against itself** (whole tick ms/day, the band's own time, the near
+bodies and the cohorts beside it; `reloadSame: true` and the digest on every
+arm):
+
+| seed | slice (min) | step ms/day | band | near | cohort | alive | mean energy | core °C | deaths | cohorts open at end | digest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | off (0) | 5 580.71 | 5 565.43 | 5 439.94 | 0 | 18 | 0.734 | 37.66 (35.99–38.49) | 0 | 1 | `7d16c29bb4b35652` |
+| 1234 | 10 | 6 598.39 | 6 583.49 | 4 125.89 | 2 313.67 | 18 | 0.674 | 37.58 (36.2–38.51) | 0 | 1 | `ca429580fc695b33` |
+| 1234 | 20 | 5 715.04 | 5 700.79 | 3 592.73 | 1 881.23 | 18 | 0.704 | 37.59 (36.17–38.51) | 0 | 1 | `2845ff53fd280357` |
+| 1234 | 40 | 5 295.28 | 5 281.24 | 3 347.43 | 1 608.96 | 18 | 0.685 | 37.58 (35.79–38.51) | 0 | 1 | `667adfba0688e047` |
+| 7 | off (0) | 14 959.66 | 14 944.09 | 14 705.33 | 0 | 18 | 0.096 | 37.28 (33.48–38.26) | 0 | 4 | `f14277da6710af66` |
+| 7 | 10 | 17 910.34 | 17 897.25 | 2 945.07 | 14 732.23 | 18 | 0.186 | 37.26 (32.95–38.21) | 0 | 4 | `5f1f79fe3fa0a5c8` |
+| 7 | 20 | 14 993.19 | 14 981.89 | 3 050.99 | 11 598.11 | 17 | 0.219 | 37.26 (35.02–38.21) | 1 (dehydration) | 4 | `9a5fbf79558523ab` |
+| 7 | 40 | 13 712.04 | 13 701.98 | 2 629.63 | 10 840.47 | 17 | 0.130 | 37.19 (34.45–38.14) | 1 (starvation) | 4 | `740580ef45bede41` |
+
+Sampled low-water body-days: seed 1234 11 / 16 / 12 / 11; seed 7 **125 / 117
+/ 100 / 98** (all drinking on seed 1234 and mostly `drink` on seed 7, with
+`idle` and `wander` making up the rest at 40 minutes). The control digests
+moved against session 189 (`a1cf5103b6b2171e` / `8ea2663c9bfe8781`) because
+the wake rule is the body layer's own rule and changes the full-frequency
+trajectory on purpose; both new control arms end 18 alive, 0 deaths.
+
+**What the numbers say.**
+
+1. **The wake rule works at full frequency and in the slice.** Seed 7's
+   10-minute arm lost nobody (session 189: 1 dehydration death; 20 minutes: 2
+   dehydration deaths), and the sampled low-water body-days fell from 125 to
+   117 / 100 / 98. The one death left at 20 minutes (dehydration) and the one
+   at 40 (starvation) are single bodies on trajectories that differ from the
+   control's (mean energy 0.219 / 0.130 against 0.096) rather than a stance the
+   control does not share.
+2. **Thermal honesty holds at every slice.** Core temperature ranges sit inside
+   the control's own: seed 1234 35.8–38.5 against 36.0–38.5 °C; seed 7
+   33.0–38.3 / 35.0–38.2 / 34.5–38.1 against 33.5–38.3 °C.
+3. **The slice does not pay, because the cost is the per-window work.** At 10
+   minutes it costs +18 % / +20 % (6 598 vs 5 581; 17 910 vs 14 960); at 20
+   minutes it is +2 % / +0.2 %; at 40 minutes −5 % / −8 %. The band's own split
+   names why: on seed 7 at 20 minutes the cohort bodies cost **11 598 ms/day**
+   against **14 705 ms/day** for the whole band at full frequency (≈ 725
+   against 817 ms per body-day), while the few near bodies across the fixture's
+   grounds pay **3 051 ms/day** — so what the coarse slice saves on the
+   per-slice shared passes is spent back on the per-window work it still does:
+   every body-layer window runs physiology, action and a perception grid. The
+   cheaper numbers of session 189 (−25 % / −34 % on seed 1234, −28 % / −47 % on
+   seed 7) were paid for in the repeated ground search and in deaths.
+4. **Verdict: the clock stays off (`COHORT.SLICE_MINUTES = 0`).** Kept: the
+   wake rule and the once-per-slice decision, in the body layer and in the
+   cohort slice. Next unit: coarsen the per-window work itself (an analytic or
+   quantised physiology over the slice, a perception grid reused across
+   windows, or the aggregate cohort D101 left open) so the clock pays from 10
+   minutes up.
+
+**CI.** Session 190's commits: run `51195565482` on `3de9b12` red on the new
+tests only; **run `51197880252` on `6d73cdd` green**. The head that carries
+them, `5011c3a`, run `51366936333` green in 8 m 28 s — 167 files / **1 829
+tests** (473 / 452 / 471 / 433), build, images `linux/amd64` + `linux/arm64`,
+manifest-list and arm64-boot checks — and `scripts/deploy.sh` put
+`5011c3a28b50` on the game host, so the wake rule is live in the deployed
+world (session 191). This session's documentation head: CI run `PENDING` on
+`PENDING`.
+
+**Audits.**
+- **Cap audit.** No `cap`, `MAX_`, `slice(` or `limit` added in the diff:
+  `packages/world/src/body.ts`, `packages/world/src/params.ts` and
+  `packages/world/test/cohort.test.ts` change comments (and test titles) only;
+  `COHORT.ACTS_MAX` (64) remains a documented loop guard on a slice's windows,
+  never a cap on the world or on the state. No state, body or record is
+  truncated.
+- **Sandbox audit.** No `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter` or `ending` added; no UI change; no player action, no goal. The
+  measured worlds ran 160 + 4 × 20 simulated days on two seeds with nobody
+  acting and produced water trips, deaths, births and movements from the
+  simulation alone.
+- **Secrecy audit.** `./scripts/secrecy-scan.sh` tree and `--history` clean; no
+  e-mail, private IP, hostname, credential, hash, token, private domain or
+  backup remote in the tree, the diff or the commits.
+- **2D-isometric audit.** No renderer, tile, sprite, camera, shadow, projection
+  or map file changed; no elevation or body-drawing code changed.
+- **Scale and art gates.** Not exercised: no sprite, zoom, scale, atlas or art
+  asset changed.
+- **Purity tests.** Green in CI; no engine source behaviour touched (comments
+  only); no cultural noun, written concept or state field added.
+- **Determinism.** `reloadSame: true` on every arm of both seeds; the arm
+  digests are recorded above; the control digests differ from session 189's
+  because the wake rule is a deliberate change of the full-frequency body
+  layer.

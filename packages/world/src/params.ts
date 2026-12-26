@@ -2745,8 +2745,8 @@ export const ACCORD = {
  *
  * `SLICE_MINUTES = 0` turns the cohort clock off: a distant ground is still
  * recorded and served as a cohort (identity kept), and every body is lived at
- * full frequency. That is the default while the coarse step is not yet faithful
- * or cheaper — see `SLICE_MINUTES`.
+ * full frequency. That is the default while the coarse step is not yet both
+ * faithful and cheaper — see `SLICE_MINUTES`.
  */
 export const COHORT = {
   /**
@@ -2763,11 +2763,11 @@ export const COHORT = {
    * `BODY.MAX_STEP_MINUTES` (2) for the bodies around the current place; `0`
    * leaves every body at full frequency and is the default.
    *
-   * **Measured, and still off by default (sessions 187, 188 and 189).** Session
-   * 189 made a cohort slice live every minute the way the body layer does —
-   * physiology and action in windows of at most `BODY.MAX_STEP_MINUTES`, the air
-   * read once per tile the body stands on in the slice, the sun refreshed every
-   * window (`stepCohort` / `liveBody` / `actBody` / `airFor` in
+   * **Measured, and still off by default (sessions 187, 188, 189 and 192).**
+   * Session 189 made a cohort slice live every minute the way the body layer
+   * does — physiology and action in windows of at most `BODY.MAX_STEP_MINUTES`,
+   * the air read once per tile the body stands on in the slice, the sun
+   * refreshed every window (`stepCohort` / `liveBody` / `actBody` / `airFor` in
    * `packages/world/src/body.ts`) — and measured it with
    * `scripts/measure-cohorts.ts` (`measure-cohorts.yml` run `51128862947` on
    * `58ec57d`, gateway off, 160 simulated days per seed + 20 simulated days per
@@ -2787,16 +2787,34 @@ export const COHORT = {
    *   16 alive (2 dehydration deaths)** at 8 715 ms/day (−28 %), **40 ends 18
    *   alive (0 deaths)** at 6 367 ms/day (−47 %).
    *
-   * So the coarse step is now thermally honest at every slice, clearly cheaper
-   * at 20 and 40 minutes on both seeds, and close on seed 7 at 10 and 20
-   * minutes — but not equal (1–2 dehydration deaths against 0 off, in bodies
-   * held in a `forage` errand whose goal tile cannot be worked, a stance the
-   * control arm shares on seed 1234) and not cheaper at 10 minutes. The clock
-   * stays **off (0)** until the 10/20-minute gap is closed; with the clock off
-   * the distant places are still recorded and served as cohorts and every body
-   * is lived at full frequency. Also measured: in the real 160-day trajectories
-   * on seeds 1234 and 7 no place ever lay past `WATCH_TILES`, so the world
-   * opened **0** cohorts on its own.
+   * **Session 190 added the wake and the once-per-slice decision (D105) and
+   * session 192 measured them** (`measure-cohorts.yml` run `51866973263` on
+   * `d4acd00`, gateway off, step 4 min, 160 simulated days per seed + 20-day
+   * arms; the control arm is the new full-frequency world, whose trajectory the
+   * wake rule changed on purpose — its digest is `7d16c29bb4b35652` on seed
+   * 1234 and `f14277da6710af66` on seed 7):
+   *
+   * - **seed 1234** — every arm 18 of 18 alive, 0 deaths; cost off 5 581 ms/day,
+   *   10 6 598 (+18 %), 20 5 715 (+2 %), **40 5 295 (−5 %)**;
+   * - **seed 7** — off 18 alive, 0 deaths; 10 ends **18 alive** (17 910 ms/day,
+   *   +20 %); **20 ends 17 alive (1 dehydration) at 14 993 ms/day (+0.2 %)**;
+   *   **40 ends 17 alive (1 starvation) at 13 712 ms/day (−8 %)**; core
+   *   temperature stays inside the control's own range on every arm (seed 7
+   *   33.0–38.3 °C against 33.5–38.3 off; seed 1234 35.8–38.5 against
+   *   36.0–38.5 off).
+   *
+   * So the coarse step is thermally honest at every slice, and the clock stays
+   * **off (0) because the slice does not pay**: the cost is the per-window
+   * work. A cohort slice still lives every body-layer window (physiology,
+   * action, a perception grid per window), and the slice saves only the
+   * per-slice shared passes — on seed 7 at 20 minutes the cohort bodies cost
+   * 11 598 ms/day against 14 705 ms/day for the whole band at full frequency,
+   * and the few near bodies across the fixture's grounds pay more (3 051
+   * ms/day), so the whole tick is flat. With the clock off the distant places
+   * are still recorded and served as cohorts and every body is lived at full
+   * frequency. Also measured: in the real 160-day trajectories on seeds 1234
+   * and 7 no place ever lay past `WATCH_TILES`, so the world opened **0**
+   * cohorts on its own.
    */
   SLICE_MINUTES: 0,
   /**

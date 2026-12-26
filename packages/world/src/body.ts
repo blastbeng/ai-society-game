@@ -5228,7 +5228,7 @@ function settleBody(world: BodyWorld, body: Body, tick: number, events: BodyEven
  * (`stepSlice`), so a decision, an act or a walk sits at the same minute of
  * the world as it would at full frequency. `sliceFrom` is the minute the
  * cohort's slice opened (undefined at full frequency): with it a body decides
- * once per slice (D104).
+ * once per slice (D105).
  */
 function actBody(
   world: BodyWorld,
@@ -5263,7 +5263,7 @@ function actBody(
    * patch — or standing beside one that had been eaten bare under it — is not
    * work in hand. Such a body was held in the errand with its last decision
    * hundreds of minutes old until `TRAVEL_LIMIT_MINUTES` or death (S7, issue
-   * #13; D103, D104). A `drink` under way is the answer to thirst and is left
+   * #13; D103, D105). A `drink` under way is the answer to thirst and is left
    * to walk; cold and heat keep the errand rule they had.
    */
   const thirsty = water < BODY.EMERGENCY_WATER_BELOW;
@@ -5273,7 +5273,7 @@ function actBody(
     || (body.action !== 'drink' && body.action !== 'forage')
     || (thirsty && body.action === 'forage' && !atWork));
   /**
-   * In a cohort's slice a body decides once per slice (S7, issue #13; D104).
+   * In a cohort's slice a body decides once per slice (S7, issue #13; D105).
    *
    * `stepCohort` lives a slice in windows of at most `BODY.MAX_STEP_MINUTES`,
    * so the body layer's own clock would ask a free body again every two
@@ -5349,7 +5349,7 @@ function actBody(
       // it is warm, or until the spell is over and it weighs its needs again.
       // A waking or a spell that ends inside a cohort slice is the body
       // layer's own clock, not a new decision: the body keeps its spell to the
-      // slice's end (D104) and weighs its needs again on the next slice.
+      // slice's end (D105) and weighs its needs again on the next slice.
       const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
       if ((rested || morning || spellOver) && !heldSpell()) decide(world, body, tick, bodies, grid);
     }
@@ -5517,7 +5517,7 @@ function actBody(
     // A body on its way to a place takes the way round a wall: the errand is
     // long and a river is not a reason to lose the band's ground.
     moveToward(world, body, tick, dtMinutes, events, body.action === 'settle');
-    // A spell that ends inside a cohort slice waits for the next slice (D104);
+    // A spell that ends inside a cohort slice waits for the next slice (D105);
     // a `settle` errand is not a free spell and keeps the body layer's clock.
     if (tick >= body.actionUntil && !(free && heldSpell())) decide(world, body, tick, bodies, grid);
   } else if (tick >= body.actionUntil && !(free && heldSpell())) {
@@ -5643,7 +5643,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
  *   working body completes its act and starts the next, and a walking body
  *   walks the same ground, tile for tile, as at full frequency;
  * - a free body — and a body the emergency would wake — decides once per
- *   slice, not every window (D104): the look at the same ground (a dry
+ *   slice, not every window (D105): the look at the same ground (a dry
  *   ground's water search) is paid once per slice, while a fire under the feet
  *   still breaks the spell at once;
  * - the air is read where the body stands (`airFor`): once per tile it stands
@@ -5842,7 +5842,7 @@ function stepSlice(
      *   and drinks at its own minute instead of being judged over the whole
      *   slice before it moved;
      * - a free body — and a body an emergency would wake — decides once per
-     *   slice (D104), not every two minutes: the repeated look at the same
+     *   slice (D105), not every two minutes: the repeated look at the same
      *   ground is paid once per slice, while a fire under the feet still
      *   breaks the spell at once;
      * - a walking body walks the ground the body layer walks, tile for tile,
@@ -5859,7 +5859,7 @@ function stepSlice(
     }
     const air = new Map<string, BodyEnvironment>();
     // The minute the slice opened: a body that has already decided since then
-    // keeps its spell to the slice's end (D104), so the free decision and the
+    // keeps its spell to the slice's end (D105), so the free decision and the
     // ember of an emergency are paid once per slice and not every window.
     const opened = Math.max(tick - dtMinutes, 0);
     let from = opened;

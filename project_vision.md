@@ -13872,3 +13872,112 @@ and `/api/health` answered with the running container at that revision; the
 world came back not reset and advanced +34.8 simulated minutes in 15 s with
 nobody acting. No runtime file changed: same JavaScript as `767ab96` and before.
 Evidence: `MEASURE.md` §"Session 191".
+
+## Decision D105 — a failing body is woken out of a forage errand it is not working at, a cohort's body decides once per slice, and the clock stays off because the slice does not pay for the per-window work (2026-12-26, session 192, S7 issue #13)
+
+**What was decided — and why it is written now.** The two changes D103 named
+as the next unit landed in session 190 (commits `f7a4975`, `3de9b12`,
+`6d73cdd`): a body whose water is going is woken out of a `forage` errand it is
+not working at, and a body in a cohort slice decides once per slice rather than
+every `BODY.DECISION_MINUTES`. That session was interrupted before it ran the
+measurement or wrote anything down (its dispatched `measure-cohorts` run
+`51194751569` was cancelled, and its comments cite "D104" for this decision
+while D104 is the multi-architecture image decision of session 191). This
+decision records the rule, the measurement that judges it (dispatched by
+session 192 on the head that contains the session-190 code, run `51866973263`),
+and the verdict; the stale "D104" references in `packages/world/src/body.ts`,
+`packages/world/src/params.ts` and `packages/world/test/cohort.test.ts` now
+read D105.
+
+**The wake rule (full frequency and cohort slices alike).** `actBody`
+(`packages/world/src/body.ts`) treats work in hand as standing at the bank or
+at the patch (`engaged`, or on ground the act can be done from). A body under
+`BODY.EMERGENCY_WATER_BELOW` is woken out of a `forage` errand unless it is
+working at one (`thirsty && action === 'forage' && !atWork`); a `drink` under
+way is the answer to thirst and is left to walk; cold and heat keep the errand
+rule they had (a `forage` walk is not interrupted by them); fire under the feet
+(`fireHere`) still wakes every body at once. The defect was a body held in a
+`forage` errand beside a patch eaten bare under it or walking toward one, its
+`lastDecision` hundreds of minutes old, until `TRAVEL_LIMIT_MINUTES` (960 min)
+or death; it was exposed on seed 7 by the coarse arms and visible in the
+control on seed 1234. Because the rule is the body layer's own, the
+full-frequency trajectory changes on purpose: the control digests of the
+measurement moved from session 189's `a1cf5103b6b2171e` / `8ea2663c9bfe8781`
+to `7d16c29bb4b35652` (seed 1234) / `f14277da6710af66` (seed 7), with 18 of 18
+alive and 0 deaths on both seeds.
+
+**The once-per-slice decision.** `stepSlice` passes the minute the slice
+opened (`opened = max(tick - dtMinutes, 0)`) to `actBody` as `sliceFrom`; a
+body whose `lastDecision > sliceFrom` has already decided inside this slice and
+keeps its spell to the slice's end (`heldSpell`), in the free decision, in the
+end of a rest, in the end of a shelter spell and in the end of a spell action.
+A fire under the feet breaks the spell at once (`mayLook`); at full frequency
+`sliceFrom` is undefined and nothing changes. The look at the same dry ground
+(a cohort's water search) is paid once per slice instead of every two minutes:
+sampled low-water body-days on seed 7 fell from 125 (off) to 117 / 100 / 98 at
+10 / 20 / 40 minutes.
+
+**What the measurement says** (`measure-cohorts.yml` run `51866973263` on
+`d4acd00`, which contains session 190's commits, gateway off, step 4 minutes,
+160 simulated days per seed + 20-day arms from each end state with the band
+placed on grounds 240–780 tiles apart; 34 m 56 s, both seeds success, artifact
+`cohorts.log`):
+
+- **the real 160-day trajectories opened 0 cohorts on both seeds again** (0 of
+  4 147 200 body-minutes at the cohort clock; 669 s wall on seed 1234, 1 405.6 s
+  on seed 7; digests `4c954dad3c953c3b` / `31c522aa62c5cb2f`), 18 alive on both
+  at the end;
+- **seed 1234** — every arm 18 of 18 alive, 0 deaths; whole tick ms/day off
+  5 580.71, **10 6 598.39 (+18 %), 20 5 715.04 (+2 %), 40 5 295.28 (−5 %)**;
+  band 5 565 / 6 583 / 5 701 / 5 281; near 5 440 / 4 126 / 3 593 / 3 347;
+  cohort 0 / 2 314 / 1 881 / 1 609; energy 0.734 / 0.674 / 0.704 / 0.685;
+  core 37.66 (35.99–38.49) off against 37.58 (35.79–38.51) at 40; digests
+  `7d16c29bb4b35652`, `ca429580fc695b33`, `2845ff53fd280357`,
+  `667adfba0688e047`;
+- **seed 7** — off 18 alive, 0 deaths, 14 959.66 ms/day, energy 0.096, core
+  37.28 (33.48–38.26); **10 18 alive, 0 deaths (was 1 dehydration at session
+  189)**, 17 910.34 (+20 %), energy 0.186; **20 17 alive (1 dehydration)
+  14 993.19 (+0.2 %), energy 0.219**; **40 17 alive (1 starvation) 13 712.04
+  (−8 %), energy 0.130**; core 37.26 / 37.26 / 37.19 with ranges 32.95–38.21 /
+  35.02–38.21 / 34.45–38.14, all inside the control's own; digests
+  `f14277da6710af66`, `5f1f79fe3fa0a5c8`, `9a5fbf79558523ab`,
+  `740580ef45bede41`; `reloadSame: true` on every arm of both seeds.
+
+**Verdict: the wake rule and the once-per-slice decision are kept, the clock
+stays off (0) because the slice does not pay.** The 10-minute arm on seed 7 is
+now equal to the control in lives (18 of 18), and the core temperature is
+honest at every slice — but at 20 and 40 minutes seed 7 still loses one body
+each (dehydration, starvation) against zero in the control, and the tick is
+not cheaper at any slice: +18 %/+20 % at 10 minutes, +2 %/+0.2 % at 20,
+−5 %/−8 % at 40. The measurement names why: **the cost is the per-window
+work, not the per-slice shared passes.** A cohort slice still lives every
+body-layer window (physiology, action, a perception grid rebuilt per window),
+so on seed 7 at 20 minutes the cohort bodies cost **11 598 ms/day against
+14 705 ms/day for the whole band at full frequency** (≈ 725 against 817 ms per
+body-day), and the few near bodies across the fixture's grounds pay more
+(3 051 ms/day) — the total is flat. Session 189's −25 %/−34 % on seed 1234
+(−28 %/−47 % on seed 7) did not survive the once-per-slice decision and the
+wake rule: the cheaper arms were paying in the repeated ground search and in
+deaths.
+
+**Next unit (the open question).** For the clock to pay, the coarse step has
+to coarsen the *per-window* work — an analytic or quantised physiology over
+the slice, a perception grid reused across windows, or the aggregate cohort
+D101 left open — not the shared passes. No state field, schema, snapshot or
+migration changed by this decision; the only new code is the wake rule, the
+once-per-slice decision and their four tests (`packages/world/test/cohort.test.ts`,
+1 825 → 1 829 tests), all on `main` since session 190.
+
+**Verified.** Session 190's commits: CI run `51195565482` on `3de9b12` red on
+the new tests only, then **`51197880252` on `6d73cdd` green**; the head that
+carries them, `5011c3a`, **run `51366936333` green in 8 m 28 s** — 167 files /
+**1 829 tests** (473 / 452 / 471 / 433), build, images `linux/amd64` +
+`linux/arm64` — and `scripts/deploy.sh` put `5011c3a28b50` on the game host, so
+the wake rule is live in the deployed world. This session changes comments and
+documentation only; its CI run is recorded in `MEASURE.md` §"Session 192".
+Cap audit: no new limit (`COHORT.ACTS_MAX` 64 remains a loop guard on a slice's
+windows); sandbox audit: no goal, the measured worlds ran 160 + 4 × 20
+simulated days with nobody acting; secrecy clean; 2D-isometric, scale and art
+gates not exercised (no renderer, tile, sprite, camera or asset changed);
+purity green in CI; determinism via `reloadSame: true` on every arm and the
+recorded digests. Evidence: `MEASURE.md` §"Session 192".
