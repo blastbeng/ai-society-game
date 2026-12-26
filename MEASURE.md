@@ -12480,8 +12480,12 @@ them, `5011c3a`, run `51366936333` green in 8 m 28 s — 167 files / **1 829
 tests** (473 / 452 / 471 / 433), build, images `linux/amd64` + `linux/arm64`,
 manifest-list and arm64-boot checks — and `scripts/deploy.sh` put
 `5011c3a28b50` on the game host, so the wake rule is live in the deployed
-world (session 191). This session's documentation head: CI run `PENDING` on
-`PENDING`.
+world (session 191). This session's commit (comment-only code edits plus documentation),
+**CI run `51871406334` on `5fa5462` green in 7 m 30 s**: secrecy, typecheck,
+four shards **167 files / 1 829 tests** (473 / 452 / 471 / 433), build,
+images `linux/amd64` + `linux/arm64`. No deploy is needed: the runtime
+JavaScript on the host (`5011c3a28b50`) already contains session 190's two
+changes, and this commit changes no behaviour.
 
 **Audits.**
 - **Cap audit.** No `cap`, `MAX_`, `slice(` or `limit` added in the diff:
